@@ -36,9 +36,15 @@ const level2: Level = {
   surface: staircase,
   start: on(staircase, -0.3, -0.45, 1.2),
   goal: on(staircase, 0.2, 1.35, -1.15),
-  lights: [on(staircase, 0.7, -0.9, 1.7), on(staircase, 0.5, -1.35, -1), on(staircase, -1.3, 0.6, -1.1)],
-  // La mejor ruta con las tres luces mide 9,9; la siguiente, 12,8.
-  battery: 11.5,
+  lights: [on(staircase, 0.7, -0.9, 1.7), on(staircase, 0.5, -1.35, -1), on(staircase, 0, 0, -1.8)],
+  // La mejor ruta con las tres luces mide 12,6; la siguiente, 14,9.
+  battery: 14.4,
+  // La espalda mata, salvo un pasillo que sube desde abajo hasta la luz: hay que entrar y volver por él.
+  hazard: ({ x, y, z }) => {
+    const outsidePath = y < 0 ? Math.abs(x) - 0.42 : Infinity
+    const outsideEnd = Math.hypot(x, y) - 0.6
+    return Math.min(-1.6 - z, outsidePath, outsideEnd)
+  },
   view: [0.5, -0.55],
 }
 
