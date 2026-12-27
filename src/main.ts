@@ -13,6 +13,10 @@ const LOW_BATTERY = 0.25
 /** Hueco alrededor de la forma para que el robot quepa en pantalla al asomarse por el borde. */
 const VIEW_MARGIN = 0.32
 
+/** Margen del dedo, en píxeles, alrededor de una luz o de la estrella. Fuera de la forma no hay otro destino posible. */
+const FINGER_ON_SHAPE = 26
+const FINGER_OUTSIDE = 44
+
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!
 
 const scene = new Scene()
@@ -41,11 +45,30 @@ const raycaster = new Raycaster()
 const controls = new Controls(renderer.domElement, pivot, (x, y) => {
   raycaster.setFromCamera(new Vector2((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2), camera)
   const hit = raycaster.intersectObject(world.shape)[0]
-  if (!hit || game.phase !== 'playing') return
-  game.walkTo(world.object.worldToLocal(hit.point))
+  const target = pickPending(x, y, hit ? FINGER_ON_SHAPE : FINGER_OUTSIDE) ?? (hit && world.object.worldToLocal(hit.point))
+  if (!target || game.phase !== 'playing') return
+  game.walkTo(target)
   world.showPath(game.path, game.battery, game.hazardAhead)
   $('#hint').classList.add('off')
 })
+
+/** La luz o la estrella visible más cercana al dedo: la estrella flota, así que el toque puede caer detrás o fuera de la forma. */
+function pickPending(x: number, y: number, reach: number): Vector3 | undefined {
+  let best: Vector3 | undefined
+  for (const { seen, point } of world.pending) {
+    const place = world.object.localToWorld(seen.clone())
+    const screen = place.clone().project(camera)
+    const distance = Math.hypot(((screen.x + 1) / 2) * innerWidth - x, ((1 - screen.y) / 2) * innerHeight - y)
+    if (distance >= reach) continue
+    raycaster.setFromCamera(new Vector2(screen.x, screen.y), camera)
+    const cover = raycaster.intersectObject(world.shape)[0]
+    // Las luces están medio hundidas en la superficie: se deja ese margen.
+    if (cover && cover.distance < raycaster.ray.origin.distanceTo(place) - 0.12) continue
+    best = point
+    reach = distance
+  }
+  return best
+}
 
 let shown: Phase = 'playing'
 let resultTimer = 0
@@ -87,7 +110,7 @@ function restart() {
   game.reset()
   robot.place(game.level.start, new Vector3(0.3, 0, 1))
   world.hidePath()
-  world.celebrating = false
+  world.reset()
   pivot.rotation.set(...game.level.view, 0)
   controls.stop()
   $('#result').hidden = true
@@ -133,7 +156,7 @@ function update(dt: number) {
   if (game.phase !== shown) {
     shown = game.phase
     robot.mood = shown === 'won' ? 'happy' : shown === 'dead' ? 'dead' : 'asleep'
-    world.celebrating = shown === 'won'
+    if (shown === 'won') world.celebrate(game.position)
     $('#pause').hidden = true
     resultTimer = window.setTimeout(showResult, 1500)
   }
