@@ -9,6 +9,10 @@ import { level1 } from './level.ts'
 import { Robot } from './robot.ts'
 import { World } from './world.ts'
 
+const LOW_BATTERY = 0.25
+/** Radio que ocupa la forma con el robot encima, en unidades de la escena. */
+const VIEW_RADIUS = 2.55
+
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!
 
 const scene = new Scene()
@@ -44,6 +48,14 @@ const controls = new Controls(renderer.domElement, world.object, (x, y) => {
 
 let shown: Phase = 'playing'
 let resultTimer = 0
+let paused = false
+
+function setPaused(value: boolean) {
+  paused = value
+  $('#menu').hidden = !paused
+  $('#pause').hidden = paused
+  if (paused) $('#continue').focus({ preventScroll: true })
+}
 
 function restart() {
   clearTimeout(resultTimer)
@@ -55,17 +67,14 @@ function restart() {
   world.object.rotation.set(0.62, -0.5, 0)
   controls.stop()
   $('#result').hidden = true
+  setPaused(false)
 }
 
 function showResult() {
   const won = game.phase === 'won'
-  const missing = game.lights.length - game.stars
-  $('#result h1').textContent = won ? (missing ? '¡Nivel superado!' : '¡Perfecto!') : 'Sin batería'
-  $('#result p').textContent = won
-    ? missing
-      ? `Te ${missing === 1 ? 'falta una luz' : `faltan ${missing} luces`} por encender.`
-      : 'Has encendido las tres luces.'
-    : 'El robot se ha dormido. Mirar es gratis: gira la forma y planea la ruta.'
+  $('#result h1').textContent = won ? (game.stars === game.lights.length ? '¡Perfecto!' : '¡Nivel superado!') : 'Sin batería'
+  // No se explica de dónde salen las estrellas: descubrirlo es parte del juego.
+  $('#result p').hidden = won
   $('#again').textContent = won ? 'Jugar otra vez' : 'Reintentar'
   $('#stars').hidden = !won
   $('#stars').ariaLabel = `${game.stars} de ${game.lights.length} estrellas`
@@ -74,14 +83,11 @@ function showResult() {
   $('#again').focus({ preventScroll: true })
 }
 
-function updateHud() {
+function updateBattery() {
   const charge = Math.max(0, game.charge)
-  const bar = $('#battery i')
-  bar.style.width = `${charge * 100}%`
-  bar.style.background = charge < 0.25 ? '#ff7a5c' : '#7df3ff'
+  $('#battery i').style.width = `${charge * 100}%`
+  $('#battery').classList.toggle('low', charge <= LOW_BATTERY)
   $('#battery').ariaValueNow = String(Math.round(charge * 100))
-  $('#lights').ariaLabel = `${game.stars} de ${game.lights.length} luces encendidas`
-  $('#lights').querySelectorAll('b').forEach((light, i) => light.classList.toggle('on', i < game.stars))
 }
 
 function update(dt: number) {
@@ -97,6 +103,7 @@ function update(dt: number) {
     shown = game.phase
     robot.mood = shown === 'won' ? 'happy' : 'asleep'
     world.celebrating = shown === 'won'
+    $('#pause').hidden = true
     resultTimer = window.setTimeout(showResult, 1500)
   }
 
@@ -109,22 +116,42 @@ function update(dt: number) {
   if (look.lengthSq() > 1e-8) look.normalize()
   robot.update(dt, look)
   world.update(dt)
-  updateHud()
+  updateBattery()
 }
 
 function resize() {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
   renderer.setSize(innerWidth, innerHeight, false)
   camera.aspect = innerWidth / innerHeight
-  // La forma cabe siempre entera, en vertical y en horizontal.
-  const vertical = MathUtils.degToRad(camera.fov / 2)
-  const horizontal = Math.atan(Math.tan(vertical) * camera.aspect)
-  camera.position.z = 2.55 / Math.sin(Math.min(vertical, horizontal))
+  // La forma cabe siempre entera por encima de la batería; si sobra sitio, queda centrada.
+  const margin = 12
+  const bottom = $('#battery').getBoundingClientRect().top - margin
+  const size = Math.min(innerWidth, bottom - margin)
+  const center = Math.min(innerHeight / 2, bottom - size / 2)
+  const angle = Math.atan((size / innerHeight) * Math.tan(MathUtils.degToRad(camera.fov / 2)))
+  camera.position.z = VIEW_RADIUS / Math.sin(angle)
+  camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight / 2 - center, innerWidth, innerHeight)
   camera.updateProjectionMatrix()
 }
 
 addEventListener('resize', resize)
-$('#restart').addEventListener('click', restart)
+$('#pause').addEventListener('click', () => setPaused(true))
+$('#continue').addEventListener('click', () => setPaused(false))
+$('#retry').addEventListener('click', restart)
+addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && game.phase === 'playing') setPaused(!paused)
+})
+
+const fullscreen = $('#fullscreen')
+// Safari en iPhone no permite pantalla completa a las páginas: allí no se muestra el botón.
+fullscreen.hidden = !document.fullscreenEnabled
+fullscreen.addEventListener('click', () => {
+  const change = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()
+  change.catch((error) => console.warn('No se pudo cambiar la pantalla completa', error))
+})
+document.addEventListener('fullscreenchange', () => {
+  fullscreen.ariaPressed = String(document.fullscreenElement !== null)
+})
 $('#again').addEventListener('click', restart)
 resize()
 restart()
@@ -134,7 +161,7 @@ renderer.setAnimationLoop((now) => {
   const dt = Math.min(0.05, (now - last) / 1000)
   last = now
   if (dt <= 0) return
-  update(dt)
+  if (!paused) update(dt)
   renderer.render(scene, camera)
 })
 
