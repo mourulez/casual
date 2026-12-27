@@ -154,7 +154,7 @@ test('cambiar de rumbo antes de la zona de muerte salva al robot', () => {
   assert.equal(game.phase, 'playing')
 })
 
-test('la batería solo baja al caminar y reiniciar la rellena', () => {
+test('quieto del todo no gasta batería, caminar sí y reiniciar la rellena', () => {
   const game = new Game(level1)
   for (let i = 0; i < 600; i++) game.update(1 / 60)
   assert.equal(game.charge, 1)
@@ -164,4 +164,37 @@ test('la batería solo baja al caminar y reiniciar la rellena', () => {
   game.reset()
   assert.equal(game.charge, 1)
   assert.equal(game.path.length, 0)
+})
+
+test('girar en el sitio gasta muy poca batería, en los dos sentidos', () => {
+  const game = new Game(level1)
+  game.turn(Math.PI)
+  game.turn(-Math.PI)
+  const spent = level1.battery - game.battery
+  assert.ok(spent > 0 && game.charge > 0.99)
+  game.walkTo(right)
+  const { battery } = game
+  game.turn(Math.PI)
+  assert.equal(game.battery, battery, 'caminando ya gasta la distancia')
+})
+
+test('girar puede agotar la última batería', () => {
+  const game = new Game(level1)
+  game.battery = 0.01
+  game.turn(Math.PI * 2)
+  assert.equal(game.phase, 'lost')
+  assert.equal(game.battery, 0)
+})
+
+levels.forEach((level, index) => {
+  test(`nivel ${index + 1}: explorar con calma deja batería para las tres estrellas`, () => {
+    const game = new Game(level)
+    for (let i = 0; i < 10; i++) game.turn(Math.PI * 2)
+    for (const target of routes[index].perfect) {
+      game.walkTo(target)
+      while (game.path.length) game.update(1 / 60)
+    }
+    assert.equal(game.phase, 'won')
+    assert.equal(game.stars, 3)
+  })
 })
