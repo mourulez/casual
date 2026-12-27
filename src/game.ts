@@ -6,8 +6,10 @@ export type Phase = 'playing' | 'won' | 'lost' | 'dead'
 
 const SPEED = 1.15
 const ACCELERATION = 5
-const SNAP = 0.3
-const TOUCH = 0.22
+/** Un toque a esta distancia de una luz o de la estrella lleva justo a ella. */
+const SNAP = 0.6
+/** Distancia a la que el robot recoge una luz o la estrella: basta con que la alcance una pata. */
+const REACH = 0.45
 /** Las patas delanteras tocan una zona de muerte antes que el cuerpo. */
 const FEET = 0.32
 const HAZARD_STEP = 0.03
@@ -57,8 +59,10 @@ export class Game {
 
   walkTo(target: Vector3) {
     if (this.phase !== 'playing') return
-    // Tocar cerca de una luz o de la estrella lleva justo a ella.
-    const snap = [this.level.goal, ...this.level.lights].find((p) => p.distanceTo(target) < SNAP)
+    const pending = [this.level.goal, ...this.level.lights.filter((_, i) => !this.lights[i])]
+    const snap = pending
+      .filter((p) => this.near(p, target, SNAP))
+      .sort((a, b) => a.distanceTo(target) - b.distanceTo(target))[0]
     this.path = this.finder.find(this.position, snap ?? target)
     this.hazardAhead = this.findHazard()
   }
@@ -68,22 +72,19 @@ export class Game {
     this.speed = Math.min(SPEED, this.speed + ACCELERATION * dt)
     const total = this.remaining
     const step = Math.min(this.speed * dt, total, this.battery)
-    const destination = this.path[this.path.length - 1]
     this.position.copy(this.level.surface.project(pointAlong(this.path, step)).point)
     this.battery -= step
     this.path = skip(this.path, step)
     this.hazardAhead -= step
 
     this.level.lights.forEach((light, i) => {
-      if (light.distanceTo(this.position) < TOUCH) this.lights[i] = true
+      if (this.near(light, this.position, REACH)) this.lights[i] = true
     })
     if (this.hazardAhead <= FEET) {
       this.finish('dead')
       return
     }
-    // La estrella solo cuenta si es el destino: pasar por encima no termina el nivel sin querer.
-    const toGoal = destination.distanceTo(this.level.goal) < SNAP
-    if (toGoal && this.position.distanceTo(this.level.goal) < TOUCH) {
+    if (this.near(this.level.goal, this.position, REACH)) {
       this.finish('won')
     } else if (this.battery <= 1e-6) {
       this.finish('lost')
@@ -91,6 +92,13 @@ export class Game {
       this.path = []
       this.speed = 0
     }
+  }
+
+  /** Cerca y en la misma cara: a través de una forma fina, como la cinta, no cuenta. */
+  private near(a: Vector3, b: Vector3, distance: number): boolean {
+    if (a.distanceTo(b) >= distance) return false
+    const { surface } = this.level
+    return surface.project(a).normal.dot(surface.project(b).normal) > 0
   }
 
   private findHazard(): number {

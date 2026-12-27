@@ -76,12 +76,38 @@ levels.forEach((level, index) => {
   })
 })
 
-test('un mal orden agota la batería', () => {
-  assert.equal(play(level1, left, right, back, level1.goal).phase, 'lost')
+test('un mal orden no consigue las tres estrellas', () => {
+  // De izquierda a derecha se pasa por la estrella antes de tener todas las luces.
+  assert.ok(play(level1, left, right, back, level1.goal).stars < 3)
   const [front, under, side] = level2.lights
   assert.equal(play(level2, front, side, under, level2.goal).phase, 'lost')
   const wrongWay = play(level3, ...around(0.2), below, ...around(0.1), behind, ...around(0.1, 0.35, 0.55), beyond, level3.goal)
   assert.equal(wrongWay.phase, 'lost')
+})
+
+test('basta con acercarse a las luces y a la estrella', () => {
+  const beside = (level: Level, p: Vector3, x: number) => level.surface.project(p.clone().add(new Vector3(x, 0, 0))).point
+  assert.equal(play(level1, beside(level1, level1.goal, 0.55)).phase, 'won')
+  // El camino de la luz derecha a la izquierda pasa junto a la estrella: también cuenta.
+  assert.equal(play(level1, right, left).phase, 'won')
+  const passing = new Game(level3)
+  passing.walkTo(ribbon.at(-0.2))
+  while (passing.path.length) passing.update(1 / 60)
+  assert.equal(passing.lights[0], true)
+})
+
+test('nada se recoge a través del grosor de la cinta', () => {
+  const game = new Game(level3)
+  game.walkTo(ribbon.at(0.02))
+  while (game.path.length) game.update(1 / 60)
+  assert.equal(game.phase, 'playing')
+  // Al otro lado de la primera luz.
+  for (const p of around(0.25, 0.5, 0.7, 0.86)) {
+    game.walkTo(p)
+    while (game.path.length) game.update(1 / 60)
+  }
+  assert.equal(game.phase, 'playing')
+  assert.equal(game.lights[0], false)
 })
 
 test('la escalera se proyecta bien cerca de rincones y aristas', () => {

@@ -11,6 +11,7 @@ const Z = new Vector3(0, 0, 1)
 const Y = new Vector3(0, 1, 0)
 const DOT_SPACING = 0.17
 const MAX_DOTS = 80
+const STAR_HEIGHT = 0.42
 export const MESH_CELL = 0.085
 /** Rojo de lo que acaba con el robot: zonas de muerte y tramos sin batería. */
 const DEADLY = '#e0344a'
@@ -38,8 +39,9 @@ export class World {
   private readonly surface: Surface
   private readonly lamps: Lamp[]
   private readonly star: Mesh
-  private readonly starBase: Vector3
-  private readonly goalNormal: Vector3
+  private readonly goal: Vector3
+  private starBase: Vector3
+  private goalNormal: Vector3
   private readonly marker: Mesh<BufferGeometry, MeshBasicMaterial>
   private readonly dots = new InstancedMesh(new CircleGeometry(0.026, 16), new MeshBasicMaterial(), MAX_DOTS)
   private time = 0
@@ -48,7 +50,7 @@ export class World {
   private readonly alarm = { value: 0 }
   /** El camino marcado acaba en una zona de muerte. */
   private warning = false
-  celebrating = false
+  private celebrating = false
 
   constructor(level: Level) {
     const surface = (this.surface = level.surface)
@@ -77,8 +79,9 @@ export class World {
     })
 
     const goal = surface.project(level.goal)
+    this.goal = level.goal
     this.goalNormal = goal.normal
-    this.starBase = goal.point.clone().addScaledVector(goal.normal, 0.42)
+    this.starBase = goal.point.clone().addScaledVector(goal.normal, STAR_HEIGHT)
     this.star = new Mesh(
       starGeometry(),
       new MeshStandardMaterial({ color: '#ffc93d', roughness: 0.35, emissive: '#ff9d00', emissiveIntensity: 0.35 }),
@@ -100,6 +103,30 @@ export class World {
       child.material.dispose()
     })
     this.dots.dispose()
+  }
+
+  /** Lo que queda por recoger: dónde se ve y a qué punto de la superficie corresponde. */
+  get pending(): { seen: Vector3; point: Vector3 }[] {
+    const lamps = this.lamps.filter((lamp) => !lamp.on).map(({ bulb }) => ({ seen: bulb.position, point: bulb.position }))
+    return [{ seen: this.star.position, point: this.goal }, ...lamps]
+  }
+
+  /** La estrella vuela hasta quedar sobre el robot. */
+  celebrate(at: Vector3) {
+    this.celebrating = true
+    this.placeStar(at)
+  }
+
+  /** Deja la estrella en su sitio para volver a empezar. */
+  reset() {
+    this.celebrating = false
+    this.placeStar(this.goal)
+  }
+
+  private placeStar(at: Vector3) {
+    const { point, normal } = this.surface.project(at)
+    this.goalNormal = normal
+    this.starBase = point.addScaledVector(normal, STAR_HEIGHT)
   }
 
   setLamp(index: number, on: boolean) {

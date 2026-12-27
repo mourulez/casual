@@ -3,7 +3,7 @@
 Juego 3D de una sola pantalla para móvil. Un robot de cuatro patas camina por todas las caras de una forma.
 
 - **Arrastra** para girar la forma y **toca** un punto para que el robot camine hasta él.
-- **Ganas** al llegar a la estrella. Las tres luces escondidas son opcionales y dan las tres estrellas del nivel, pero el juego no lo cuenta.
+- **Ganas** al llegar a la estrella; basta con pasar cerca, igual que con las luces. Las tres luces escondidas son opcionales y dan las tres estrellas del nivel, pero el juego no lo cuenta.
 - **Pierdes** si se agota la batería, que solo se gasta al caminar. Lo que la batería no alcanza se marca en rojo.
 - **Mueres** si tocas una zona de franjas rojas. El camino más corto no las esquiva: si las cruza, se marca en rojo y da tiempo a cambiar de rumbo.
 
