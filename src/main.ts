@@ -43,7 +43,7 @@ const controls = new Controls(renderer.domElement, pivot, (x, y) => {
   const hit = raycaster.intersectObject(world.shape)[0]
   if (!hit || game.phase !== 'playing') return
   game.walkTo(world.object.worldToLocal(hit.point))
-  world.showPath(game.path, game.battery)
+  world.showPath(game.path, game.battery, game.hazardAhead)
   $('#hint').classList.add('off')
 })
 
@@ -59,7 +59,7 @@ function levelFromAddress() {
 
 function build() {
   const level = levels[levelIndex]
-  const parts = { game: new Game(level), world: new World(level), robot: new Robot(level.surface) }
+  const parts = { game: new Game(level), world: new World(level), robot: new Robot(level) }
   parts.world.object.add(parts.robot.object)
   pivot.add(parts.world.object)
   return parts
@@ -96,9 +96,12 @@ function restart() {
 
 function showResult() {
   const won = game.phase === 'won'
-  $('#result h1').textContent = won ? (game.stars === game.lights.length ? '¡Perfecto!' : '¡Nivel superado!') : 'Sin batería'
+  $('#result h1').textContent = won ? (game.stars === game.lights.length ? '¡Perfecto!' : '¡Nivel superado!') : game.phase === 'dead' ? '¡Zona mortal!' : 'Sin batería'
   // No se explica de dónde salen las estrellas: descubrirlo es parte del juego.
   $('#result p').hidden = won
+  $('#result p').textContent = game.phase === 'dead'
+    ? 'Las franjas rojas matan. Si el camino se marca en rojo, toca otro sitio antes de que llegue.'
+    : 'El robot se ha dormido. Mirar es gratis: gira la forma y planea la ruta.'
   $('#again').textContent = won ? 'Jugar otra vez' : 'Reintentar'
   $('#again').className = won ? 'second' : 'main'
   const last = levelIndex === levels.length - 1
@@ -129,7 +132,7 @@ function update(dt: number) {
   }
   if (game.phase !== shown) {
     shown = game.phase
-    robot.mood = shown === 'won' ? 'happy' : 'asleep'
+    robot.mood = shown === 'won' ? 'happy' : shown === 'dead' ? 'dead' : 'asleep'
     world.celebrating = shown === 'won'
     $('#pause').hidden = true
     resultTimer = window.setTimeout(showResult, 1500)
@@ -141,6 +144,7 @@ function update(dt: number) {
     : world.object.worldToLocal(camera.position.clone()).sub(game.position)
   robot.position.copy(game.position)
   robot.charge = game.charge
+  robot.doomed = game.hazardAhead < Infinity
   if (look.lengthSq() > 1e-8) look.normalize()
   robot.update(dt, look)
   world.update(dt)

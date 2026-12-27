@@ -172,3 +172,106 @@ export function stairs(steps: number, run: number, rise: number, width: number):
   }
   return new Extrusion(profile, width / 2, 0.3, 0.45)
 }
+
+/**
+ * Cinta de Moebius gruesa: un rectángulo de cantos redondeados que da media vuelta mientras recorre
+ * un aro en el plano xy. Tiene una sola cara: tras una vuelta se llega al otro lado, y tras dos, al inicio.
+ */
+export class Moebius implements Surface {
+  readonly half: Vector3
+  private readonly radius: number
+  private readonly halfThickness: number
+  private readonly edge: number
+  private readonly coreWidth: number
+  private readonly coreThickness: number
+
+  constructor(radius: number, halfWidth: number, halfThickness: number, edge: number) {
+    this.radius = radius
+    this.halfThickness = halfThickness
+    this.edge = edge
+    this.coreWidth = halfWidth - edge
+    this.coreThickness = halfThickness - edge
+    const reach = Math.hypot(halfWidth, halfThickness)
+    this.half = new Vector3(radius + reach, radius + reach, reach)
+  }
+
+  /** Punto de la cara: `turns` son las vueltas dadas al aro desde lo alto y `across`, el desvío hacia un lateral. */
+  at(turns: number, across = 0): Vector3 {
+    const { center, wide, thick } = this.section(Math.PI / 2 + turns * Math.PI * 2)
+    return center.addScaledVector(wide, across).addScaledVector(thick, this.halfThickness)
+  }
+
+  /** Distancia de un punto al centro de la cinta, medida a lo ancho. */
+  offCenter(p: Vector3): number {
+    const { center, wide } = this.section(this.nearest(p).angle)
+    return Math.abs(p.clone().sub(center).dot(wide))
+  }
+
+  project(p: Vector3): SurfacePoint {
+    const { angle, u, v } = this.nearest(p)
+    const { center, wide, thick } = this.section(angle)
+    const inner = center.addScaledVector(wide, u).addScaledVector(thick, v)
+    const normal = p.clone().sub(inner)
+    if (normal.lengthSq() < 1e-12) {
+      // Dentro del núcleo: se sale por el lado más cercano.
+      const toSide = this.coreWidth - Math.abs(u)
+      const toFace = this.coreThickness - Math.abs(v)
+      const sign = (toSide < toFace ? u : v) < 0 ? -1 : 1
+      normal.copy(toSide < toFace ? wide : thick).multiplyScalar(sign)
+      inner.addScaledVector(normal, Math.min(toSide, toFace))
+    }
+    normal.normalize()
+    return { point: inner.addScaledVector(normal, this.edge), normal }
+  }
+
+  /** Centro y ejes del corte de la cinta en un ángulo del aro. */
+  private section(angle: number) {
+    const cos = Math.cos(angle)
+    const sin = Math.sin(angle)
+    const twist = twistAt(angle)
+    const ct = Math.cos(twist)
+    const st = Math.sin(twist)
+    return {
+      center: new Vector3(cos * this.radius, sin * this.radius, 0),
+      wide: new Vector3(cos * st, sin * st, ct),
+      thick: new Vector3(cos * ct, sin * ct, -st),
+    }
+  }
+
+  /** Punto del núcleo más cercano, como ángulo del aro y coordenadas dentro del corte. */
+  private nearest(p: Vector3): { angle: number; u: number; v: number } {
+    let angle = Math.atan2(p.y, p.x)
+    let u = 0
+    let v = 0
+    // La torsión inclina las caras, así que el más cercano no está justo en el corte de `p`: se afina el ángulo.
+    for (let i = 0; i < 40; i++) {
+      const cos = Math.cos(angle)
+      const sin = Math.sin(angle)
+      const twist = twistAt(angle)
+      const ct = Math.cos(twist)
+      const st = Math.sin(twist)
+      const radial = p.x * cos + p.y * sin - this.radius
+      const along = p.y * cos - p.x * sin
+      const wide = radial * st + p.z * ct
+      const thick = radial * ct - p.z * st
+      u = Math.max(-this.coreWidth, Math.min(this.coreWidth, wide))
+      v = Math.max(-this.coreThickness, Math.min(this.coreThickness, thick))
+      // Derivada del punto (u, v) al avanzar por el aro, en los ejes del corte.
+      const da = this.radius + u * st + v * ct
+      const du = v * TWIST
+      const dv = -u * TWIST
+      const step = (along * da + (wide - u) * du + (thick - v) * dv) / (da * da + du * du + dv * dv)
+      if (Math.abs(step) < 1e-9) break
+      angle += Math.max(-0.3, Math.min(0.3, step))
+    }
+    return { angle, u, v }
+  }
+}
+
+/** Media vuelta de torsión por cada vuelta al aro. */
+const TWIST = 0.5
+
+/** En lo alto del aro la cinta queda tumbada. */
+function twistAt(angle: number): number {
+  return (angle - Math.PI / 2) * TWIST
+}

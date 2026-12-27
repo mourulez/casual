@@ -1,5 +1,5 @@
 import { Vector3 } from 'three'
-import { RoundedCube, stairs } from './surface.ts'
+import { Moebius, RoundedCube, stairs } from './surface.ts'
 import type { Surface } from './surface.ts'
 
 export interface Level {
@@ -9,6 +9,8 @@ export interface Level {
   lights: Vector3[]
   /** Distancia que el robot puede caminar con la batería llena. */
   battery: number
+  /** Zonas de muerte: positivo en los puntos de la superficie que matan al robot y negativo fuera. */
+  hazard?: (point: Vector3) => number
   /** Giro inicial de la forma (inclinación y rumbo). */
   view: [number, number]
 }
@@ -40,4 +42,19 @@ const level2: Level = {
   view: [0.5, -0.55],
 }
 
-export const levels = [level1, level2]
+// Ancha para que el robot pase holgado y gruesa para que los pies de un lado no toquen el otro.
+const ribbon = new Moebius(1.75, 0.95, 0.32, 0.14)
+
+const level3: Level = {
+  surface: ribbon,
+  start: ribbon.at(0),
+  // Justo debajo del inicio, al otro lado de la cinta: hay que dar una vuelta entera.
+  goal: ribbon.at(1),
+  lights: [ribbon.at(-0.14, 0.3), ribbon.at(0.36, -0.35), ribbon.at(0.74, 0.35)],
+  battery: 16.5,
+  // Los laterales matan: no se puede atajar de un lado al otro.
+  hazard: (p) => ribbon.offCenter(p) - 0.8,
+  view: [0.2, -0.45],
+}
+
+export const levels = [level1, level2, level3]
