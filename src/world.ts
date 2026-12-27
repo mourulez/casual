@@ -1,0 +1,191 @@
+import {
+  BoxGeometry, BufferGeometry, CircleGeometry, Color, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, Matrix4,
+  Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, RingGeometry, Shape, ExtrudeGeometry, SphereGeometry, Vector3,
+} from 'three'
+import type { Level } from './level.ts'
+import { pathLength, pointAlong } from './path.ts'
+import type { Surface } from './surface.ts'
+
+const Z = new Vector3(0, 0, 1)
+const Y = new Vector3(0, 1, 0)
+const DOT_SPACING = 0.17
+const MAX_DOTS = 80
+// Un color por cara ayuda a orientarse al girar la forma.
+const FACES: [Vector3, Color][] = [
+  [new Vector3(0, 1, 0), new Color('#9fd8c4')],
+  [new Vector3(0, -1, 0), new Color('#8f8fc9')],
+  [new Vector3(0, 0, 1), new Color('#f7a88f')],
+  [new Vector3(0, 0, -1), new Color('#f5cf86')],
+  [new Vector3(1, 0, 0), new Color('#e58aa0')],
+  [new Vector3(-1, 0, 0), new Color('#86b8de')],
+]
+
+interface Lamp {
+  bulb: Mesh<SphereGeometry, MeshStandardMaterial>
+  ring: Mesh<RingGeometry, MeshBasicMaterial>
+  on: boolean
+}
+
+/** La forma y todo lo que hay sobre ella, salvo el robot. */
+export class World {
+  readonly object = new Group()
+  readonly shape: Mesh<BufferGeometry, MeshStandardMaterial>
+
+  private readonly surface: Surface
+  private readonly lamps: Lamp[]
+  private readonly star: Mesh
+  private readonly starBase: Vector3
+  private readonly goalNormal: Vector3
+  private readonly marker: Mesh<BufferGeometry, MeshBasicMaterial>
+  private readonly dots = new InstancedMesh(new CircleGeometry(0.026, 16), new MeshBasicMaterial(), MAX_DOTS)
+  private time = 0
+  private shine = 0
+  celebrating = false
+
+  constructor(level: Level) {
+    const surface = (this.surface = level.surface)
+    this.shape = new Mesh(
+      shapeGeometry(surface),
+      new MeshStandardMaterial({ vertexColors: true, roughness: 0.75, emissive: '#ffdf9e', emissiveIntensity: 0 }),
+    )
+    this.shape.receiveShadow = true
+    this.object.add(this.shape, this.dots)
+    this.dots.frustumCulled = false
+    this.dots.count = 0
+
+    this.lamps = level.lights.map((at) => {
+      const { point, normal } = surface.project(at)
+      const bulb = new Mesh(
+        new SphereGeometry(0.1, 32, 20),
+        new MeshStandardMaterial({ color: '#59608a', roughness: 0.3, emissive: '#ffc93d', emissiveIntensity: 0 }),
+      )
+      bulb.castShadow = true
+      bulb.position.copy(point).addScaledVector(normal, 0.03)
+      const ring = this.decal(point, 0.15, 0.2, '#59608a')
+      this.object.add(bulb, ring)
+      return { bulb, ring, on: false }
+    })
+
+    const goal = surface.project(level.goal)
+    this.goalNormal = goal.normal
+    this.starBase = goal.point.clone().addScaledVector(goal.normal, 0.42)
+    this.star = new Mesh(
+      starGeometry(),
+      new MeshStandardMaterial({ color: '#ffc93d', roughness: 0.35, emissive: '#ff9d00', emissiveIntensity: 0.35 }),
+    )
+    this.star.castShadow = true
+    this.star.position.copy(this.starBase)
+    this.object.add(this.star, this.decal(goal.point, 0, 0.3, '#fff3cf'), this.decal(goal.point, 0.34, 0.39, '#fff3cf'))
+
+    this.marker = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ color: '#ffffff', side: DoubleSide }))
+    this.marker.visible = false
+    this.object.add(this.marker)
+  }
+
+  setLamp(index: number, on: boolean) {
+    const lamp = this.lamps[index]
+    lamp.on = on
+    lamp.ring.material.color.set(on ? '#ffe28a' : '#59608a')
+  }
+
+  /** Dibuja el aro de destino y el camino; en rojo, lo que la batería no alcanza. */
+  showPath(path: Vector3[], battery: number) {
+    const total = pathLength(path)
+    this.marker.geometry.dispose()
+    this.marker.geometry = this.ringGeometry(path[path.length - 1], 0.22, 0.28, 0.018)
+    this.marker.material.color.set(total > battery ? '#e0344a' : '#ffffff')
+    this.marker.visible = true
+    this.dots.count = Math.min(MAX_DOTS, Math.max(0, Math.floor((total - 0.2) / DOT_SPACING)))
+    const color = new Color()
+    for (let i = 0; i < this.dots.count; i++) {
+      // Se cuentan desde el destino para que no se muevan mientras el robot avanza.
+      const distance = total - 0.2 - i * DOT_SPACING
+      const { point, normal } = this.surface.project(pointAlong(path, distance))
+      const turn = new Quaternion().setFromUnitVectors(Z, normal)
+      this.dots.setMatrixAt(i, new Matrix4().makeRotationFromQuaternion(turn).setPosition(point.addScaledVector(normal, 0.018)))
+      this.dots.setColorAt(i, color.set(distance > battery ? '#e0344a' : '#ffffff'))
+    }
+    this.dots.instanceMatrix.needsUpdate = true
+    if (this.dots.instanceColor) this.dots.instanceColor.needsUpdate = true
+  }
+
+  /** Borra los puntos que el robot ya ha recorrido. */
+  trimPath(remaining: number) {
+    this.dots.count = Math.min(this.dots.count, Math.max(0, Math.floor((remaining - 0.2) / DOT_SPACING)))
+  }
+
+  hidePath() {
+    this.marker.visible = false
+    this.dots.count = 0
+  }
+
+  update(dt: number) {
+    this.time += dt
+    const ease = 1 - Math.exp(-6 * dt)
+    for (const { bulb, on } of this.lamps) {
+      bulb.material.emissiveIntensity += ((on ? 1 : 0) - bulb.material.emissiveIntensity) * ease
+      bulb.scale.setScalar(bulb.scale.x + ((on ? 1.25 : 1) - bulb.scale.x) * ease)
+    }
+    this.shine += ((this.celebrating ? 0.28 : 0) - this.shine) * ease * 0.5
+    this.shape.material.emissiveIntensity = this.shine
+    const hover = Math.sin(this.time * 2.2) * 0.04 + (this.celebrating ? 0.45 : 0)
+    this.star.position.lerp(this.starBase.clone().addScaledVector(this.goalNormal, hover), ease)
+    this.star.quaternion.setFromUnitVectors(Y, this.goalNormal)
+    this.star.rotateY(this.time * (this.celebrating ? 5 : 1.4))
+  }
+
+  private decal(center: Vector3, inner: number, outer: number, color: string) {
+    return new Mesh(this.ringGeometry(center, inner, outer), new MeshBasicMaterial({ color, side: DoubleSide }))
+  }
+
+  /** Aro que se adapta a la curvatura de la superficie. */
+  private ringGeometry(center: Vector3, inner: number, outer: number, height = 0.01): RingGeometry {
+    const { point, normal } = this.surface.project(center)
+    const geometry = new RingGeometry(inner, outer, 48, 3)
+    const turn = new Quaternion().setFromUnitVectors(Z, normal)
+    const position = geometry.attributes.position
+    for (let i = 0; i < position.count; i++) {
+      const p = new Vector3().fromBufferAttribute(position, i).applyQuaternion(turn).add(point)
+      const on = this.surface.project(p)
+      on.point.addScaledVector(on.normal, height)
+      position.setXYZ(i, on.point.x, on.point.y, on.point.z)
+    }
+    geometry.computeBoundingSphere()
+    return geometry
+  }
+}
+
+function shapeGeometry(surface: Surface): BufferGeometry {
+  const size = surface.half * 2
+  const geometry = new BoxGeometry(size, size, size, 48, 48, 48)
+  const { position, normal } = geometry.attributes
+  const colors: number[] = []
+  for (let i = 0; i < position.count; i++) {
+    const on = surface.project(new Vector3().fromBufferAttribute(position, i))
+    position.setXYZ(i, on.point.x, on.point.y, on.point.z)
+    normal.setXYZ(i, on.normal.x, on.normal.y, on.normal.z)
+    const color = new Color(0, 0, 0)
+    for (const [axis, tint] of FACES) {
+      const weight = Math.max(0, on.normal.dot(axis)) ** 2
+      color.r += tint.r * weight
+      color.g += tint.g * weight
+      color.b += tint.b * weight
+    }
+    colors.push(color.r, color.g, color.b)
+  }
+  geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
+  geometry.computeBoundingSphere()
+  return geometry
+}
+
+function starGeometry(): ExtrudeGeometry {
+  const shape = new Shape()
+  for (let i = 0; i < 10; i++) {
+    const radius = i % 2 ? 0.095 : 0.18
+    const angle = (i * Math.PI) / 5 + Math.PI / 2
+    shape[i ? 'lineTo' : 'moveTo'](Math.cos(angle) * radius, Math.sin(angle) * radius)
+  }
+  shape.closePath()
+  const geometry = new ExtrudeGeometry(shape, { depth: 0.04, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 5 })
+  return geometry.center()
+}
