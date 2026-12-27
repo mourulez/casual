@@ -1,5 +1,28 @@
 # Casual
 
-Repositorio de un juego casual.
+Juego 3D de una sola pantalla para móvil. Un robot de cuatro patas camina por todas las caras de una forma.
 
-De momento solo contiene este README, creado para probar que los commits llegan a GitHub.
+- **Arrastra** para girar la forma y **toca** un punto para que el robot camine hasta él.
+- **Ganas** al llegar a la estrella. Las tres luces escondidas son opcionales y dan las tres estrellas del nivel.
+- **Pierdes** si se agota la batería, que solo se gasta al caminar. Lo que la batería no alcanza se marca en rojo.
+
+## Desarrollo
+
+Requiere Node 22.18 o posterior.
+
+```sh
+npm install
+npm run dev      # servidor local, accesible desde el móvil en la misma red
+npm test
+npm run build
+```
+
+Cada subida a `main` se publica en GitHub Pages con `.github/workflows/deploy.yml`.
+
+## Código
+
+- `src/level.ts`: el nivel (forma, inicio, meta, luces y batería).
+- `src/surface.ts` y `src/path.ts`: la forma y el camino más corto sobre ella.
+- `src/game.ts`: las reglas, sin dibujo.
+- `src/robot.ts`: el robot, con pasos e IK calculados por código.
+- `src/world.ts`, `src/controls.ts` y `src/main.ts`: escena, gestos e interfaz.
