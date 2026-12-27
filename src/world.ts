@@ -180,7 +180,7 @@ export class World {
     this.alarm.value += (alarm - this.alarm.value) * (1 - Math.exp(-14 * dt))
     this.shine += ((this.celebrating ? 0.28 : 0) - this.shine) * ease * 0.5
     this.shape.material.emissiveIntensity = this.shine
-    const hover = Math.sin(this.time * 2.2) * 0.04 + (this.celebrating ? 0.45 : 0)
+    const hover = Math.sin(this.time * 2.2) * 0.04 + (this.celebrating ? 0.65 : 0)
     this.star.position.lerp(this.starBase.clone().addScaledVector(this.goalNormal, hover), ease)
     this.star.quaternion.setFromUnitVectors(Y, this.goalNormal)
     this.star.rotateY(this.time * (this.celebrating ? 5 : 1.4))
