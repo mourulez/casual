@@ -57,6 +57,8 @@ export class Robot {
   charge = 1
   /** Va directo a una zona de muerte: los pies dejan de esquivarla. */
   doomed = false
+  /** Radianes que ha girado sobre sí mismo para mirar en la última actualización. */
+  turned = 0
 
   private readonly surface: Surface
   private readonly hazard: Level['hazard']
@@ -147,6 +149,7 @@ export class Robot {
   /** `look`: dirección (en el espacio de la forma) hacia la que debe mirar. */
   update(dt: number, look: Vector3) {
     this.time += dt
+    this.turned = 0
     if (this.mood === 'dead') {
       this.die(dt)
       return
@@ -190,7 +193,8 @@ export class Robot {
     } else if (this.mood === 'normal' && target.length() > 0.15) {
       target.normalize()
       const angle = Math.atan2(this.heading.clone().cross(target).dot(this.up), this.heading.dot(target))
-      this.heading.applyAxisAngle(this.up, angle * (1 - Math.exp(-7 * dt)))
+      this.turned = angle * (1 - Math.exp(-7 * dt))
+      this.heading.applyAxisAngle(this.up, this.turned)
     }
   }
 
