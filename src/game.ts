@@ -13,6 +13,8 @@ const REACH = 0.45
 /** Las patas delanteras tocan una zona de muerte antes que el cuerpo. */
 const FEET = 0.32
 const HAZARD_STEP = 0.03
+/** Batería por radián girado en el sitio: una vuelta entera gasta como caminar 0,1. */
+const TURN_COST = 0.1 / (Math.PI * 2)
 
 /** Reglas del nivel, sin nada de dibujo: así se pueden probar solas. */
 export class Game {
@@ -92,6 +94,13 @@ export class Game {
       this.path = []
       this.speed = 0
     }
+  }
+
+  /** El robot ha girado sobre sí mismo. Caminando no cuenta aparte: ya lo cubre la distancia, y así el tramo en rojo es exacto. */
+  turn(angle: number) {
+    if (this.phase !== 'playing' || this.path.length) return
+    this.battery = Math.max(0, this.battery - Math.abs(angle) * TURN_COST)
+    if (this.battery <= 1e-6) this.finish('lost')
   }
 
   /** Cerca y en la misma cara: a través de una forma fina, como la cinta, no cuenta. */

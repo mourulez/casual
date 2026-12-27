@@ -124,7 +124,7 @@ function showResult() {
   $('#result p').hidden = won
   $('#result p').textContent = game.phase === 'dead'
     ? 'Las franjas rojas matan. Si el camino se marca en rojo, toca otro sitio antes de que llegue.'
-    : 'El robot se ha dormido. Mirar es gratis: gira la forma y planea la ruta.'
+    : 'El robot se ha dormido. Caminar es lo que más gasta: gira la forma y planea la ruta.'
   $('#again').textContent = won ? 'Jugar otra vez' : 'Reintentar'
   $('#again').className = won ? 'second' : 'main'
   const last = levelIndex === levels.length - 1
@@ -170,6 +170,7 @@ function update(dt: number) {
   robot.doomed = game.hazardAhead < Infinity
   if (look.lengthSq() > 1e-8) look.normalize()
   robot.update(dt, look)
+  game.turn(robot.turned)
   world.update(dt)
   updateBattery()
 }
