@@ -1,8 +1,9 @@
 import {
-  BoxGeometry, BufferGeometry, CircleGeometry, Color, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, Matrix4,
+  BufferGeometry, CircleGeometry, Color, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, Matrix4,
   Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, RingGeometry, Shape, ExtrudeGeometry, SphereGeometry, Vector3,
 } from 'three'
 import type { Level } from './level.ts'
+import { meshSurface } from './mesh.ts'
 import { pathLength, pointAlong } from './path.ts'
 import type { Surface } from './surface.ts'
 
@@ -10,6 +11,7 @@ const Z = new Vector3(0, 0, 1)
 const Y = new Vector3(0, 1, 0)
 const DOT_SPACING = 0.17
 const MAX_DOTS = 80
+const MESH_CELL = 0.085
 // Un color por cara ayuda a orientarse al girar la forma.
 const FACES: [Vector3, Color][] = [
   [new Vector3(0, 1, 0), new Color('#9fd8c4')],
@@ -48,6 +50,7 @@ export class World {
       shapeGeometry(surface),
       new MeshStandardMaterial({ vertexColors: true, roughness: 0.75, emissive: '#ffdf9e', emissiveIntensity: 0 }),
     )
+    this.shape.castShadow = true
     this.shape.receiveShadow = true
     this.object.add(this.shape, this.dots)
     this.dots.frustumCulled = false
@@ -80,6 +83,16 @@ export class World {
     this.marker = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ color: '#ffffff', side: DoubleSide }))
     this.marker.visible = false
     this.object.add(this.marker)
+  }
+
+  dispose() {
+    this.object.removeFromParent()
+    this.object.traverse((child) => {
+      if (!(child instanceof Mesh)) return
+      child.geometry.dispose()
+      child.material.dispose()
+    })
+    this.dots.dispose()
   }
 
   setLamp(index: number, on: boolean) {
@@ -156,24 +169,23 @@ export class World {
 }
 
 function shapeGeometry(surface: Surface): BufferGeometry {
-  const size = surface.half * 2
-  const geometry = new BoxGeometry(size, size, size, 48, 48, 48)
-  const { position, normal } = geometry.attributes
+  const { vertices, quads } = meshSurface(surface, MESH_CELL)
   const colors: number[] = []
-  for (let i = 0; i < position.count; i++) {
-    const on = surface.project(new Vector3().fromBufferAttribute(position, i))
-    position.setXYZ(i, on.point.x, on.point.y, on.point.z)
-    normal.setXYZ(i, on.normal.x, on.normal.y, on.normal.z)
+  for (const { normal } of vertices) {
     const color = new Color(0, 0, 0)
     for (const [axis, tint] of FACES) {
-      const weight = Math.max(0, on.normal.dot(axis)) ** 2
+      const weight = Math.max(0, normal.dot(axis)) ** 2
       color.r += tint.r * weight
       color.g += tint.g * weight
       color.b += tint.b * weight
     }
     colors.push(color.r, color.g, color.b)
   }
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(vertices.flatMap((v) => v.point.toArray()), 3))
+  geometry.setAttribute('normal', new Float32BufferAttribute(vertices.flatMap((v) => v.normal.toArray()), 3))
   geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
+  geometry.setIndex(quads.flatMap(([a, b, c, d]) => [a, b, c, a, c, d]))
   geometry.computeBoundingSphere()
   return geometry
 }

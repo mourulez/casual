@@ -21,8 +21,10 @@ Cada subida a `main` se publica en GitHub Pages con `.github/workflows/deploy.ym
 
 ## Código
 
-- `src/level.ts`: el nivel (forma, inicio, meta, luces y batería).
-- `src/surface.ts` y `src/path.ts`: la forma y el camino más corto sobre ella.
+Para abrir un nivel concreto, añade su número a la dirección: `#2`.
+
+- `src/level.ts`: los niveles (forma, inicio, meta, luces y batería).
+- `src/surface.ts`, `src/mesh.ts` y `src/path.ts`: las formas, su malla y el camino más corto sobre ellas.
 - `src/game.ts`: las reglas, sin dibujo.
 - `src/robot.ts`: el robot, con pasos e IK calculados por código.
 - `src/world.ts`, `src/controls.ts` y `src/main.ts`: escena, gestos e interfaz.

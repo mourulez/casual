@@ -1,17 +1,17 @@
 import {
-  DirectionalLight, HemisphereLight, MathUtils, PerspectiveCamera, Quaternion, Raycaster, Scene, Vector2, Vector3,
+  DirectionalLight, Group, HemisphereLight, MathUtils, PerspectiveCamera, Quaternion, Raycaster, Scene, Vector2, Vector3,
   WebGLRenderer,
 } from 'three'
 import { Controls } from './controls.ts'
 import { Game } from './game.ts'
 import type { Phase } from './game.ts'
-import { level1 } from './level.ts'
+import { levels } from './level.ts'
 import { Robot } from './robot.ts'
 import { World } from './world.ts'
 
 const LOW_BATTERY = 0.25
-/** Radio que ocupa la forma con el robot encima, en unidades de la escena. */
-const VIEW_RADIUS = 2.55
+/** Hueco alrededor de la forma para que el robot quepa en pantalla al asomarse por el borde. */
+const VIEW_MARGIN = 0.32
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!
 
@@ -30,14 +30,15 @@ sun.shadow.normalBias = 0.03
 Object.assign(sun.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3, near: 3, far: 15 })
 scene.add(sun)
 
-const game = new Game(level1)
-const world = new World(level1)
-const robot = new Robot(level1.surface)
-world.object.add(robot.object)
-scene.add(world.object)
+/** Lo que el jugador gira con el dedo; dentro va el nivel actual. */
+const pivot = new Group()
+scene.add(pivot)
+
+let levelIndex = levelFromAddress()
+let { game, world, robot } = build()
 
 const raycaster = new Raycaster()
-const controls = new Controls(renderer.domElement, world.object, (x, y) => {
+const controls = new Controls(renderer.domElement, pivot, (x, y) => {
   raycaster.setFromCamera(new Vector2((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2), camera)
   const hit = raycaster.intersectObject(world.shape)[0]
   if (!hit || game.phase !== 'playing') return
@@ -50,6 +51,29 @@ let shown: Phase = 'playing'
 let resultTimer = 0
 let paused = false
 
+/** El nivel va en la dirección (…/#2): así se puede recargar o compartir sin perderlo. */
+function levelFromAddress() {
+  const index = Number(location.hash.slice(1)) - 1
+  return levels[index] ? index : 0
+}
+
+function build() {
+  const level = levels[levelIndex]
+  const parts = { game: new Game(level), world: new World(level), robot: new Robot(level.surface) }
+  parts.world.object.add(parts.robot.object)
+  pivot.add(parts.world.object)
+  return parts
+}
+
+function openLevel(index: number) {
+  levelIndex = index
+  history.replaceState(null, '', `#${index + 1}`)
+  world.dispose()
+  ;({ game, world, robot } = build())
+  resize()
+  restart()
+}
+
 function setPaused(value: boolean) {
   paused = value
   $('#menu').hidden = !paused
@@ -61,10 +85,10 @@ function restart() {
   clearTimeout(resultTimer)
   shown = 'playing'
   game.reset()
-  robot.place(level1.start, new Vector3(0.3, 0, 1))
+  robot.place(game.level.start, new Vector3(0.3, 0, 1))
   world.hidePath()
   world.celebrating = false
-  world.object.rotation.set(0.62, -0.5, 0)
+  pivot.rotation.set(...game.level.view, 0)
   controls.stop()
   $('#result').hidden = true
   setPaused(false)
@@ -76,11 +100,15 @@ function showResult() {
   // No se explica de dónde salen las estrellas: descubrirlo es parte del juego.
   $('#result p').hidden = won
   $('#again').textContent = won ? 'Jugar otra vez' : 'Reintentar'
+  $('#again').className = won ? 'second' : 'main'
+  const last = levelIndex === levels.length - 1
+  $('#next').hidden = !won
+  $('#next').textContent = last ? 'Volver al primer nivel' : 'Siguiente nivel'
   $('#stars').hidden = !won
   $('#stars').ariaLabel = `${game.stars} de ${game.lights.length} estrellas`
   $('#stars').querySelectorAll('span').forEach((star, i) => star.classList.toggle('on', i < game.stars))
   $('#result').hidden = false
-  $('#again').focus({ preventScroll: true })
+  $(won ? '#next' : '#again').focus({ preventScroll: true })
 }
 
 function updateBattery() {
@@ -129,7 +157,7 @@ function resize() {
   const size = Math.min(innerWidth, bottom - margin)
   const center = Math.min(innerHeight / 2, bottom - size / 2)
   const angle = Math.atan((size / innerHeight) * Math.tan(MathUtils.degToRad(camera.fov / 2)))
-  camera.position.z = VIEW_RADIUS / Math.sin(angle)
+  camera.position.z = (world.shape.geometry.boundingSphere!.radius + VIEW_MARGIN) / Math.sin(angle)
   camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight / 2 - center, innerWidth, innerHeight)
   camera.updateProjectionMatrix()
 }
@@ -153,6 +181,8 @@ document.addEventListener('fullscreenchange', () => {
   fullscreen.ariaPressed = String(document.fullscreenElement !== null)
 })
 $('#again').addEventListener('click', restart)
+$('#next').addEventListener('click', () => openLevel((levelIndex + 1) % levels.length))
+addEventListener('hashchange', () => openLevel(levelFromAddress()))
 resize()
 restart()
 
@@ -167,5 +197,5 @@ renderer.setAnimationLoop((now) => {
 
 // Acceso para pruebas manuales; no se incluye en la versión publicada.
 if (import.meta.env.DEV) {
-  Object.assign(window, { casual: { game, robot, world, camera, renderer, scene, update, Vector3, Quaternion } })
+  Object.assign(window, { casual: { get game() { return game }, get robot() { return robot }, get world() { return world }, pivot, camera, renderer, scene, update, Vector3, Quaternion } })
 }
