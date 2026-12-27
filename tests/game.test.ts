@@ -23,12 +23,18 @@ function play(level: Level, ...targets: Vector3[]) {
 
 const [right, back, left] = level1.lights
 
+/** En la escalera, la boca del pasillo que sube por la espalda y un lateral para rodearla. */
+const stair = (x: number, y: number, z: number) => level2.surface.project(new Vector3(x, y, z)).point
+const mouth = stair(0, -1.35, -1.3)
+const flank = stair(1.3, 0, -0.9)
+const [front, under, spine] = level2.lights
+
 /** En la cinta hay que ir por etapas: el camino directo atajaría por un lateral. */
 const around = (...turns: number[]) => turns.map((turn) => ribbon.at(turn))
 const [behind, below, beyond] = level3.lights
 const routes = [
   { direct: [level1.goal], perfect: [...level1.lights, level1.goal] },
-  { direct: [level2.goal], perfect: [...level2.lights, level2.goal] },
+  { direct: [level2.goal], perfect: [front, under, mouth, spine, mouth, flank, level2.goal] },
   {
     direct: [...around(0.25, 0.5, 0.75), level3.goal],
     perfect: [behind, ...around(0.1), below, ...around(0.55), beyond, level3.goal],
@@ -79,8 +85,7 @@ levels.forEach((level, index) => {
 test('un mal orden no consigue las tres estrellas', () => {
   // De izquierda a derecha se pasa por la estrella antes de tener todas las luces.
   assert.ok(play(level1, left, right, back, level1.goal).stars < 3)
-  const [front, under, side] = level2.lights
-  assert.equal(play(level2, front, side, under, level2.goal).phase, 'lost')
+  assert.equal(play(level2, mouth, spine, mouth, front, level2.goal).phase, 'lost')
   const wrongWay = play(level3, ...around(0.2), below, ...around(0.1), behind, ...around(0.1, 0.35, 0.55), beyond, level3.goal)
   assert.equal(wrongWay.phase, 'lost')
 })
@@ -141,6 +146,16 @@ test('atajar por el lateral de la cinta mata y reiniciar lo deshace', () => {
   game.reset()
   assert.equal(game.phase, 'playing')
   assert.equal(game.hazardAhead, Infinity)
+})
+
+test('de la luz de la espalda solo se sale por donde se entra', () => {
+  const game = play(level2, mouth, spine)
+  assert.equal(game.phase, 'playing')
+  assert.equal(game.lights[2], true)
+  for (const exit of [level2.goal, flank, stair(-1.3, 0, -0.9)]) {
+    assert.equal(play(level2, mouth, spine, exit).phase, 'dead')
+  }
+  assert.equal(play(level2, mouth, spine, mouth).phase, 'playing')
 })
 
 test('cambiar de rumbo antes de la zona de muerte salva al robot', () => {

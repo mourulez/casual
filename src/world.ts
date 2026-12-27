@@ -225,10 +225,12 @@ function paintHazard(material: MeshStandardMaterial, alarm: { value: number }) {
         varying float vHazard;
         varying vec3 vPlace;`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-        float blur = fwidth(vHazard);
+        // Donde la distancia es constante fwidth da 0 y smoothstep queda indefinido.
+        float blur = max(fwidth(vHazard), 1e-4);
         float deadly = smoothstep(-blur, blur, vHazard);
         float wave = sin((vPlace.x + vPlace.y + vPlace.z) * 16.0);
-        float stripe = smoothstep(-fwidth(wave), fwidth(wave), wave);
+        float soft = max(fwidth(wave), 1e-4);
+        float stripe = smoothstep(-soft, soft, wave);
         vec3 deadlyColor = mix(vec3(0.62, 0.02, 0.06), vec3(0.09, 0.01, 0.04), stripe);
         diffuseColor.rgb = mix(diffuseColor.rgb, deadlyColor, deadly);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
