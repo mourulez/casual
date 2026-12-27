@@ -1,55 +1,29 @@
 import { Vector3 } from 'three'
+import { meshSurface } from './mesh.ts'
 import type { Surface } from './surface.ts'
 
-const CELLS = 14
-// Vecinos en la rejilla de cada cara. Los saltos de caballo reducen el error de dirección.
-const OFFSETS = [[1, 0], [0, 1], [1, 1], [1, -1], [2, 1], [1, 2], [2, -1], [1, -2]]
+const CELL = 0.21
 
-/** Busca el camino más corto sobre la superficie: Dijkstra en una rejilla y después se tensa como un hilo. */
+/** Busca el camino más corto sobre la superficie: Dijkstra en una malla y después se tensa como un hilo. */
 export class PathFinder {
   private readonly surface: Surface
-  private readonly nodes: Vector3[] = []
-  private readonly edges: { to: number; cost: number }[][] = []
+  private readonly nodes: Vector3[]
+  private readonly edges: { to: number; cost: number }[][]
 
   constructor(surface: Surface) {
     this.surface = surface
-    const ids = new Map<string, number>()
-    const nodeAt = (grid: number[]) => {
-      const key = grid.join()
-      let id = ids.get(key)
-      if (id === undefined) {
-        id = this.nodes.length
-        ids.set(key, id)
-        const p = new Vector3(...grid).multiplyScalar(2 / CELLS).subScalar(1).multiplyScalar(surface.half)
-        this.nodes.push(surface.project(p).point)
-        this.edges.push([])
-      }
-      return id
+    const { vertices, quads } = meshSurface(surface, CELL)
+    this.nodes = vertices.map((v) => v.point)
+    const near = vertices.map(() => new Set<number>())
+    for (const quad of quads) {
+      for (const a of quad) for (const b of quad) if (a !== b) near[a].add(b)
     }
-    const inside = (v: number) => v >= 0 && v <= CELLS
-    for (let axis = 0; axis < 3; axis++) {
-      for (const side of [0, CELLS]) {
-        const at = (u: number, v: number) => {
-          const grid = [0, 0, 0]
-          grid[axis] = side
-          grid[(axis + 1) % 3] = u
-          grid[(axis + 2) % 3] = v
-          return nodeAt(grid)
-        }
-        for (let u = 0; u <= CELLS; u++) {
-          for (let v = 0; v <= CELLS; v++) {
-            for (const [du, dv] of OFFSETS) {
-              if (!inside(u + du) || !inside(v + dv)) continue
-              const a = at(u, v)
-              const b = at(u + du, v + dv)
-              const cost = this.nodes[a].distanceTo(this.nodes[b])
-              this.edges[a].push({ to: b, cost })
-              this.edges[b].push({ to: a, cost })
-            }
-          }
-        }
-      }
-    }
+    // También se une cada nodo con los vecinos de sus vecinos: más direcciones, menos error.
+    this.edges = near.map((ring, a) => {
+      const reach = new Set(ring)
+      for (const b of ring) for (const c of near[b]) if (c !== a) reach.add(c)
+      return [...reach].map((to) => ({ to, cost: this.nodes[a].distanceTo(this.nodes[to]) }))
+    })
   }
 
   find(from: Vector3, to: Vector3): Vector3[] {

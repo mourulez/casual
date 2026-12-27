@@ -9,10 +9,15 @@ const SIZE = 1.35
 const BODY_RADIUS = 0.22
 const BODY_HEIGHT = 0.29 * SIZE
 const SLEEP_HEIGHT = 0.2 * SIZE
+/** Hueco mínimo entre el centro del cuerpo y cualquier pared. */
+const BODY_CLEARANCE = 0.25 * SIZE
+const KNEE_CLEARANCE = 0.045 * SIZE
 const FOOT_RADIUS = 0.08
 const FOOT_REACH = 0.36 * SIZE
 const THIGH = 0.2 * SIZE
 const SHIN = 0.2 * SIZE
+/** Segundos de camino que se anticipan; compensan el suavizado del giro. */
+const LOOK_AHEAD = 0.07
 const STEP_TIME = 0.15
 const STEP_TRIGGER = 0.12
 const STEP_LIFT = 0.13
@@ -132,7 +137,9 @@ export class Robot {
     this.velocity.lerp(velocity, 1 - Math.exp(-14 * dt))
     this.lastPosition.copy(this.position)
 
-    this.up.lerp(this.surface.project(this.position).normal, 1 - Math.exp(-14 * dt)).normalize()
+    // Mira un poco por delante para inclinarse a tiempo al entrar en un rincón o cruzar una arista.
+    const ahead = this.position.clone().addScaledVector(this.velocity, LOOK_AHEAD)
+    this.up.lerp(this.surface.project(ahead).normal, 1 - Math.exp(-14 * dt)).normalize()
     this.turn(dt, look)
     this.updateSteps(dt)
     this.poseBody(dt)
@@ -186,8 +193,16 @@ export class Robot {
     bob += Math.sin(this.time * 21) * 0.01 * Math.min(1, speed)
     if (this.mood === 'happy') bob += Math.abs(Math.sin(this.time * 7)) * 0.09
     this.body.position.copy(this.position).addScaledVector(this.up, this.height + bob)
+    if (this.mood !== 'asleep') this.keepClear(this.body.position, BODY_CLEARANCE)
     const lean = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.min(speed, 1.5) * 0.1)
     this.body.quaternion.setFromRotationMatrix(this.frame()).multiply(lean)
+  }
+
+  /** Aparta un punto de la superficie si está más cerca que `distance`. */
+  private keepClear(p: Vector3, distance: number) {
+    const { point, normal } = this.surface.project(p)
+    const gap = p.clone().sub(point).dot(normal)
+    if (gap < distance) p.addScaledVector(normal, distance - gap)
   }
 
   private poseFace(dt: number) {
@@ -213,6 +228,7 @@ export class Robot {
     const hip = this.body.position.clone().addScaledVector(out, BODY_RADIUS * SIZE * 0.8).addScaledVector(this.up, -0.05 * SIZE)
     const ankle = leg.foot.position.clone().addScaledVector(ground.normal, FOOT_RADIUS * SIZE * 0.8)
     const knee = solveKnee(hip, ankle, out.add(this.up))
+    this.keepClear(knee, KNEE_CLEARANCE)
     leg.knee.position.copy(knee)
     stretch(leg.thigh, hip, knee)
     stretch(leg.shin, knee, ankle)
