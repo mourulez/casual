@@ -11,7 +11,9 @@ const Z = new Vector3(0, 0, 1)
 const Y = new Vector3(0, 1, 0)
 const DOT_SPACING = 0.17
 const MAX_DOTS = 80
-const MESH_CELL = 0.085
+export const MESH_CELL = 0.085
+/** Rojo de lo que acaba con el robot: zonas de muerte y tramos sin batería. */
+const DEADLY = '#e0344a'
 // Un color por cara ayuda a orientarse al girar la forma.
 const FACES: [Vector3, Color][] = [
   [new Vector3(0, 1, 0), new Color('#9fd8c4')],
@@ -42,14 +44,19 @@ export class World {
   private readonly dots = new InstancedMesh(new CircleGeometry(0.026, 16), new MeshBasicMaterial(), MAX_DOTS)
   private time = 0
   private shine = 0
+  /** Brillo de las zonas de muerte; lo lee el sombreador. */
+  private readonly alarm = { value: 0 }
+  /** El camino marcado acaba en una zona de muerte. */
+  private warning = false
   celebrating = false
 
   constructor(level: Level) {
     const surface = (this.surface = level.surface)
     this.shape = new Mesh(
-      shapeGeometry(surface),
+      shapeGeometry(level),
       new MeshStandardMaterial({ vertexColors: true, roughness: 0.75, emissive: '#ffdf9e', emissiveIntensity: 0 }),
     )
+    if (level.hazard) paintHazard(this.shape.material, this.alarm)
     this.shape.castShadow = true
     this.shape.receiveShadow = true
     this.object.add(this.shape, this.dots)
@@ -101,12 +108,14 @@ export class World {
     lamp.ring.material.color.set(on ? '#ffe28a' : '#59608a')
   }
 
-  /** Dibuja el aro de destino y el camino; en rojo, lo que la batería no alcanza. */
-  showPath(path: Vector3[], battery: number) {
+  /** Dibuja el aro de destino y el camino; en rojo, lo que la batería no alcanza o queda tras una zona de muerte. */
+  showPath(path: Vector3[], battery: number, hazardAhead: number) {
     const total = pathLength(path)
+    const limit = Math.min(battery, hazardAhead)
+    this.warning = hazardAhead < Infinity
     this.marker.geometry.dispose()
     this.marker.geometry = this.ringGeometry(path[path.length - 1], 0.22, 0.28, 0.018)
-    this.marker.material.color.set(total > battery ? '#e0344a' : '#ffffff')
+    this.marker.material.color.set(total > battery || this.warning ? DEADLY : '#ffffff')
     this.marker.visible = true
     this.dots.count = Math.min(MAX_DOTS, Math.max(0, Math.floor((total - 0.2) / DOT_SPACING)))
     const color = new Color()
@@ -116,7 +125,7 @@ export class World {
       const { point, normal } = this.surface.project(pointAlong(path, distance))
       const turn = new Quaternion().setFromUnitVectors(Z, normal)
       this.dots.setMatrixAt(i, new Matrix4().makeRotationFromQuaternion(turn).setPosition(point.addScaledVector(normal, 0.018)))
-      this.dots.setColorAt(i, color.set(distance > battery ? '#e0344a' : '#ffffff'))
+      this.dots.setColorAt(i, color.set(distance > limit ? DEADLY : '#ffffff'))
     }
     this.dots.instanceMatrix.needsUpdate = true
     if (this.dots.instanceColor) this.dots.instanceColor.needsUpdate = true
@@ -128,6 +137,7 @@ export class World {
   }
 
   hidePath() {
+    this.warning = false
     this.marker.visible = false
     this.dots.count = 0
   }
@@ -139,6 +149,8 @@ export class World {
       bulb.material.emissiveIntensity += ((on ? 1 : 0) - bulb.material.emissiveIntensity) * ease
       bulb.scale.setScalar(bulb.scale.x + ((on ? 1.25 : 1) - bulb.scale.x) * ease)
     }
+    const alarm = this.warning ? 0.75 + Math.sin(this.time * 14) * 0.25 : 0.12 + Math.sin(this.time * 2.4) * 0.08
+    this.alarm.value += (alarm - this.alarm.value) * (1 - Math.exp(-14 * dt))
     this.shine += ((this.celebrating ? 0.28 : 0) - this.shine) * ease * 0.5
     this.shape.material.emissiveIntensity = this.shine
     const hover = Math.sin(this.time * 2.2) * 0.04 + (this.celebrating ? 0.45 : 0)
@@ -168,7 +180,36 @@ export class World {
   }
 }
 
-function shapeGeometry(surface: Surface): BufferGeometry {
+/** Pinta las zonas de muerte en el sombreador: así el límite sale nítido aunque la malla sea gruesa. */
+function paintHazard(material: MeshStandardMaterial, alarm: { value: number }) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.alarm = alarm
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        attribute float hazard;
+        varying float vHazard;
+        varying vec3 vPlace;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vHazard = hazard;
+        vPlace = position;`)
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform float alarm;
+        varying float vHazard;
+        varying vec3 vPlace;`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float blur = fwidth(vHazard);
+        float deadly = smoothstep(-blur, blur, vHazard);
+        float wave = sin((vPlace.x + vPlace.y + vPlace.z) * 16.0);
+        float stripe = smoothstep(-fwidth(wave), fwidth(wave), wave);
+        vec3 deadlyColor = mix(vec3(0.62, 0.02, 0.06), vec3(0.09, 0.01, 0.04), stripe);
+        diffuseColor.rgb = mix(diffuseColor.rgb, deadlyColor, deadly);`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance += vec3(1.0, 0.05, 0.08) * alarm * deadly * (1.0 - stripe * 0.7);`)
+  }
+}
+
+function shapeGeometry({ surface, hazard }: Level): BufferGeometry {
   const { vertices, quads } = meshSurface(surface, MESH_CELL)
   const colors: number[] = []
   for (const { normal } of vertices) {
@@ -185,6 +226,7 @@ function shapeGeometry(surface: Surface): BufferGeometry {
   geometry.setAttribute('position', new Float32BufferAttribute(vertices.flatMap((v) => v.point.toArray()), 3))
   geometry.setAttribute('normal', new Float32BufferAttribute(vertices.flatMap((v) => v.normal.toArray()), 3))
   geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
+  if (hazard) geometry.setAttribute('hazard', new Float32BufferAttribute(vertices.map((v) => hazard(v.point)), 1))
   geometry.setIndex(quads.flatMap(([a, b, c, d]) => [a, b, c, a, c, d]))
   geometry.computeBoundingSphere()
   return geometry

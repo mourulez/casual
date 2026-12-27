@@ -2,6 +2,7 @@ import {
   Color, CylinderGeometry, Group, MathUtils, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SphereGeometry, Vector3,
 } from 'three'
 import type { Object3D } from 'three'
+import type { Level } from './level.ts'
 import type { Surface } from './surface.ts'
 
 // Tamaño general del robot; el resto de medidas están a escala 1.
@@ -25,8 +26,11 @@ const STEP_LIFT = 0.13
 const Y = new Vector3(0, 1, 0)
 const FULL = new Color('#7df3ff')
 const LOW = new Color('#ff7a5c')
+/** Al morir tiembla un momento y después sale despedido. */
+const SHOCK_TIME = 0.35
+const FLIGHT_TIME = 0.9
 
-export type Mood = 'normal' | 'asleep' | 'happy'
+export type Mood = 'normal' | 'asleep' | 'happy' | 'dead'
 
 interface Leg {
   /** Dirección de la pata respecto al cuerpo (z = delante). */
@@ -51,8 +55,11 @@ export class Robot {
   mood: Mood = 'normal'
   /** Carga de 0 a 1; se ve en el color de los ojos. */
   charge = 1
+  /** Va directo a una zona de muerte: los pies dejan de esquivarla. */
+  doomed = false
 
   private readonly surface: Surface
+  private readonly hazard: Level['hazard']
   private readonly body = new Group()
   private readonly eyes = new Group()
   private readonly glow = new MeshStandardMaterial({ color: '#000', emissive: FULL.clone(), emissiveIntensity: 1 })
@@ -64,9 +71,11 @@ export class Robot {
   private height = BODY_HEIGHT
   private time = 0
   private nextBlink = 2
+  private deadTime = 0
 
-  constructor(surface: Surface) {
+  constructor({ surface, hazard }: Level) {
     this.surface = surface
+    this.hazard = hazard
     const shell = new MeshStandardMaterial({ color: '#fff6ea', roughness: 0.35 })
     const dark = new MeshStandardMaterial({ color: '#2b3350', roughness: 0.25 })
     const accent = new MeshStandardMaterial({ color: '#ff8f70', roughness: 0.4 })
@@ -124,6 +133,11 @@ export class Robot {
     this.height = BODY_HEIGHT
     this.mood = 'normal'
     this.charge = 1
+    this.doomed = false
+    this.deadTime = 0
+    this.object.position.set(0, 0, 0)
+    this.object.quaternion.identity()
+    this.object.scale.setScalar(1)
     for (const leg of this.legs) {
       leg.planted.copy(this.home(leg))
       leg.step = 1
@@ -133,6 +147,10 @@ export class Robot {
   /** `look`: dirección (en el espacio de la forma) hacia la que debe mirar. */
   update(dt: number, look: Vector3) {
     this.time += dt
+    if (this.mood === 'dead') {
+      this.die(dt)
+      return
+    }
     const velocity = this.position.clone().sub(this.lastPosition).divideScalar(dt)
     this.velocity.lerp(velocity, 1 - Math.exp(-14 * dt))
     this.lastPosition.copy(this.position)
@@ -145,6 +163,23 @@ export class Robot {
     this.poseBody(dt)
     this.poseFace(dt)
     for (const leg of this.legs) this.poseLeg(leg)
+  }
+
+  /** Mueve el robot entero, con la postura que tenía, alrededor del centro del cuerpo. */
+  private die(dt: number) {
+    this.deadTime += dt
+    this.eyes.scale.y = 0.12
+    this.glow.emissive.copy(LOW)
+    const center = this.body.position
+    const flight = MathUtils.clamp((this.deadTime - SHOCK_TIME) / FLIGHT_TIME, 0, 1)
+    const side = this.up.clone().cross(this.heading)
+    const offset = this.up.clone().multiplyScalar(flight * 1.1)
+    if (flight === 0) offset.addScaledVector(side, Math.sin(this.deadTime * 95) * 0.035)
+    this.glow.emissiveIntensity = flight === 0 && Math.sin(this.deadTime * 60) > 0 ? 1.6 : 0.2
+    this.object.scale.setScalar(1 - flight ** 2)
+    this.object.quaternion.setFromAxisAngle(side, -flight * 7)
+    const turned = center.clone().multiply(this.object.scale).applyQuaternion(this.object.quaternion)
+    this.object.position.copy(center).add(offset).sub(turned)
   }
 
   private turn(dt: number, look: Vector3) {
@@ -166,7 +201,13 @@ export class Robot {
   /** Dónde debería apoyarse un pie según la posición y la velocidad del cuerpo. */
   private home(leg: Leg): Vector3 {
     const offset = leg.side.clone().multiplyScalar(FOOT_REACH).applyMatrix4(this.frame())
-    return this.surface.project(offset.add(this.position).addScaledVector(this.velocity, 0.12)).point
+    const center = this.position.clone().addScaledVector(this.velocity, 0.12)
+    const reach = (scale: number) => this.surface.project(center.clone().addScaledVector(offset, scale)).point
+    let foot = reach(1)
+    if (!this.hazard || this.doomed) return foot
+    // Junto a una zona de muerte encoge la pata para no pisarla.
+    for (let scale = 0.85; scale > 0.3 && this.hazard(foot) > -FOOT_RADIUS * SIZE; scale -= 0.15) foot = reach(scale)
+    return foot
   }
 
   private updateSteps(dt: number) {

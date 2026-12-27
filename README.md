@@ -5,6 +5,7 @@ Juego 3D de una sola pantalla para móvil. Un robot de cuatro patas camina por t
 - **Arrastra** para girar la forma y **toca** un punto para que el robot camine hasta él.
 - **Ganas** al llegar a la estrella. Las tres luces escondidas son opcionales y dan las tres estrellas del nivel, pero el juego no lo cuenta.
 - **Pierdes** si se agota la batería, que solo se gasta al caminar. Lo que la batería no alcanza se marca en rojo.
+- **Mueres** si tocas una zona de franjas rojas. El camino más corto no las esquiva: si las cruza, se marca en rojo y da tiempo a cambiar de rumbo.
 
 ## Desarrollo
 
@@ -23,7 +24,7 @@ Cada subida a `main` se publica en GitHub Pages con `.github/workflows/deploy.ym
 
 Para abrir un nivel concreto, añade su número a la dirección: `#2`.
 
-- `src/level.ts`: los niveles (forma, inicio, meta, luces y batería).
+- `src/level.ts`: los niveles (forma, inicio, meta, luces, batería y, si las hay, zonas de muerte).
 - `src/surface.ts`, `src/mesh.ts` y `src/path.ts`: las formas, su malla y el camino más corto sobre ellas.
 - `src/game.ts`: las reglas, sin dibujo.
 - `src/robot.ts`: el robot, con pasos e IK calculados por código.

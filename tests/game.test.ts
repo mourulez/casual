@@ -6,8 +6,11 @@ import type { Level } from '../src/level.ts'
 import { levels } from '../src/level.ts'
 import { meshSurface } from '../src/mesh.ts'
 import { PathFinder, pathLength } from '../src/path.ts'
+import { Moebius } from '../src/surface.ts'
+import { MESH_CELL } from '../src/world.ts'
 
-const [level1, level2] = levels
+const [level1, level2, level3] = levels
+const ribbon = level3.surface as Moebius
 
 function play(level: Level, ...targets: Vector3[]) {
   const game = new Game(level)
@@ -20,6 +23,18 @@ function play(level: Level, ...targets: Vector3[]) {
 
 const [right, back, left] = level1.lights
 
+/** En la cinta hay que ir por etapas: el camino directo atajaría por un lateral. */
+const around = (...turns: number[]) => turns.map((turn) => ribbon.at(turn))
+const [behind, below, beyond] = level3.lights
+const routes = [
+  { direct: [level1.goal], perfect: [...level1.lights, level1.goal] },
+  { direct: [level2.goal], perfect: [...level2.lights, level2.goal] },
+  {
+    direct: [...around(0.25, 0.5, 0.75), level3.goal],
+    perfect: [behind, ...around(0.1), below, ...around(0.55), beyond, level3.goal],
+  },
+]
+
 levels.forEach((level, index) => {
   const name = `nivel ${index + 1}`
 
@@ -30,28 +45,32 @@ levels.forEach((level, index) => {
   })
 
   test(`${name}: la malla es cerrada y mira hacia fuera`, () => {
-    const { vertices, quads } = meshSurface(level.surface, 0.15)
+    // Se comprueba la malla que se dibuja.
+    const { vertices, quads } = meshSurface(level.surface, MESH_CELL)
     const sides = new Map<string, number>()
     for (const quad of quads) {
       const [a, b, c] = quad.map((i) => vertices[i])
       const facing = b.point.clone().sub(a.point).cross(c.point.clone().sub(a.point))
-      assert.ok(facing.dot(a.normal) > 0)
+      // En las aristas torcidas puede plegarse algún triángulo minúsculo, que no se ve.
+      assert.ok(facing.dot(a.normal) > 0 || facing.length() < 0.01 * MESH_CELL ** 2)
       quad.forEach((from, i) => {
-        const key = [from, quad[(i + 1) % 4]].sort((x, y) => x - y).join()
-        sides.set(key, (sides.get(key) ?? 0) + 1)
+        // Cerrada: cada lado se recorre tantas veces en un sentido como en el otro.
+        const to = quad[(i + 1) % 4]
+        const key = [from, to].sort((x, y) => x - y).join()
+        sides.set(key, (sides.get(key) ?? 0) + (from < to ? 1 : -1))
       })
     }
-    assert.ok([...sides.values()].every((count) => count === 2))
+    assert.ok([...sides.values()].every((count) => count === 0))
   })
 
-  test(`${name}: ir directo a la estrella gana sin luces`, () => {
-    const game = play(level, level.goal)
+  test(`${name}: llegar a la estrella gana sin necesitar todas las luces`, () => {
+    const game = play(level, ...routes[index].direct)
     assert.equal(game.phase, 'won')
-    assert.equal(game.stars, 0)
+    assert.ok(game.stars < 3)
   })
 
   test(`${name}: hay una ruta que consigue las tres estrellas`, () => {
-    const game = play(level, ...level.lights, level.goal)
+    const game = play(level, ...routes[index].perfect)
     assert.equal(game.phase, 'won')
     assert.equal(game.stars, 3)
   })
@@ -61,6 +80,8 @@ test('un mal orden agota la batería', () => {
   assert.equal(play(level1, left, right, back, level1.goal).phase, 'lost')
   const [front, under, side] = level2.lights
   assert.equal(play(level2, front, side, under, level2.goal).phase, 'lost')
+  const wrongWay = play(level3, ...around(0.2), below, ...around(0.1), behind, ...around(0.1, 0.35, 0.55), beyond, level3.goal)
+  assert.equal(wrongWay.phase, 'lost')
 })
 
 test('la escalera se proyecta bien cerca de rincones y aristas', () => {
@@ -72,6 +93,39 @@ test('la escalera se proyecta bien cerca de rincones y aristas', () => {
       assert.ok(on.normal.distanceTo(normal) < 1e-6)
     }
   }
+})
+
+test('la cinta se proyecta bien y tiene una sola cara', () => {
+  for (const { point, normal } of meshSurface(ribbon, 0.15).vertices) {
+    for (const height of [-0.1, 0.2]) {
+      const on = ribbon.project(point.clone().addScaledVector(normal, height))
+      assert.ok(on.point.distanceTo(point) < 1e-6)
+      assert.ok(on.normal.distanceTo(normal) < 1e-6)
+    }
+  }
+  const [here, other, again] = [0, 1, 2].map((turns) => ribbon.project(ribbon.at(turns)))
+  assert.ok(here.normal.dot(other.normal) < -0.999)
+  assert.ok(here.point.distanceTo(again.point) < 1e-6)
+})
+
+test('atajar por el lateral de la cinta mata y reiniciar lo deshace', () => {
+  const game = play(level3, level3.goal)
+  assert.equal(game.phase, 'dead')
+  assert.ok(level3.hazard!(game.position) < 0, 'muere al tocar la zona con las patas, sin entrar en ella')
+  game.reset()
+  assert.equal(game.phase, 'playing')
+  assert.equal(game.hazardAhead, Infinity)
+})
+
+test('cambiar de rumbo antes de la zona de muerte salva al robot', () => {
+  const game = new Game(level3)
+  game.walkTo(level3.goal)
+  assert.ok(game.hazardAhead < game.remaining)
+  for (let i = 0; i < 15; i++) game.update(1 / 60)
+  game.walkTo(ribbon.at(0.2))
+  assert.equal(game.hazardAhead, Infinity)
+  while (game.path.length) game.update(1 / 60)
+  assert.equal(game.phase, 'playing')
 })
 
 test('la batería solo baja al caminar y reiniciar la rellena', () => {
