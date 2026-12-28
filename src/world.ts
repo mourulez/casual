@@ -183,14 +183,13 @@ export class World {
     this.stars[index].taken = true
   }
 
-  /** Dibuja el aro de destino y el camino; en rojo, lo que la batería no alcanza o queda tras una zona de muerte. */
-  showPath(path: Vector3[], battery: number, hazardAhead: number) {
+  /** Dibuja el aro de destino y el camino; en rojo, lo que queda tras una zona de muerte. */
+  showPath(path: Vector3[], hazardAhead: number) {
     const total = pathLength(path)
-    const limit = Math.min(battery, hazardAhead)
     this.warning = hazardAhead < Infinity
     this.marker.geometry.dispose()
     this.marker.geometry = this.ringGeometry(path[path.length - 1], 0.22, 0.28, 0.018)
-    this.marker.material.color.set(total > battery || this.warning ? DEADLY : '#ffffff')
+    this.marker.material.color.set(this.warning ? DEADLY : '#ffffff')
     this.marker.visible = true
     this.dots.count = Math.min(MAX_DOTS, Math.max(0, Math.floor((total - 0.2) / DOT_SPACING)))
     const color = new Color()
@@ -200,7 +199,7 @@ export class World {
       const { point, normal } = this.surface.project(pointAlong(path, distance))
       const turn = new Quaternion().setFromUnitVectors(Z, normal)
       this.dots.setMatrixAt(i, new Matrix4().makeRotationFromQuaternion(turn).setPosition(point.addScaledVector(normal, 0.018)))
-      this.dots.setColorAt(i, color.set(distance > limit ? DEADLY : '#ffffff'))
+      this.dots.setColorAt(i, color.set(distance > hazardAhead ? DEADLY : '#ffffff'))
     }
     this.dots.instanceMatrix.needsUpdate = true
     if (this.dots.instanceColor) this.dots.instanceColor.needsUpdate = true

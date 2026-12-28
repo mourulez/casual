@@ -58,7 +58,7 @@ const controls = new Controls(renderer.domElement, pivot, (x, y) => {
   if (target === game.level.goal) world.nudgeFlag(NUDGE.clone().transformDirection(world.object.matrixWorld.clone().invert()))
   if (target === 'platform') game.board()
   else game.walkTo(target)
-  if (game.path.length) world.showPath(game.path, game.reach, game.hazardAhead)
+  if (game.path.length) world.showPath(game.path, game.hazardAhead)
   else world.hidePath()
   $('#hint').classList.add('off')
 })
