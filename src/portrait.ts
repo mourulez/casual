@@ -11,13 +11,15 @@ const floor: Surface = {
   project: (p) => ({ point: new Vector3(p.x, 0, p.z), normal: new Vector3(0, 1, 0) }),
 }
 
+export type PortraitKind = 'lost' | 'dead' | 'pause'
+
 const painted = new Map<string, HTMLCanvasElement>()
 
 /**
- * Pinta al robot derrotado: sin batería, tumbado con los ojos en «x»; muerto, panza arriba.
+ * Pinta al robot: sin batería, tumbado con los ojos en «x»; muerto, panza arriba; en pausa, un primer plano.
  * Cambia el tamaño del lienzo de `renderer`: quien llama tiene que restaurarlo.
  */
-export function paintPortrait(renderer: WebGLRenderer, target: HTMLCanvasElement, kind: 'lost' | 'dead') {
+export function paintPortrait(renderer: WebGLRenderer, target: HTMLCanvasElement, kind: PortraitKind) {
   let image = painted.get(kind)
   if (!image) {
     image = document.createElement('canvas')
@@ -31,7 +33,7 @@ export function paintPortrait(renderer: WebGLRenderer, target: HTMLCanvasElement
   context.drawImage(image, 0, 0)
 }
 
-function render(renderer: WebGLRenderer, image: HTMLCanvasElement, kind: 'lost' | 'dead') {
+function render(renderer: WebGLRenderer, image: HTMLCanvasElement, kind: PortraitKind) {
   const scene = new Scene()
   const camera = new PerspectiveCamera(24, image.width / image.height, 0.1, 20)
   camera.position.set(0, 1.25, 3.1)
@@ -48,14 +50,19 @@ function render(renderer: WebGLRenderer, image: HTMLCanvasElement, kind: 'lost' 
   scene.add(sun, ground)
 
   const robot = new Robot({ surface: floor })
-  const front = new Vector3(0.25, 0, 1).normalize()
+  const front = new Vector3(kind === 'pause' ? 0.12 : 0.25, 0, 1).normalize()
   robot.place(new Vector3(), front)
   robot.charge = 0
   if (kind === 'lost') robot.mood = 'asleep'
+  if (kind === 'pause') robot.mood = 'paused'
   for (let i = 0; i < 90; i++) robot.update(1 / 60, front)
   if (kind === 'dead') {
     robot.object.rotation.set(0.35, 0, Math.PI - 0.35)
     robot.object.position.y = 0.56
+  }
+  if (kind === 'pause') {
+    camera.position.set(0, 1.02, 1.3)
+    camera.lookAt(0, 0.44, 0)
   }
   scene.add(robot.object)
 

@@ -120,7 +120,7 @@ function openPanel(kind: PanelKind) {
   $('#next').textContent = levelIndex === levels.length - 1 ? 'Volver al primer nivel' : 'Siguiente nivel'
   $('#recharge').hidden = kind !== 'lost' || game.recharged
   $('#retry').className = kind === 'dead' || (kind === 'lost' && game.recharged) ? 'main' : ''
-  if (kind === 'lost' || kind === 'dead') {
+  if (kind !== 'won') {
     paintPortrait(renderer, $<HTMLCanvasElement>('#portrait'), kind)
     // El retrato usa el mismo lienzo que el juego: se vuelve a dejar como estaba.
     resize()

@@ -107,8 +107,8 @@ body.dark::after { opacity: 0.5; }
 [data-kind='won'] .art { background: linear-gradient(#ffb48f, #f27f86); }
 [data-kind='lost'] .art { background: radial-gradient(#8b86bd, #4c4a80); }
 [data-kind='dead'] .art { background: repeating-linear-gradient(-45deg, #b3213a 0 22px, #8d1530 22px 44px); }
-#stars, #portrait, #pause-icon { display: none; }
-[data-kind='pause'] #pause-icon { display: block; width: 116px; fill: none; stroke: #fffaf5; stroke-width: 9; stroke-linecap: round; filter: drop-shadow(0 5px 0 #2b335033); animation: breathe 1.8s ease-in-out infinite; }
+#stars, #portrait { display: none; }
+[data-kind='pause'] #portrait { display: block; object-fit: contain; animation: breathe 2.6s ease-in-out infinite; }
 [data-kind='lost'] #portrait, [data-kind='dead'] #portrait { display: block; object-fit: contain; animation: droop 3s ease-in-out infinite; transform-origin: 50% 90%; }
 
 /* Rayos que giran detrás de las estrellas. */
@@ -139,7 +139,7 @@ body.dark::after { opacity: 0.5; }
 @keyframes shut { to { transform: scale(0.7); opacity: 0; } }
 @keyframes land { from { transform: scale(4) rotate(-70deg); opacity: 0; } 70% { transform: scale(0.8); opacity: 1; } 85% { transform: scale(1.15); } }
 @keyframes hit { 25% { transform: scale(1.04) rotate(-1.2deg); } 60% { transform: scale(0.985) rotate(0.8deg); } }
-@keyframes breathe { 50% { transform: scale(1.08); } }
+@keyframes breathe { 50% { transform: scale(1.04); } }
 @keyframes droop { 50% { transform: rotate(2.5deg) scaleY(0.97); } }
 @keyframes spin { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) { *, ::before { animation-duration: 1ms !important; animation-iteration-count: 1 !important; } }

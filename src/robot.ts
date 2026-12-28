@@ -30,7 +30,7 @@ const LOW = new Color('#ff7a5c')
 const SHOCK_TIME = 0.35
 const FLIGHT_TIME = 0.9
 
-export type Mood = 'normal' | 'asleep' | 'happy' | 'dead'
+export type Mood = 'normal' | 'asleep' | 'happy' | 'dead' | 'paused'
 
 interface Leg {
   /** Dirección de la pata respecto al cuerpo (z = delante). */
@@ -62,6 +62,8 @@ export class Robot {
 
   private readonly surface: Surface
   private readonly hazard: Level['hazard']
+  /** Símbolo de pausa que sustituye a los ojos. */
+  private readonly bars = new Group()
   private readonly body = new Group()
   private readonly eyes = new Group()
   /** Ojos en «x», para cuando se queda sin batería. */
@@ -116,8 +118,14 @@ export class Robot {
       }
       this.crosses.add(cross)
     }
-    this.crosses.visible = false
-    face.add(this.eyes, this.crosses)
+    const calm = new MeshStandardMaterial({ color: '#000', emissive: FULL })
+    for (const x of [-1, 1]) {
+      const bar = add(this.bars, new CapsuleGeometry(0.024, 0.09, 6, 16), calm)
+      bar.castShadow = false
+      bar.position.set(x * 0.05, 0, 0.222)
+    }
+    this.crosses.visible = this.bars.visible = false
+    face.add(this.eyes, this.crosses, this.bars)
     this.body.add(face)
     add(this.body, new CylinderGeometry(0.01, 0.01, 0.12, 8), dark).position.set(0, 0.25, -0.05)
     add(this.body, new SphereGeometry(0.036, 20, 14), accent).position.set(0, 0.325, -0.05)
@@ -166,7 +174,8 @@ export class Robot {
     this.time += dt
     this.turned = 0
     this.crosses.visible = this.mood === 'asleep'
-    this.eyes.visible = !this.crosses.visible
+    this.bars.visible = this.mood === 'paused'
+    this.eyes.visible = !this.crosses.visible && !this.bars.visible
     if (this.mood === 'dead') {
       this.die(dt)
       return
