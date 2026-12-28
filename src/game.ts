@@ -6,9 +6,9 @@ export type Phase = 'playing' | 'won' | 'lost' | 'dead'
 
 const SPEED = 1.15
 const ACCELERATION = 5
-/** Un toque a esta distancia de una luz o de la estrella lleva justo a ella. */
+/** Un toque a esta distancia de una estrella o de la bandera lleva justo a ella. */
 const SNAP = 0.6
-/** Distancia a la que el robot recoge una luz o la estrella: basta con que la alcance una pata. */
+/** Distancia a la que el robot recoge una estrella o toca la bandera: basta con que la alcance una pata. */
 const REACH = 0.45
 /** Las patas delanteras tocan una zona de muerte antes que el cuerpo. */
 const FEET = 0.32
@@ -25,7 +25,8 @@ export class Game {
   readonly position = new Vector3()
   phase: Phase = 'playing'
   battery = 0
-  lights: boolean[] = []
+  /** Estrellas ya recogidas. */
+  taken: boolean[] = []
   /** Camino pendiente desde la posición actual. Vacío si está quieto. */
   path: Vector3[] = []
   /** Distancia por el camino hasta la primera zona de muerte; infinita si no la cruza. */
@@ -43,7 +44,7 @@ export class Game {
   }
 
   get stars(): number {
-    return this.lights.filter(Boolean).length
+    return this.taken.filter(Boolean).length
   }
 
   get charge(): number {
@@ -58,7 +59,7 @@ export class Game {
     this.phase = 'playing'
     this.recharged = false
     this.battery = this.level.battery
-    this.lights = this.level.lights.map(() => false)
+    this.taken = this.level.stars.map(() => false)
     this.position.copy(this.level.start)
     this.path = []
     this.hazardAhead = Infinity
@@ -75,7 +76,7 @@ export class Game {
 
   walkTo(target: Vector3) {
     if (this.phase !== 'playing') return
-    const pending = [this.level.goal, ...this.level.lights.filter((_, i) => !this.lights[i])]
+    const pending = [this.level.goal, ...this.level.stars.filter((_, i) => !this.taken[i])]
     const snap = pending
       .filter((p) => this.near(p, target, SNAP))
       .sort((a, b) => a.distanceTo(target) - b.distanceTo(target))[0]
@@ -93,8 +94,8 @@ export class Game {
     this.path = skip(this.path, step)
     this.hazardAhead -= step
 
-    this.level.lights.forEach((light, i) => {
-      if (this.near(light, this.position, REACH)) this.lights[i] = true
+    this.level.stars.forEach((star, i) => {
+      if (this.near(star, this.position, REACH)) this.taken[i] = true
     })
     if (this.hazardAhead <= FEET) {
       this.finish('dead')

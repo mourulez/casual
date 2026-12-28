@@ -15,9 +15,11 @@ const LOW_BATTERY = 0.25
 /** Hueco alrededor de la forma para que el robot quepa en pantalla al asomarse por el borde. */
 const VIEW_MARGIN = 0.32
 
-/** Margen del dedo, en píxeles, alrededor de una luz o de la estrella. Fuera de la forma no hay otro destino posible. */
+/** Margen del dedo, en píxeles, alrededor de una estrella o de la bandera. Fuera de la forma no hay otro destino posible. */
 const FINGER_ON_SHAPE = 26
 const FINGER_OUTSIDE = 44
+/** Hacia dónde empuja el dedo la bandera: de lado, que es como mejor se ve doblarse. */
+const NUDGE = new Vector3(-1, 0, -0.4)
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!
 
@@ -51,12 +53,13 @@ const controls = new Controls(renderer.domElement, pivot, (x, y) => {
   const hit = raycaster.intersectObject(world.shape)[0]
   const target = pickPending(x, y, hit ? FINGER_ON_SHAPE : FINGER_OUTSIDE) ?? (hit && world.object.worldToLocal(hit.point))
   if (!target || game.phase !== 'playing') return
+  if (target === game.level.goal) world.nudgeFlag(NUDGE.clone().transformDirection(world.object.matrixWorld.clone().invert()))
   game.walkTo(target)
   world.showPath(game.path, game.battery, game.hazardAhead)
   $('#hint').classList.add('off')
 })
 
-/** La luz o la estrella visible más cercana al dedo: la estrella flota, así que el toque puede caer detrás o fuera de la forma. */
+/** La estrella o la bandera visible más cercana al dedo: sobresalen de la superficie, así que el toque puede caer detrás o fuera de la forma. */
 function pickPending(x: number, y: number, reach: number): Vector3 | undefined {
   let best: Vector3 | undefined
   for (const { seen, point } of world.pending) {
@@ -66,7 +69,6 @@ function pickPending(x: number, y: number, reach: number): Vector3 | undefined {
     if (distance >= reach) continue
     raycaster.setFromCamera(new Vector2(screen.x, screen.y), camera)
     const cover = raycaster.intersectObject(world.shape)[0]
-    // Las luces están medio hundidas en la superficie: se deja ese margen.
     if (cover && cover.distance < raycaster.ray.origin.distanceTo(place) - 0.12) continue
     best = point
     reach = distance
@@ -141,8 +143,8 @@ function closePanel() {
 
 /** Las estrellas caen de una en una en sus huecos, cada una con más confeti que la anterior. */
 function countStars() {
-  // No se explica de dónde salen las estrellas: descubrirlo es parte del juego.
-  $('#stars').ariaLabel = `${game.stars} de ${game.lights.length} estrellas`
+  // Solo aquí se ve cuántas había: durante la partida es parte del misterio.
+  $('#stars').ariaLabel = `${game.stars} de ${game.taken.length} estrellas`
   const slots = [...$('#stars').children]
   slots.forEach((slot) => slot.classList.remove('on'))
   const later = (seconds: number, action: () => void) => panelTimers.push(window.setTimeout(action, seconds * 1000))
@@ -159,7 +161,7 @@ function countStars() {
   const end = 0.55 + game.stars * 0.5
   later(end + 0.1, () => {
     if (game.stars === 0) confetti.burst(innerWidth / 2, innerHeight * 0.3, 14)
-    if (game.stars === game.lights.length) {
+    if (game.stars === game.taken.length) {
       $('#panel-title').textContent = '¡Perfecto!'
       confetti.rain(220)
     }
@@ -219,7 +221,7 @@ function update(dt: number) {
   controls.update(dt)
   const walking = game.path.length > 0
   game.update(dt)
-  game.lights.forEach((on, i) => world.setLamp(i, on))
+  game.taken.forEach((taken, i) => taken && world.take(i))
   if (walking) {
     if (game.path.length) world.trimPath(game.remaining)
     else world.hidePath()
@@ -244,7 +246,7 @@ function update(dt: number) {
   if (look.lengthSq() > 1e-8) look.normalize()
   robot.update(dt, look)
   game.turn(robot.turned)
-  world.update(dt)
+  world.update(dt, game.position)
   updateBattery()
 }
 

@@ -22,20 +22,20 @@ function play(level: Level, ...targets: Vector3[]) {
   return game
 }
 
-const [right, back, left] = level1.lights
+const [right, back, left] = level1.stars
 
 /** En la escalera, la boca del pasillo que sube por la espalda y un lateral para rodearla. */
 const stair = (x: number, y: number, z: number) => level2.surface.project(new Vector3(x, y, z)).point
 const mouth = stair(0, -1.35, -1.3)
 const flank = stair(1.3, 0, -0.9)
-const [front, under, spine] = level2.lights
+const [front, under, spine] = level2.stars
 
 /** En la cinta hay que ir por etapas: el camino directo atajaría por un lateral. */
 const around = (...turns: number[]) => turns.map((turn) => ribbon.at(turn))
-const [behind, below, beyond] = level3.lights
-const [lure, hidden, bottom] = level4.lights
+const [behind, below, beyond] = level3.stars
+const [lure, hidden, bottom] = level4.stars
 const routes = [
-  { direct: [level1.goal], perfect: [...level1.lights, level1.goal] },
+  { direct: [level1.goal], perfect: [...level1.stars, level1.goal] },
   { direct: [level2.goal], perfect: [front, under, mouth, spine, mouth, flank, level2.goal] },
   {
     direct: [...around(0.25, 0.5, 0.75), level3.goal],
@@ -72,7 +72,7 @@ levels.forEach((level, index) => {
     assert.ok([...sides.values()].every((count) => count === 0))
   })
 
-  test(`${name}: llegar a la estrella gana sin necesitar todas las luces`, () => {
+  test(`${name}: llegar a la bandera gana sin necesitar todas las estrellas`, () => {
     const game = play(level, ...routes[index].direct)
     assert.equal(game.phase, 'won')
     assert.ok(game.stars < 3)
@@ -86,7 +86,7 @@ levels.forEach((level, index) => {
 })
 
 test('un mal orden no consigue las tres estrellas', () => {
-  // De izquierda a derecha se pasa por la estrella antes de tener todas las luces.
+  // De izquierda a derecha se pasa por la bandera antes de tener todas las estrellas.
   assert.ok(play(level1, left, right, back, level1.goal).stars < 3)
   assert.equal(play(level2, mouth, spine, mouth, front, level2.goal).phase, 'lost')
   const wrongWay = play(level3, ...around(0.2), below, ...around(0.1), behind, ...around(0.1, 0.35, 0.55), beyond, level3.goal)
@@ -98,15 +98,15 @@ test('un mal orden no consigue las tres estrellas', () => {
   }
 })
 
-test('basta con acercarse a las luces y a la estrella', () => {
+test('basta con acercarse a las estrellas y a la bandera', () => {
   const beside = (level: Level, p: Vector3, x: number) => level.surface.project(p.clone().add(new Vector3(x, 0, 0))).point
   assert.equal(play(level1, beside(level1, level1.goal, 0.55)).phase, 'won')
-  // El camino de la luz derecha a la izquierda pasa junto a la estrella: también cuenta.
+  // El camino de la estrella derecha a la izquierda pasa junto a la bandera: también cuenta.
   assert.equal(play(level1, right, left).phase, 'won')
   const passing = new Game(level3)
   passing.walkTo(ribbon.at(-0.2))
   while (passing.path.length) passing.update(1 / 60)
-  assert.equal(passing.lights[0], true)
+  assert.equal(passing.taken[0], true)
 })
 
 test('nada se recoge a través del grosor de la cinta', () => {
@@ -114,13 +114,13 @@ test('nada se recoge a través del grosor de la cinta', () => {
   game.walkTo(ribbon.at(0.02))
   while (game.path.length) game.update(1 / 60)
   assert.equal(game.phase, 'playing')
-  // Al otro lado de la primera luz.
+  // Al otro lado de la primera estrella.
   for (const p of around(0.25, 0.5, 0.7, 0.86)) {
     game.walkTo(p)
     while (game.path.length) game.update(1 / 60)
   }
   assert.equal(game.phase, 'playing')
-  assert.equal(game.lights[0], false)
+  assert.equal(game.taken[0], false)
 })
 
 test('la escalera se proyecta bien cerca de rincones y aristas', () => {
@@ -157,8 +157,8 @@ test('la gota se proyecta bien, también en el túnel y en sus bocas', () => {
   }
 })
 
-test('el túnel es un atajo y la luz más cercana es un cebo', () => {
-  // La luz más cercana, a la vista, es la que hay que dejar para el final.
+test('el túnel es un atajo y la estrella más cercana es un cebo', () => {
+  // La estrella más cercana, a la vista, es la que hay que dejar para el final.
   const reach = (light: Vector3) => pathLength(new PathFinder(drop).find(level4.start, light))
   assert.ok(reach(lure) < reach(hidden) && reach(lure) < reach(bottom))
   // De la boca derecha a la izquierda, el camino más corto va por dentro.
@@ -176,10 +176,10 @@ test('atajar por el lateral de la cinta mata y reiniciar lo deshace', () => {
   assert.equal(game.hazardAhead, Infinity)
 })
 
-test('de la luz de la espalda solo se sale por donde se entra', () => {
+test('de la estrella de la espalda solo se sale por donde se entra', () => {
   const game = play(level2, mouth, spine)
   assert.equal(game.phase, 'playing')
-  assert.equal(game.lights[2], true)
+  assert.equal(game.taken[2], true)
   for (const exit of [level2.goal, flank, stair(-1.3, 0, -0.9)]) {
     assert.equal(play(level2, mouth, spine, exit).phase, 'dead')
   }
