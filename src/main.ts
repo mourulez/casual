@@ -123,14 +123,19 @@ function openPanel(kind: PanelKind) {
   panel.classList.remove('closing')
   for (const element of [$('.card'), $('#panel-title')]) element.classList.remove('hit')
   const won = kind === 'won'
-  $('#panel h1').textContent = { pause: 'Pausa', won: '¡Nivel superado!', lost: '¡Sin batería!', dead: '¡Zona mortal!' }[kind]
-  $('#panel p').textContent = kind === 'dead' ? 'Las franjas rojas matan. Si el camino se marca en rojo, toca otro sitio antes de que llegue.' : ''
-  $('#panel p').hidden = kind !== 'dead'
+  $('#panel h1').textContent = { pause: 'Pausa', won: '¡Nivel superado!', lost: '¡Sin batería!', dead: '¡Zona mortal!', shocked: '¡Electrocutado!' }[kind]
+  const advice = {
+    dead: 'Las franjas rojas matan. Si el camino se marca en rojo, toca otro sitio antes de que llegue.',
+    shocked: 'El rayo va y viene. Espera cerca y cruza en cuanto se apague.',
+  }
+  const destroyed = kind === 'dead' || kind === 'shocked'
+  $('#panel p').textContent = destroyed ? advice[kind] : ''
+  $('#panel p').hidden = !destroyed
   $('#continue').hidden = kind !== 'pause'
   $('#next').hidden = !won
   $('#next').textContent = levelIndex === levels.length - 1 ? 'Volver al primer nivel' : 'Siguiente nivel'
   $('#recharge').hidden = kind !== 'lost' || game.recharged
-  $('#retry').className = kind === 'dead' || (kind === 'lost' && game.recharged) ? 'main' : ''
+  $('#retry').className = destroyed || (kind === 'lost' && game.recharged) ? 'main' : ''
   if (kind !== 'won') portrait.show(kind)
   panel.hidden = false
   if (won) countStars()
@@ -235,7 +240,7 @@ function update(dt: number) {
   }
   if (game.phase !== shown) {
     shown = game.phase
-    robot.mood = shown === 'won' ? 'happy' : shown === 'dead' ? 'dead' : 'asleep'
+    robot.mood = shown === 'won' ? 'happy' : shown === 'lost' ? 'asleep' : shown === 'playing' ? 'normal' : shown
     if (shown === 'won') world.celebrate(game.position)
     else document.body.classList.add('dark')
     $('#pause').hidden = true
@@ -257,6 +262,7 @@ function update(dt: number) {
   robot.update(dt, look)
   game.turn(robot.turned)
   if (game.platform) world.movePlatform(game.platform, game.missed, dt)
+  if (game.beam) world.updateBeam(game.beam, dt)
   world.update(dt, game.footing.project(game.position))
   updateBattery()
 }

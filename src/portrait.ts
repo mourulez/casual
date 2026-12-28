@@ -5,7 +5,7 @@ import { Robot } from './robot.ts'
 import type { Face } from './robot.ts'
 import type { Surface } from './surface.ts'
 
-export type PortraitKind = 'pause' | 'lost' | 'dead'
+export type PortraitKind = 'pause' | 'lost' | 'dead' | 'shocked'
 
 /** Suelo plano para posar. */
 const floor: Surface = {
@@ -13,7 +13,7 @@ const floor: Surface = {
   project: (p) => ({ point: new Vector3(p.x, 0, p.z), normal: new Vector3(0, 1, 0) }),
 }
 const FRONT = new Vector3(0.12, 0, 1).normalize()
-const FACES: Record<PortraitKind, Face> = { pause: 'bars', lost: 'crosses', dead: 'skulls' }
+const FACES: Record<PortraitKind, Face> = { pause: 'bars', lost: 'crosses', dead: 'skulls', shocked: 'skulls' }
 
 /** Primer plano del robot, vivo, para la zona de ilustración de la caja. Tiene su propio lienzo 3D. */
 export class Portrait {
@@ -73,6 +73,10 @@ export class Portrait {
     } else if (this.kind === 'lost') {
       // Cabecea despacio, sin fuerzas.
       sway.set(0.08 + Math.sin(t * 1.1) * 0.13, Math.sin(t * 0.6) * 0.24, Math.sin(t * 0.8) * 0.12)
+    } else if (this.kind === 'shocked') {
+      // Le quedan calambres: tiembla a ratos.
+      const jolt = Math.max(0, Math.sin(t * 2.6)) ** 4
+      sway.set(Math.sin(t * 1.4) * 0.1, Math.sin(t * 0.9) * 0.22, Math.sin(t * 1.1) * 0.08 + Math.sin(t * 70) * 0.07 * jolt)
     } else {
       // Mareado: la cabeza da vueltas.
       sway.set(Math.sin(t * 2.4) * 0.15, Math.cos(t * 2.4) * 0.28, Math.sin(t * 1.2) * 0.14)

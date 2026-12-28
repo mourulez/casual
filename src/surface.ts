@@ -507,3 +507,62 @@ export class Horseshoe implements Surface {
     return { point: inner.addScaledVector(normal, this.edge), normal }
   }
 }
+
+/**
+ * Calabaza de peregrino de pie: una bola grande abajo y otra menor arriba, unidas por una cintura en curva.
+ *
+ * Es un perfil de tres arcos tangentes que gira alrededor del eje y, así que la proyección es exacta.
+ */
+export class Gourd implements Surface {
+  readonly half: Vector3
+  /** Radio y altura de la parte más estrecha. */
+  readonly waist: { radius: number; y: number }
+  /** Las bolas, de abajo arriba: altura del centro y radio. */
+  private readonly balls: { y: number; radius: number }[]
+  /** Centro del arco de la cintura, en coordenadas (distancia al eje, y). */
+  private readonly bend: Vector2
+  private readonly bendRadius: number
+
+  /** `distance` separa los centros de las bolas y `bendRadius` es el radio de la curva que las une. */
+  constructor(bottom: number, top: number, distance: number, bendRadius: number) {
+    const height = (bottom + distance + top) / 2
+    const wide = Math.max(bottom, top)
+    this.half = new Vector3(wide, height, wide)
+    this.balls = [{ y: bottom - height, radius: bottom }, { y: height - top, radius: top }]
+    this.bendRadius = bendRadius
+    const toBottom = bottom + bendRadius
+    const toTop = top + bendRadius
+    const up = (distance ** 2 + toBottom ** 2 - toTop ** 2) / (2 * distance)
+    this.bend = new Vector2(Math.sqrt(toBottom ** 2 - up ** 2), this.balls[0].y + up)
+    this.waist = { radius: this.bend.x - bendRadius, y: this.bend.y }
+  }
+
+  /** Punto a cierta altura sobre la cintura. El ángulo se mide desde +x hacia +z. */
+  around(angle: number, height = 0): Vector3 {
+    const radius = this.waist.radius + height
+    return new Vector3(Math.cos(angle) * radius, this.waist.y, Math.sin(angle) * radius)
+  }
+
+  project(p: Vector3): SurfacePoint {
+    const r = Math.hypot(p.x, p.z)
+    const out = r < 1e-9 ? new Vector3(1, 0, 0) : new Vector3(p.x / r, 0, p.z / r)
+    const flat = new Vector2(r, p.y)
+    const fromBend = flat.clone().sub(this.bend)
+    const [toBottom, toTop] = this.balls.map(({ y }) => new Vector2(0, y).sub(this.bend))
+    let point: Vector2
+    let normal: Vector2
+    if (fromBend.lengthSq() > 1e-12 && toTop.cross(fromBend) >= 0 && fromBend.cross(toBottom) >= 0) {
+      normal = fromBend.normalize().negate()
+      point = this.bend.clone().addScaledVector(normal, -this.bendRadius)
+    } else {
+      const gap = (ball: { y: number; radius: number }) => Math.hypot(r, p.y - ball.y) - ball.radius
+      const ball = this.balls.reduce((a, b) => (gap(b) < gap(a) ? b : a))
+      normal = new Vector2(r, p.y - ball.y)
+      if (normal.lengthSq() < 1e-12) normal.set(1, 0)
+      normal.normalize()
+      point = new Vector2(0, ball.y).addScaledVector(normal, ball.radius)
+    }
+    const lift = ({ x, y }: Vector2) => out.clone().multiplyScalar(x).setY(y)
+    return { point: lift(point), normal: lift(normal) }
+  }
+}

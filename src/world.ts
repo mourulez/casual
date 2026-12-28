@@ -3,6 +3,8 @@ import {
   Box3, BufferGeometry, CircleGeometry, Color, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, Matrix4,
   Mesh, MeshBasicMaterial, MeshStandardMaterial, Path, Quaternion, RingGeometry, Shape, ShapeGeometry, Vector3,
 } from 'three'
+import type { Beam } from './beam.ts'
+import { Bolt } from './bolt.ts'
 import { Flag } from './flag.ts'
 import type { Level } from './level.ts'
 import { meshSurface } from './mesh.ts'
@@ -52,6 +54,7 @@ export class World {
 
   private readonly surface: Surface
   private readonly gel?: Gel
+  private readonly bolt?: Bolt
   private readonly rim?: Mesh<ShapeGeometry, MeshBasicMaterial>
   private readonly stars: Star[]
   /** Las que flotan en el aire. */
@@ -126,6 +129,11 @@ export class World {
       this.rim.position.y = 0.006
       this.platform.add(this.rim)
       this.object.add(this.platform)
+    }
+
+    if (level.beam) {
+      this.bolt = new Bolt(level.beam, surface)
+      this.object.add(this.bolt.object)
     }
 
     this.marker = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ color: '#ffffff', side: DoubleSide }))
@@ -203,6 +211,10 @@ export class World {
     this.platform?.position.copy(position)
     this.missed = missed ? 1 : Math.max(0, this.missed - dt / 0.6)
     this.rim?.material.color.set(RIM_OFF).lerp(RIM_ON, Math.sqrt(waiting)).lerp(RIM_MISSED, this.missed)
+  }
+
+  updateBeam(beam: Beam, dt: number) {
+    this.bolt?.update(dt, beam)
   }
 
   /** Borra los puntos que el robot ya ha recorrido. */

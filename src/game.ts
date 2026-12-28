@@ -1,11 +1,12 @@
 import { Vector3 } from 'three'
+import { Beam } from './beam.ts'
 import type { Level } from './level.ts'
 import { PathFinder, pathLength, pointAlong } from './path.ts'
 import { join, Platform } from './platform.ts'
 import type { Surface } from './surface.ts'
 import { depthAt } from './water.ts'
 
-export type Phase = 'playing' | 'won' | 'lost' | 'dead'
+export type Phase = 'playing' | 'won' | 'lost' | 'dead' | 'shocked'
 
 const SPEED = 1.15
 const ACCELERATION = 5
@@ -19,6 +20,8 @@ const HAZARD_STEP = 0.03
 /** Altura del centro del cuerpo del robot y hueco que necesita alrededor. */
 const BODY_HEIGHT = 0.39
 const BODY_GAP = 0.32
+/** El rayo lo alcanza al rozar el cuerpo, que mide un poco más: así un roce dudoso se perdona. */
+const SHOCK_GAP = 0.27
 /** Al subirse, la plataforma espera a que el robot recoja las patas de atrás. */
 const SETTLE = 0.35
 /** En el agua avanza a la mitad de velocidad y cada paso gasta el doble. */
@@ -46,6 +49,7 @@ export class Game {
   /** La recarga de emergencia solo se puede usar una vez por intento. */
   recharged = false
   readonly platform?: Platform
+  readonly beam?: Beam
   /** Va sobre la plataforma, o está subiendo o bajando de ella. */
   aboard = false
   /** En la última actualización ha llegado al borde sin plataforma a la que subir. */
@@ -64,7 +68,8 @@ export class Game {
 
   constructor(level: Level) {
     this.level = level
-    this.finder = new PathFinder(level.surface)
+    this.finder = new PathFinder(level.surface, level.beam?.posts)
+    if (level.beam) this.beam = new Beam(level.beam)
     if (level.platform) {
       this.platform = new Platform(level.platform)
       this.both = join(level.surface, this.platform)
@@ -138,6 +143,7 @@ export class Game {
     this.hazardAhead = Infinity
     this.speed = 0
     this.platform?.reset()
+    this.beam?.reset()
     this.aboard = false
     this.boarding = false
     this.crossing = null
@@ -151,6 +157,8 @@ export class Game {
     this.recharged = true
     this.battery = this.level.battery * EMERGENCY
     this.phase = 'playing'
+    // Si se quedó junto a los terminales, le da tiempo a salir.
+    this.beam?.rest()
   }
 
   walkTo(target: Vector3) {
@@ -185,11 +193,19 @@ export class Game {
   update(dt: number) {
     this.carried.set(0, 0, 0)
     this.missed = false
+    this.beam?.update(dt)
     if (this.phase === 'won') this.settleOnGoal(dt)
     if (this.phase !== 'playing') return
     if (this.platform) this.updatePlatform(this.platform, dt)
     if (this.crossing) this.cross(dt)
     else if (!this.aboard && this.path.length) this.walk(dt)
+    if (this.phase === 'playing' && this.beam?.on && this.inBeam(this.beam)) this.finish('shocked')
+  }
+
+  /** Si el cuerpo está en el recorrido del rayo. */
+  private inBeam(beam: Beam): boolean {
+    const { point, normal } = this.footing.project(this.position)
+    return beam.touches(point.addScaledVector(normal, BODY_HEIGHT), SHOCK_GAP)
   }
 
   /** Tras ganar, sigue hasta quedar centrado en la bandera. Ya no gasta batería. */
