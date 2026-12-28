@@ -1,5 +1,5 @@
 import {
-  CapsuleGeometry, Color, CylinderGeometry, Euler, Group, MathUtils, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SphereGeometry, Vector3,
+  CapsuleGeometry, Color, CylinderGeometry, Euler, Group, MathUtils, Matrix4, Mesh, MeshStandardMaterial, Plane, Quaternion, SphereGeometry, Vector3,
 } from 'three'
 import type { Object3D } from 'three'
 import type { Level } from './level.ts'
@@ -26,6 +26,10 @@ const STEP_LIFT = 0.13
 const Y = new Vector3(0, 1, 0)
 const FULL = new Color('#7df3ff')
 const LOW = new Color('#ff7a5c')
+/** Hasta dónde se abren las cortinas de los dibujos de la cara: los dejan ver enteros. */
+const LID_OPEN = 0.085
+/** Segundos que tardan en cerrarse o en abrirse. */
+const LID_TIME = 0.11
 /** Al morir tiembla un momento y después sale despedido. */
 const SHOCK_TIME = 0.35
 const FLIGHT_TIME = 0.9
@@ -72,6 +76,9 @@ export class Robot {
   private readonly eyes = new Group()
   /** Dibujos que sustituyen a los ojos. */
   private readonly symbols: Record<Exclude<Face, 'eyes'>, Group>
+  /** Cortinas de arriba y de abajo que recortan los dibujos al parpadear. */
+  private readonly lids = [new Plane(), new Plane()]
+  private lidOpen = 1
   private readonly glow = new MeshStandardMaterial({ color: '#000', emissive: FULL.clone(), emissiveIntensity: 1 })
   private readonly legs: Leg[]
   private readonly up = new Vector3(0, 1, 0)
@@ -111,6 +118,11 @@ export class Robot {
       eye.scale.set(0.85, 1.35, 0.4)
     }
     this.symbols = { crosses: crosses(), bars: bars(), skulls: skulls() }
+    for (const symbol of Object.values(this.symbols)) {
+      symbol.traverse((child) => {
+        if (child instanceof Mesh) child.material.clippingPlanes = this.lids
+      })
+    }
     face.add(this.eyes, ...Object.values(this.symbols))
     this.body.add(face)
     add(this.body, new CylinderGeometry(0.01, 0.01, 0.12, 8), dark).position.set(0, 0.25, -0.05)
@@ -146,6 +158,7 @@ export class Robot {
     this.charge = 1
     this.doomed = false
     this.deadTime = 0
+    this.lidOpen = 1
     this.object.position.set(0, 0, 0)
     this.object.quaternion.identity()
     this.object.scale.setScalar(1)
@@ -162,6 +175,7 @@ export class Robot {
     this.showFace(this.face ?? (this.mood === 'asleep' ? 'crosses' : this.mood === 'dead' ? 'skulls' : 'eyes'))
     if (this.mood === 'dead') {
       this.die(dt)
+      this.placeLids()
       return
     }
     const velocity = this.position.clone().sub(this.lastPosition).divideScalar(dt)
@@ -176,6 +190,17 @@ export class Robot {
     this.poseBody(dt)
     this.poseFace(dt)
     for (const leg of this.legs) this.poseLeg(leg)
+    this.placeLids()
+  }
+
+  /** Los planos de recorte van en coordenadas del mundo, así que siguen a la cara en cada fotograma. */
+  private placeLids() {
+    if (this.eyes.visible) return
+    const face = this.eyes.parent!
+    face.updateWorldMatrix(true, false)
+    const height = this.mood === 'dead' ? LID_OPEN : LID_OPEN * this.lidOpen
+    this.lids[0].set(new Vector3(0, -1, 0), height).applyMatrix4(face.matrixWorld)
+    this.lids[1].set(new Vector3(0, 1, 0), height).applyMatrix4(face.matrixWorld)
   }
 
   private showFace(face: Face) {
@@ -264,11 +289,11 @@ export class Robot {
 
   private poseFace(dt: number) {
     this.nextBlink -= dt
-    if (this.nextBlink < -0.12) this.nextBlink = 1.5 + Math.random() * 3
+    if (this.nextBlink < (this.eyes.visible ? -0.12 : -0.17)) this.nextBlink = 1.5 + Math.random() * 3
     const open = this.mood === 'asleep' ? 0.12 : this.mood === 'happy' ? 0.45 : this.nextBlink < 0 ? 0.1 : 1
     this.eyes.scale.y += (open - this.eyes.scale.y) * (1 - Math.exp(-30 * dt))
-    const blink = this.nextBlink < 0 ? 0.1 : 1
-    for (const symbol of Object.values(this.symbols)) symbol.scale.y += (blink - symbol.scale.y) * (1 - Math.exp(-30 * dt))
+    const lid = this.nextBlink < 0 ? -dt / LID_TIME : dt / LID_TIME
+    this.lidOpen = MathUtils.clamp(this.lidOpen + lid, 0, 1)
     this.glow.emissive.lerpColors(LOW, FULL, MathUtils.smoothstep(this.charge, 0.1, 0.5))
     this.glow.emissiveIntensity = this.mood === 'asleep' ? 0.35 : 1
   }
