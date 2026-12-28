@@ -1,7 +1,7 @@
 import { Vector3 } from 'three'
 import { PLATFORM_SIZE, summit } from './platform.ts'
 import type { PlatformRoute } from './platform.ts'
-import { Horseshoe, Moebius, RoundedBox, stairs, TunnelDrop } from './surface.ts'
+import { Horseshoe, Moebius, Pebble, RoundedBox, stairs, TunnelDrop } from './surface.ts'
 import type { Surface } from './surface.ts'
 import type { Water } from './water.ts'
 
@@ -138,4 +138,20 @@ const level6: Level = {
   view: [0.45, -0.65],
 }
 
-export const levels = [level1, level2, level3, level4, level5, level6]
+// Una losa de pie: la cara de delante es casi toda gelatina, con un borde seco por el que se puede rodear.
+const pebble = new Pebble(new Vector3(1.5, 2.1, 0.65), 0.6)
+
+const level7: Level = {
+  surface: pebble,
+  start: on(pebble, 0.2, -1.9, 0.5),
+  goal: on(pebble, 0.6, -0.5, -0.65),
+  // La segunda es el cebo: está justo al otro lado del agua. El borde seco de la izquierda y la bandera no se ven al empezar.
+  stars: [on(pebble, -1.1, -1.2, 0.5), on(pebble, 0, 1.85, 0.5), on(pebble, 1.4, 0.2, -0.4)],
+  // La mejor ruta con las tres estrellas rodea el agua por la izquierda y gasta 8,7. Cruzarla, o cambiar el orden,
+  // pasa de 10,7 aunque se apure cada recogida.
+  battery: 10.4,
+  water: { shape: new Pebble(new Vector3(1.05, 1.5, 0.75), 0.4), center: new Vector3(0, 0, 0.9) },
+  view: [0.2, -0.3],
+}
+
+export const levels = [level1, level2, level3, level4, level5, level6, level7]

@@ -11,7 +11,7 @@ import { depthAt } from '../src/water.ts'
 import { Block, PLATFORM_SIZE } from '../src/platform.ts'
 import { MESH_CELL, PLATFORM_CELL } from '../src/world.ts'
 
-const [level1, level2, level3, level4, level5, level6] = levels
+const [level1, level2, level3, level4, level5, level6, level7] = levels
 const ribbon = level3.surface as Moebius
 const drop = level4.surface as TunnelDrop
 
@@ -57,6 +57,9 @@ const [behind, below, beyond] = level3.stars
 const [lure, hidden, bottom] = level4.stars
 const [, backside, outside] = level5.stars
 const [sunken, near, far] = level6.stars
+const [beforeGel, overGel, behindEdge] = level7.stars
+/** El borde seco de la izquierda, por donde se rodea la gelatina. */
+const dryEdge = level7.surface.project(new Vector3(-1.35, 0.7, 0.6)).point
 const routes: { direct: Stop[]; perfect: Stop[] }[] = [
   { direct: [level1.goal], perfect: [...level1.stars, level1.goal] },
   { direct: [level2.goal], perfect: [front, under, mouth, spine, mouth, flank, level2.goal] },
@@ -67,6 +70,7 @@ const routes: { direct: Stop[]; perfect: Stop[] }[] = [
   { direct: [level4.goal], perfect: [bottom, hidden, lure, level4.goal] },
   { direct: [level5.goal], perfect: [backside, 'ride', outside, level5.goal] },
   { direct: [level6.goal], perfect: [far, sunken, near, level6.goal] },
+  { direct: [level7.goal], perfect: [beforeGel, dryEdge, overGel, behindEdge, level7.goal] },
 ]
 
 levels.forEach((level, index) => {
@@ -451,6 +455,47 @@ test('en el nivel del agua solo un orden da las tres estrellas, aunque se apure 
     follow(game, [level6.goal])
     assert.ok(game.phase === 'lost' || game.stars < 3, `${order.map((star) => level6.stars.indexOf(star))} deja ${game.battery}`)
   }
+})
+
+test('el canto rodado se proyecta bien', () => {
+  const { surface } = level7
+  for (const { point, normal } of meshSurface(surface, 0.15).vertices) {
+    for (const height of [-0.1, 0.2, 0.4]) {
+      const on = surface.project(point.clone().addScaledVector(normal, height))
+      assert.ok(on.point.distanceTo(point) < 1e-6)
+      assert.ok(on.normal.distanceTo(normal) < 1e-6)
+    }
+  }
+})
+
+test('rodear la gelatina da las tres estrellas y cruzarla no, aunque se apure cada recogida', () => {
+  const orders = [
+    [beforeGel, overGel, behindEdge], [beforeGel, behindEdge, overGel], [overGel, beforeGel, behindEdge],
+    [overGel, behindEdge, beforeGel], [behindEdge, beforeGel, overGel], [behindEdge, overGel, beforeGel],
+  ]
+  for (const early of [true, false]) {
+    for (const order of orders) {
+      const game = new Game(level7)
+      for (const star of order) {
+        const i = level7.stars.indexOf(star)
+        game.walkTo(star)
+        while (game.path.length && !(early && game.taken[i])) game.update(1 / 60)
+      }
+      follow(game, [level7.goal])
+      assert.ok(game.phase === 'lost' || game.stars < 3, `${order.map((star) => level7.stars.indexOf(star))} deja ${game.battery}`)
+    }
+  }
+  // Por el borde seco no se moja, y el camino es más largo que el que cruza.
+  const game = play(level7, beforeGel)
+  game.walkTo(overGel)
+  const across = game.remaining
+  game.walkTo(dryEdge)
+  let walked = game.remaining
+  assert.ok(game.path.every((p) => depthAt(level7.water!, p) < 0))
+  while (game.path.length) game.update(1 / 60)
+  game.walkTo(overGel)
+  walked += game.remaining
+  assert.ok(walked > across)
 })
 
 test('la plataforma encaja en la pared de las dos paradas sin atravesarla', () => {
