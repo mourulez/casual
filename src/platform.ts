@@ -21,7 +21,7 @@ export interface PlatformRoute {
 
 /** Lado de la cara de arriba, y también la altura. */
 export const PLATFORM_SIZE = 1.16
-export const PLATFORM_EDGE = 0.09
+export const PLATFORM_EDGE = 0.17
 /** Tramos rectos con los que se traza cada lateral curvo. */
 const CURVE_STEPS = 20
 /** Segundos que espera en cada parada: el momento para subirse. */
@@ -40,10 +40,14 @@ export class Block implements Surface {
   constructor({ straight, radius }: PlatformRoute['wall']) {
     const half = PLATFORM_SIZE / 2
     const right = [new Vector2(half, half)]
-    for (let i = 0; i <= CURVE_STEPS; i++) {
-      const drop = ((PLATFORM_SIZE - straight) * i) / CURVE_STEPS
-      right.push(new Vector2(half - radius + Math.sqrt(radius ** 2 - drop ** 2), half - straight - drop))
-    }
+    // El arco acaba donde empieza el canto redondo de abajo; si siguiera, el núcleo del perfil se cruzaría consigo mismo.
+    const end = Math.asin((PLATFORM_SIZE - straight - PLATFORM_EDGE) / (radius - PLATFORM_EDGE))
+    const onArc = (angle: number) =>
+      new Vector2(half - radius + Math.cos(angle) * radius, half - straight - Math.sin(angle) * radius)
+    for (let i = 0; i < CURVE_STEPS; i++) right.push(onArc((end * i) / CURVE_STEPS))
+    // Desde ahí, recto por la tangente hasta la cara de abajo.
+    const last = onArc(end)
+    right.push(new Vector2(last.x - (last.y + half) * Math.tan(end), -half))
     const left = right.map((p) => new Vector2(-p.x, p.y))
     this.shape = new Extrusion([...left, ...right.reverse()], half, PLATFORM_EDGE, 0)
   }
