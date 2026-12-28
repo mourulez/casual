@@ -1,5 +1,5 @@
 import {
-  CapsuleGeometry, Color, CylinderGeometry, Group, MathUtils, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SphereGeometry, Vector3,
+  CapsuleGeometry, Color, CylinderGeometry, Euler, Group, MathUtils, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, Plane, Quaternion, SphereGeometry, Vector3,
 } from 'three'
 import type { Object3D } from 'three'
 import type { Level } from './level.ts'
@@ -26,11 +26,17 @@ const STEP_LIFT = 0.13
 const Y = new Vector3(0, 1, 0)
 const FULL = new Color('#7df3ff')
 const LOW = new Color('#ff7a5c')
+/** Hasta dónde se abren las cortinas de los dibujos de la cara: los dejan ver enteros. */
+const LID_OPEN = 0.085
+/** Segundos que tardan en cerrarse o en abrirse. */
+const LID_TIME = 0.11
 /** Al morir tiembla un momento y después sale despedido. */
 const SHOCK_TIME = 0.35
 const FLIGHT_TIME = 0.9
 
-export type Mood = 'normal' | 'asleep' | 'happy' | 'dead' | 'paused'
+export type Mood = 'normal' | 'asleep' | 'happy' | 'dead'
+/** Lo que se ve en la pantalla de la cara. */
+export type Face = 'eyes' | 'crosses' | 'bars' | 'skulls'
 
 interface Leg {
   /** Dirección de la pata respecto al cuerpo (z = delante). */
@@ -53,6 +59,10 @@ export class Robot {
   /** Punto de la superficie sobre el que está el cuerpo. */
   readonly position = new Vector3()
   mood: Mood = 'normal'
+  /** Cara fija, para los retratos; si no hay, depende del ánimo. */
+  face?: Face
+  /** Balanceo del cuerpo sobre las patas, para los retratos. */
+  readonly sway = new Euler()
   /** Carga de 0 a 1; se ve en el color de los ojos. */
   charge = 1
   /** Va directo a una zona de muerte: los pies dejan de esquivarla. */
@@ -62,12 +72,13 @@ export class Robot {
 
   private readonly surface: Surface
   private readonly hazard: Level['hazard']
-  /** Símbolo de pausa que sustituye a los ojos. */
-  private readonly bars = new Group()
   private readonly body = new Group()
   private readonly eyes = new Group()
-  /** Ojos en «x», para cuando se queda sin batería. */
-  private readonly crosses = new Group()
+  /** Dibujos que sustituyen a los ojos. */
+  private readonly symbols: Record<Exclude<Face, 'eyes'>, Group>
+  /** Cortinas de arriba y de abajo que recortan los dibujos al parpadear. */
+  private readonly lids = [new Plane(), new Plane()]
+  private lidOpen = 1
   private readonly glow = new MeshStandardMaterial({ color: '#000', emissive: FULL.clone(), emissiveIntensity: 1 })
   private readonly legs: Leg[]
   private readonly up = new Vector3(0, 1, 0)
@@ -99,7 +110,6 @@ export class Robot {
     const visor = add(face, new SphereGeometry(BODY_RADIUS * 1.03, 40, 24, 0, Math.PI * 2, 0, 0.72), dark)
     visor.rotation.x = Math.PI / 2
     visor.scale.x = 1.12
-    const red = new MeshStandardMaterial({ color: '#000', emissive: '#ff2f45' })
     for (const x of [-1, 1]) {
       const eye = add(this.eyes, new SphereGeometry(0.043, 24, 16), this.glow)
       eye.castShadow = false
@@ -107,25 +117,13 @@ export class Robot {
       eye.rotation.y = x * 0.36
       eye.scale.set(0.85, 1.35, 0.4)
     }
-    for (const x of [-1, 1]) {
-      const cross = new Group()
-      cross.position.set(x * 0.085, 0, 0.212)
-      cross.rotation.y = x * 0.36
-      for (const turn of [-1, 1]) {
-        const bar = add(cross, new CapsuleGeometry(0.018, 0.085, 6, 12), red)
-        bar.castShadow = false
-        bar.rotation.z = turn * Math.PI / 4
-      }
-      this.crosses.add(cross)
+    this.symbols = { crosses: crosses(), bars: bars(), skulls: skulls() }
+    for (const symbol of Object.values(this.symbols)) {
+      symbol.traverse((child) => {
+        if (child instanceof Mesh) child.material.clippingPlanes = this.lids
+      })
     }
-    const calm = new MeshStandardMaterial({ color: '#000', emissive: FULL })
-    for (const x of [-1, 1]) {
-      const bar = add(this.bars, new CapsuleGeometry(0.024, 0.09, 6, 16), calm)
-      bar.castShadow = false
-      bar.position.set(x * 0.05, 0, 0.222)
-    }
-    this.crosses.visible = this.bars.visible = false
-    face.add(this.eyes, this.crosses, this.bars)
+    face.add(this.eyes, ...Object.values(this.symbols))
     this.body.add(face)
     add(this.body, new CylinderGeometry(0.01, 0.01, 0.12, 8), dark).position.set(0, 0.25, -0.05)
     add(this.body, new SphereGeometry(0.036, 20, 14), accent).position.set(0, 0.325, -0.05)
@@ -160,6 +158,7 @@ export class Robot {
     this.charge = 1
     this.doomed = false
     this.deadTime = 0
+    this.lidOpen = 1
     this.object.position.set(0, 0, 0)
     this.object.quaternion.identity()
     this.object.scale.setScalar(1)
@@ -173,11 +172,10 @@ export class Robot {
   update(dt: number, look: Vector3) {
     this.time += dt
     this.turned = 0
-    this.crosses.visible = this.mood === 'asleep'
-    this.bars.visible = this.mood === 'paused'
-    this.eyes.visible = !this.crosses.visible && !this.bars.visible
+    this.showFace(this.face ?? (this.mood === 'asleep' ? 'crosses' : this.mood === 'dead' ? 'skulls' : 'eyes'))
     if (this.mood === 'dead') {
       this.die(dt)
+      this.placeLids()
       return
     }
     const velocity = this.position.clone().sub(this.lastPosition).divideScalar(dt)
@@ -192,19 +190,32 @@ export class Robot {
     this.poseBody(dt)
     this.poseFace(dt)
     for (const leg of this.legs) this.poseLeg(leg)
+    this.placeLids()
+  }
+
+  /** Los planos de recorte van en coordenadas del mundo, así que siguen a la cara en cada fotograma. */
+  private placeLids() {
+    if (this.eyes.visible) return
+    const face = this.eyes.parent!
+    face.updateWorldMatrix(true, false)
+    const height = this.mood === 'dead' ? LID_OPEN : LID_OPEN * this.lidOpen
+    this.lids[0].set(new Vector3(0, -1, 0), height).applyMatrix4(face.matrixWorld)
+    this.lids[1].set(new Vector3(0, 1, 0), height).applyMatrix4(face.matrixWorld)
+  }
+
+  private showFace(face: Face) {
+    this.eyes.visible = face === 'eyes'
+    for (const [name, symbol] of Object.entries(this.symbols)) symbol.visible = name === face
   }
 
   /** Mueve el robot entero, con la postura que tenía, alrededor del centro del cuerpo. */
   private die(dt: number) {
     this.deadTime += dt
-    this.eyes.scale.y = 0.12
-    this.glow.emissive.copy(LOW)
     const center = this.body.position
     const flight = MathUtils.clamp((this.deadTime - SHOCK_TIME) / FLIGHT_TIME, 0, 1)
     const side = this.up.clone().cross(this.heading)
     const offset = this.up.clone().multiplyScalar(flight * 1.1)
     if (flight === 0) offset.addScaledVector(side, Math.sin(this.deadTime * 95) * 0.035)
-    this.glow.emissiveIntensity = flight === 0 && Math.sin(this.deadTime * 60) > 0 ? 1.6 : 0.2
     this.object.scale.setScalar(1 - flight ** 2)
     this.object.quaternion.setFromAxisAngle(side, -flight * 7)
     const turned = center.clone().multiply(this.object.scale).applyQuaternion(this.object.quaternion)
@@ -266,7 +277,7 @@ export class Robot {
     this.body.position.copy(this.position).addScaledVector(this.up, this.height + bob)
     if (this.mood !== 'asleep') this.keepClear(this.body.position, BODY_CLEARANCE)
     const lean = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.min(speed, 1.5) * 0.1)
-    this.body.quaternion.setFromRotationMatrix(this.frame()).multiply(lean)
+    this.body.quaternion.setFromRotationMatrix(this.frame()).multiply(lean).multiply(new Quaternion().setFromEuler(this.sway))
   }
 
   /** Aparta un punto de la superficie si está más cerca que `distance`. */
@@ -278,9 +289,11 @@ export class Robot {
 
   private poseFace(dt: number) {
     this.nextBlink -= dt
-    if (this.nextBlink < -0.12) this.nextBlink = 1.5 + Math.random() * 3
+    if (this.nextBlink < (this.eyes.visible ? -0.12 : -0.17)) this.nextBlink = 1.5 + Math.random() * 3
     const open = this.mood === 'asleep' ? 0.12 : this.mood === 'happy' ? 0.45 : this.nextBlink < 0 ? 0.1 : 1
     this.eyes.scale.y += (open - this.eyes.scale.y) * (1 - Math.exp(-30 * dt))
+    const lid = this.nextBlink < 0 ? -dt / LID_TIME : dt / LID_TIME
+    this.lidOpen = MathUtils.clamp(this.lidOpen + lid, 0, 1)
     this.glow.emissive.lerpColors(LOW, FULL, MathUtils.smoothstep(this.charge, 0.1, 0.5))
     this.glow.emissiveIntensity = this.mood === 'asleep' ? 0.35 : 1
   }
@@ -326,4 +339,66 @@ function stretch(mesh: Mesh, from: Vector3, to: Vector3) {
   mesh.position.copy(from).addScaledVector(dir, 0.5)
   mesh.scale.y = length
   mesh.quaternion.setFromUnitVectors(Y, dir.divideScalar(length))
+}
+
+/** Parte de un dibujo de la cara: color plano, sin luces ni reflejos, como en una pantalla. */
+function lit(geometry: SphereGeometry | CapsuleGeometry, color: string): Mesh {
+  return new Mesh(geometry, new MeshBasicMaterial({ color }))
+}
+
+/** Pone un dibujo en el sitio de cada ojo. */
+function pair(draw: () => Group): Group {
+  const group = new Group()
+  for (const x of [-1, 1]) {
+    const one = draw()
+    one.position.set(x * 0.085, 0, 0.212)
+    one.rotation.y = x * 0.36
+    group.add(one)
+  }
+  return group
+}
+
+/** Ojos en «x»: sin batería. */
+function crosses(): Group {
+  return pair(() => {
+    const cross = new Group()
+    for (const turn of [-1, 1]) {
+      const bar = lit(new CapsuleGeometry(0.018, 0.085, 6, 12), '#ff2f45')
+      bar.rotation.z = (turn * Math.PI) / 4
+      cross.add(bar)
+    }
+    return cross
+  })
+}
+
+/** Símbolo de pausa. */
+function bars(): Group {
+  const group = new Group()
+  for (const x of [-1, 1]) {
+    const bar = lit(new CapsuleGeometry(0.024, 0.09, 6, 16), '#7df3ff')
+    bar.position.set(x * 0.05, 0, 0.222)
+    group.add(bar)
+  }
+  return group
+}
+
+/** Calaveras cabezonas y simpáticas. */
+function skulls(): Group {
+  return pair(() => {
+    const skull = new Group()
+    const part = (radius: number, color: string, at: [number, number, number], scale: [number, number, number]) => {
+      const mesh = lit(new SphereGeometry(radius, 24, 16), color)
+      mesh.position.set(...at)
+      mesh.scale.set(...scale)
+      skull.add(mesh)
+    }
+    const bone = '#fff1dc'
+    const hole = '#2b3350'
+    part(0.058, bone, [0, 0.014, 0], [1.08, 0.95, 0.4])
+    // Tres dientes redondos.
+    for (const x of [-1, 0, 1]) part(0.0155, bone, [x * 0.021, -0.046, 0.002], [0.85, 1.25, 0.8])
+    for (const x of [-1, 1]) part(0.0195, hole, [x * 0.026, 0.006, 0.019], [0.9, 1.15, 0.5])
+    part(0.0065, hole, [0, -0.02, 0.021], [1.2, 0.9, 0.5])
+    return skull
+  })
 }

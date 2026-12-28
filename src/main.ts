@@ -7,7 +7,7 @@ import { Controls } from './controls.ts'
 import { Game } from './game.ts'
 import type { Phase } from './game.ts'
 import { levels } from './level.ts'
-import { paintPortrait } from './portrait.ts'
+import { Portrait } from './portrait.ts'
 import { Robot } from './robot.ts'
 import { World } from './world.ts'
 
@@ -25,6 +25,8 @@ const scene = new Scene()
 const camera = new PerspectiveCamera(30, 1, 0.1, 50)
 const renderer = new WebGLRenderer({ canvas: $<HTMLCanvasElement>('#scene'), antialias: true, alpha: true })
 renderer.shadowMap.enabled = true
+// Para las cortinas de la cara del robot.
+renderer.localClippingEnabled = true
 
 scene.add(new HemisphereLight('#fff4ea', '#b79ac0', 2.1))
 const sun = new DirectionalLight('#fff0dc', 2.4)
@@ -102,6 +104,7 @@ function openLevel(index: number) {
 type PanelKind = 'pause' | Exclude<Phase, 'playing'>
 
 const confetti = new Confetti($<HTMLCanvasElement>('#confetti'))
+const portrait = new Portrait($<HTMLCanvasElement>('#portrait'))
 let panelTimers: number[] = []
 
 /** La misma caja sirve para la pausa, el éxito y los dos finales malos. */
@@ -120,12 +123,7 @@ function openPanel(kind: PanelKind) {
   $('#next').textContent = levelIndex === levels.length - 1 ? 'Volver al primer nivel' : 'Siguiente nivel'
   $('#recharge').hidden = kind !== 'lost' || game.recharged
   $('#retry').className = kind === 'dead' || (kind === 'lost' && game.recharged) ? 'main' : ''
-  if (kind !== 'won') {
-    paintPortrait(renderer, $<HTMLCanvasElement>('#portrait'), kind)
-    // El retrato usa el mismo lienzo que el juego: se vuelve a dejar como estaba.
-    resize()
-    renderer.render(scene, camera)
-  }
+  if (kind !== 'won') portrait.show(kind)
   panel.hidden = false
   if (won) countStars()
   panel.focus({ preventScroll: true })
@@ -295,6 +293,7 @@ renderer.setAnimationLoop((now) => {
   last = now
   if (dt <= 0) return
   if (!paused) update(dt)
+  if (!$('#panel').hidden && $('#panel').dataset.kind !== 'won') portrait.update(dt)
   renderer.render(scene, camera)
 })
 
