@@ -29,4 +29,4 @@ Para abrir un nivel concreto, añade su número a la dirección: `#2`.
 - `src/game.ts`: las reglas, sin dibujo.
 - `src/robot.ts`: el robot, con pasos e IK calculados por código.
 - `src/world.ts`, `src/controls.ts` y `src/main.ts`: escena, gestos e interfaz.
-- `src/confetti.ts` y `src/portrait.ts`: el confeti y los retratos del robot de la caja central.
+- `src/confetti.ts` y `src/portrait.ts`: el confeti y los retratos vivos del robot en la caja central.
