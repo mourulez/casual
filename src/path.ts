@@ -6,15 +6,20 @@ import type { Surface } from './surface.ts'
 const CELL = 0.21
 /** Al rodear una arista, los tramos rectos del camino se hunden un poco; más que esto es atravesar una pared. */
 const MAX_DEPTH = 0.12
+/** Lo que el centro del robot se aparta de un obstáculo clavado en la forma. */
+export const OBSTACLE_GAP = 0.5
 
 /** Busca el camino más corto sobre la superficie: Dijkstra en una malla y después se tensa como un hilo. */
 export class PathFinder {
   private readonly surface: Surface
   private readonly nodes: Vector3[]
+  private readonly obstacles: Vector3[]
   private readonly edges: { to: number; cost: number }[][]
 
-  constructor(surface: Surface) {
+  /** `obstacles`: puntos de la superficie que hay que rodear. */
+  constructor(surface: Surface, obstacles: Vector3[] = []) {
     this.surface = surface
+    this.obstacles = obstacles
     const { vertices, quads } = meshSurface(surface, CELL)
     this.nodes = vertices.map((v) => v.point)
     const near = vertices.map(() => new Set<number>())
@@ -22,14 +27,17 @@ export class PathFinder {
       for (const a of quad) for (const b of quad) if (a !== b) near[a].add(b)
     }
     // También se une cada nodo con los vecinos de sus vecinos: más direcciones, menos error.
+    const blocked = this.nodes.map((node) => obstacles.some((at) => at.distanceTo(node) < OBSTACLE_GAP))
     this.edges = near.map((ring, a) => {
+      if (blocked[a]) return []
       const reach = new Set(ring)
       for (const b of ring) for (const c of near[b]) if (c !== a) reach.add(c)
-      return [...reach].map((to) => ({ to, cost: this.nodes[a].distanceTo(this.nodes[to]) }))
+      return [...reach].filter((to) => !blocked[to]).map((to) => ({ to, cost: this.nodes[a].distanceTo(this.nodes[to]) }))
     })
   }
 
-  find(from: Vector3, to: Vector3): Vector3[] {
+  find(from: Vector3, target: Vector3): Vector3[] {
+    const to = this.obstacles.length ? this.settle(target) : target
     if (from.distanceTo(to) < 0.3) return [from.clone(), to.clone()]
     const route = this.dijkstra(this.nearest(from), this.nearest(to))
     // Se sustituyen los extremos para no retroceder hasta el nodo más cercano.
@@ -43,7 +51,21 @@ export class PathFinder {
       }
       if (!this.crossesWall(path)) return path
     }
-    return resample(rough, 48).map((p) => this.surface.project(p).point)
+    return resample(rough, 48).map((p) => this.settle(p))
+  }
+
+  /** Lleva un punto a la superficie, fuera de los obstáculos. */
+  private settle(p: Vector3): Vector3 {
+    let { point } = this.surface.project(p)
+    for (const at of this.obstacles) {
+      // Al volver a la superficie se acerca un poco: se repite hasta que queda fuera.
+      for (let i = 0; i < 4 && point.distanceTo(at) < OBSTACLE_GAP - 1e-3; i++) {
+        const away = point.clone().sub(at)
+        if (away.lengthSq() < 1e-9) away.set(0, 1, 0)
+        point = this.surface.project(away.setLength(OBSTACLE_GAP).add(at)).point
+      }
+    }
+    return point
   }
 
   /** Si algún tramo pasa por dentro de la forma en vez de ir por su superficie. */
@@ -57,15 +79,15 @@ export class PathFinder {
   private tighten(path: Vector3[], iterations: number) {
     for (let k = 0; k < iterations; k++) {
       for (let i = 1; i < path.length - 1; i++) {
-        path[i] = this.surface.project(path[i - 1].clone().add(path[i + 1]).multiplyScalar(0.5)).point
+        path[i] = this.settle(path[i - 1].clone().add(path[i + 1]).multiplyScalar(0.5))
       }
     }
   }
 
   private nearest(p: Vector3): number {
-    let best = 0
+    let best = this.edges.findIndex((edges) => edges.length)
     this.nodes.forEach((n, i) => {
-      if (n.distanceToSquared(p) < this.nodes[best].distanceToSquared(p)) best = i
+      if (this.edges[i].length && n.distanceToSquared(p) < this.nodes[best].distanceToSquared(p)) best = i
     })
     return best
   }

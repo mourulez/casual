@@ -1,7 +1,8 @@
 import { Vector3 } from 'three'
+import type { BeamSetup } from './beam.ts'
 import { PLATFORM_SIZE, summit } from './platform.ts'
 import type { PlatformRoute } from './platform.ts'
-import { Horseshoe, Moebius, Pebble, RoundedBox, stairs, TunnelDrop } from './surface.ts'
+import { Gourd, Horseshoe, Moebius, Pebble, RoundedBox, stairs, TunnelDrop } from './surface.ts'
 import type { Surface } from './surface.ts'
 import type { Water } from './water.ts'
 
@@ -20,6 +21,8 @@ export interface Level {
   platform?: PlatformRoute
   /** Agua gelatinosa: el robot se sumerge en ella, avanza más despacio y gasta más batería. */
   water?: Water
+  /** Rayo que se enciende y se apaga entre dos terminales y destruye al robot si lo toca. */
+  beam?: BeamSetup
   /** Giro inicial de la forma (inclinación y rumbo). */
   view: [number, number]
 }
@@ -154,4 +157,23 @@ const level7: Level = {
   view: [0.2, -0.3],
 }
 
-export const levels = [level1, level2, level3, level4, level5, level6, level7]
+// La cintura es el único paso entre las dos bolas, y su curva es amplia para que el robot no roce al cruzarla.
+const gourd = new Gourd(1.25, 0.95, 2.3, 0.9)
+
+/** Medio cinturón de rayo, de un terminal al otro. */
+const halfBelt = (side: number) => Array.from({ length: 25 }, (_, i) => gourd.around((side * Math.PI * i) / 24, 0.27))
+
+const level8: Level = {
+  surface: gourd,
+  start: on(gourd, 0.3, -1, 1.2),
+  goal: on(gourd, 0.4, 1.2, -0.9),
+  stars: [on(gourd, -0.5, 1.3, 0.85), on(gourd, -0.95, -1.5, -0.5), on(gourd, 0.38, 2.12, -0.28)],
+  // La mejor ruta con las tres estrellas empieza por la de detrás, que no se ve, y gasta 8,9; subir primero
+  // obliga a bajar y volver a cruzar el rayo. Las otras pasan de 10,7 aunque se apure cada recogida.
+  battery: 10.6,
+  // Por delante y por detrás: no hay forma de esquivarlo, hay que esperar a que se apague.
+  beam: { posts: [gourd.around(0), gourd.around(Math.PI)], arcs: [halfBelt(1), halfBelt(-1)] },
+  view: [0.2, -0.5],
+}
+
+export const levels = [level1, level2, level3, level4, level5, level6, level7, level8]

@@ -107,6 +107,8 @@ body.dark::after { opacity: 0.5; }
 [data-kind='won'] .art { background: linear-gradient(#ffb48f, #f27f86); }
 [data-kind='lost'] .art { background: radial-gradient(#8b86bd, #4c4a80); }
 [data-kind='dead'] .art { background: repeating-linear-gradient(-45deg, #b3213a 0 22px, #8d1530 22px 44px); }
+[data-kind='shocked'] .art { background: radial-gradient(#8f74ff, #4a2fc4); }
+[data-kind='shocked'] .art::before { content: ''; position: absolute; inset: 0; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 340 172'%3E%3Cg fill='%23ffe873'%3E%3Cpath d='M62-8 26 74h30L22 152l78-98H66l36-62z'/%3E%3Cpath d='M296 14l-32 66h27l-26 78 66-90h-29l28-54z'/%3E%3C/g%3E%3C/svg%3E") center / cover; }
 #stars, #portrait { display: none; }
 .card:not([data-kind='won'] *) #portrait { display: block; object-fit: contain; }
 

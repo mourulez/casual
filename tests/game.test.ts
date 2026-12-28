@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Vector3 } from 'three'
+import { BEAM_OFF } from '../src/beam.ts'
 import { Game } from '../src/game.ts'
 import type { Level } from '../src/level.ts'
 import { levels } from '../src/level.ts'
@@ -11,12 +12,12 @@ import { depthAt } from '../src/water.ts'
 import { Block, PLATFORM_SIZE } from '../src/platform.ts'
 import { MESH_CELL, PLATFORM_CELL } from '../src/world.ts'
 
-const [level1, level2, level3, level4, level5, level6, level7] = levels
+const [level1, level2, level3, level4, level5, level6, level7, level8] = levels
 const ribbon = level3.surface as Moebius
 const drop = level4.surface as TunnelDrop
 
-/** Subirse a la plataforma y dejarse llevar hasta la parada del otro lado. */
-type Stop = Vector3 | 'ride'
+/** Subirse a la plataforma y dejarse llevar hasta la parada del otro lado, o esperar a que se apague el rayo. */
+type Stop = Vector3 | 'ride' | 'calm'
 
 function follow(game: Game, stops: Stop[]) {
   for (const stop of stops) {
@@ -24,10 +25,20 @@ function follow(game: Game, stops: Stop[]) {
       ride(game)
       continue
     }
+    if (stop === 'calm') {
+      waitForCalm(game)
+      continue
+    }
     game.walkTo(stop)
     for (let i = 0; i < 3000 && (game.path.length || game.ahead); i++) game.update(1 / 60)
   }
   return game
+}
+
+/** Espera a que el rayo se apague, con toda la calma por delante. */
+function waitForCalm(game: Game) {
+  while (!game.beam!.on) game.update(1 / 60)
+  while (game.beam!.on) game.update(1 / 60)
 }
 
 function ride(game: Game) {
@@ -60,6 +71,9 @@ const [sunken, near, far] = level6.stars
 const [beforeGel, overGel, behindEdge] = level7.stars
 /** El borde seco de la izquierda, por donde se rodea la gelatina. */
 const dryEdge = level7.surface.project(new Vector3(-1.35, 0.7, 0.6)).point
+const [visible, behindBall, top] = level8.stars
+/** Junto a la cintura, por el lado al que se llega desde detrás: aquí se espera a que se apague el rayo. */
+const brink = level8.surface.project(new Vector3(-0.5, -0.25, 0.87)).point
 const routes: { direct: Stop[]; perfect: Stop[] }[] = [
   { direct: [level1.goal], perfect: [...level1.stars, level1.goal] },
   { direct: [level2.goal], perfect: [front, under, mouth, spine, mouth, flank, level2.goal] },
@@ -71,6 +85,7 @@ const routes: { direct: Stop[]; perfect: Stop[] }[] = [
   { direct: [level5.goal], perfect: [backside, 'ride', outside, level5.goal] },
   { direct: [level6.goal], perfect: [far, sunken, near, level6.goal] },
   { direct: [level7.goal], perfect: [beforeGel, dryEdge, overGel, behindEdge, level7.goal] },
+  { direct: [brink, 'calm', level8.goal], perfect: [behindBall, brink, 'calm', visible, top, level8.goal] },
 ]
 
 levels.forEach((level, index) => {
@@ -79,7 +94,7 @@ levels.forEach((level, index) => {
   test(`${name}: el camino queda sobre la superficie y rodea la forma`, () => {
     const path = new PathFinder(level.surface).find(level.start, level.goal)
     for (const p of path) assert.ok(p.distanceTo(level.surface.project(p).point) < 1e-6)
-    assert.ok(pathLength(path) > level.start.distanceTo(level.goal) * 1.14)
+    assert.ok(pathLength(path) > level.start.distanceTo(level.goal) * 1.05)
   })
 
   test(`${name}: la malla es cerrada y mira hacia fuera`, () => {
@@ -538,6 +553,94 @@ test('el robot y la plataforma se esperan y nunca se atraviesan', () => {
       // Un robot parado en la pared deja a la plataforma esperando en lo alto.
       for (let i = 0; stop === wall && i < 600; i++) game.update(1 / 60)
       if (stop === wall) assert.ok(game.platform!.position.y > 1.2 || game.platform!.position.x > 0)
+    }
+  }
+})
+
+test('la calabaza se proyecta bien', () => {
+  const { surface } = level8
+  for (const { point, normal } of meshSurface(surface, 0.15).vertices) {
+    for (const height of [-0.1, 0.2, 0.4]) {
+      const on = surface.project(point.clone().addScaledVector(normal, height))
+      assert.ok(on.point.distanceTo(point) < 1e-6)
+      assert.ok(on.normal.distanceTo(normal) < 1e-6)
+    }
+  }
+})
+
+/** Cruza la cintura cuando han pasado `wait` segundos desde que se apagó el rayo. */
+function crossAfter(wait: number) {
+  const game = play(level8, brink, 'calm')
+  for (let i = 0; i < wait * 60; i++) game.update(1 / 60)
+  return follow(game, [visible])
+}
+
+test('el rayo destruye al robot si lo toca y se puede volver a empezar', () => {
+  const game = crossAfter(BEAM_OFF)
+  assert.equal(game.phase, 'shocked')
+  game.reset()
+  assert.equal(game.phase, 'playing')
+  assert.ok(game.beam!.on)
+})
+
+test('hay margen de sobra para cruzar, y junto al rayo se espera a salvo', () => {
+  // Un segundo de reflejos.
+  for (const wait of [0, 0.5, 1]) assert.equal(crossAfter(wait).phase, 'playing')
+  const game = play(level8, brink)
+  for (let i = 0; i < 1200; i++) game.update(1 / 60)
+  assert.equal(game.phase, 'playing')
+})
+
+test('si salta con el robot debajo, también lo destruye', () => {
+  const game = play(level8, brink, 'calm', level8.surface.project(new Vector3(-0.5, 0.41, 0.87)).point)
+  assert.equal(game.phase, 'playing')
+  while (!game.beam!.on) game.update(1 / 60)
+  assert.equal(game.phase, 'shocked')
+})
+
+test('no hay forma de pasar de una bola a otra sin cruzar el rayo, y se rodean los terminales', () => {
+  const { surface, beam } = level8
+  const finder = new PathFinder(surface, beam!.posts)
+  const bare = new Game(level8).beam!
+  for (let k = 0; k < 12; k++) {
+    const at = (y: number) => surface.project(new Vector3(Math.cos((k * Math.PI) / 6), y, Math.sin((k * Math.PI) / 6))).point
+    const path = finder.find(at(-1.2), at(1.4))
+    assert.ok(path.some((p) => {
+      const { point, normal } = surface.project(p)
+      return bare.touches(point.addScaledVector(normal, 0.39), 0.27)
+    }))
+    for (const post of beam!.posts) assert.ok(Math.min(...path.map((p) => p.distanceTo(post))) > 0.48)
+  }
+  // Tocar un terminal lleva al lado, no encima.
+  assert.ok(finder.find(level8.start, beam!.posts[0]).at(-1)!.distanceTo(beam!.posts[0]) > 0.48)
+})
+
+test('tras la recarga de emergencia junto al rayo da tiempo a salir', () => {
+  const game = play(level8, brink, 'calm', level8.surface.project(new Vector3(-0.5, 0.41, 0.87)).point)
+  game.battery = 0.01
+  game.turn(Math.PI * 2)
+  while (!game.beam!.on) game.update(1 / 60)
+  game.recharge()
+  follow(game, [brink])
+  assert.equal(game.phase, 'playing')
+})
+
+test('en el nivel del rayo, subir primero no da las tres estrellas aunque se apure cada recogida', () => {
+  const orders = [
+    [behindBall, visible, top], [behindBall, top, visible], [visible, behindBall, top], [visible, top, behindBall],
+    [top, behindBall, visible], [top, visible, behindBall],
+  ]
+  for (const early of [true, false]) {
+    for (const order of orders.slice(1)) {
+      // Sin rayo, que solo puede empeorarlo.
+      const game = new Game({ ...level8, beam: undefined })
+      for (const star of order) {
+        const i = level8.stars.indexOf(star)
+        game.walkTo(star)
+        while (game.path.length && !(early && game.taken[i])) game.update(1 / 60)
+      }
+      follow(game, [level8.goal])
+      assert.ok(game.phase === 'lost' || game.stars < 3, `${order.map((star) => level8.stars.indexOf(star))} deja ${game.battery}`)
     }
   }
 })

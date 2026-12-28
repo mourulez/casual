@@ -33,10 +33,22 @@ const LID_TIME = 0.11
 /** Al morir tiembla un momento y después sale despedido. */
 const SHOCK_TIME = 0.35
 const FLIGHT_TIME = 0.9
+/** El rayo lo sacude un poco más y luego salta en pedazos. */
+const JOLT_TIME = 0.5
+const BURST_TIME = 0.8
 
-export type Mood = 'normal' | 'asleep' | 'happy' | 'dead'
+export type Mood = 'normal' | 'asleep' | 'happy' | 'dead' | 'shocked'
 /** Lo que se ve en la pantalla de la cara. */
 export type Face = 'eyes' | 'crosses' | 'bars' | 'skulls'
+
+/** Trozo suelto cuando el rayo lo destruye. */
+interface Piece {
+  part: Object3D
+  from: Vector3
+  size: Vector3
+  velocity: Vector3
+  spin: Vector3
+}
 
 interface Leg {
   /** Dirección de la pata respecto al cuerpo (z = delante). */
@@ -94,6 +106,9 @@ export class Robot {
   /** Lo que se nota el agua, de 0 a 1. */
   private float = 0
   private deadTime = 0
+  private pieces: Piece[] = []
+  /** Lo que se ilumina cuando le da el rayo. */
+  private readonly skin: MeshStandardMaterial[]
 
   constructor({ surface, hazard }: Pick<Level, 'surface' | 'hazard'>) {
     this.surface = surface
@@ -101,6 +116,9 @@ export class Robot {
     const shell = new MeshStandardMaterial({ color: '#fff6ea', roughness: 0.35 })
     const dark = new MeshStandardMaterial({ color: '#2b3350', roughness: 0.25 })
     const accent = new MeshStandardMaterial({ color: '#ff8f70', roughness: 0.4 })
+    this.skin = [shell, dark, accent]
+    for (const material of this.skin) material.emissive.set('#8a6bff')
+    this.shine(0)
     const add = (parent: Object3D, geometry: SphereGeometry | CylinderGeometry | CapsuleGeometry, material: MeshStandardMaterial) => {
       const mesh = new Mesh(geometry, material)
       mesh.castShadow = true
@@ -165,6 +183,9 @@ export class Robot {
     this.wading = false
     this.float = 0
     this.deadTime = 0
+    for (const { part, size } of this.pieces) part.scale.copy(size)
+    this.pieces = []
+    this.shine(0)
     this.lidOpen = 1
     this.object.position.set(0, 0, 0)
     this.object.quaternion.identity()
@@ -188,9 +209,10 @@ export class Robot {
   update(dt: number, look: Vector3) {
     this.time += dt
     this.turned = 0
-    this.showFace(this.face ?? (this.mood === 'asleep' ? 'crosses' : this.mood === 'dead' ? 'skulls' : 'eyes'))
-    if (this.mood === 'dead') {
-      this.die(dt)
+    this.showFace(this.face ?? (this.mood === 'asleep' ? 'crosses' : this.isDestroyed ? 'skulls' : 'eyes'))
+    if (this.isDestroyed) {
+      if (this.mood === 'dead') this.die(dt)
+      else this.burst(dt)
       this.placeLids()
       return
     }
@@ -214,7 +236,7 @@ export class Robot {
     if (this.eyes.visible) return
     const face = this.eyes.parent!
     face.updateWorldMatrix(true, false)
-    const height = this.mood === 'dead' ? LID_OPEN : LID_OPEN * this.lidOpen
+    const height = this.isDestroyed ? LID_OPEN : LID_OPEN * this.lidOpen
     this.lids[0].set(new Vector3(0, -1, 0), height).applyMatrix4(face.matrixWorld)
     this.lids[1].set(new Vector3(0, 1, 0), height).applyMatrix4(face.matrixWorld)
   }
@@ -236,6 +258,49 @@ export class Robot {
     this.object.quaternion.setFromAxisAngle(side, -flight * 7)
     const turned = center.clone().multiply(this.object.scale).applyQuaternion(this.object.quaternion)
     this.object.position.copy(center).add(offset).sub(turned)
+  }
+
+  /** Se sacude echando chispas y sus piezas salen volando, cada una por su lado. */
+  private burst(dt: number) {
+    this.deadTime += dt
+    const time = this.deadTime - JOLT_TIME
+    if (time < 0) {
+      const side = this.up.clone().cross(this.heading)
+      this.object.position.copy(side).multiplyScalar(Math.sin(this.deadTime * 95) * 0.045)
+        .addScaledVector(this.up, Math.abs(Math.sin(this.deadTime * 41)) * 0.05)
+      this.shine(0.35 + 0.3 * Math.sin(this.deadTime * 38))
+      return
+    }
+    if (!this.pieces.length) this.breakUp()
+    this.shine(0.5 * Math.max(0, 1 - time * 4))
+    const left = 1 - Math.min(1, time / BURST_TIME) ** 3
+    for (const { part, from, size, velocity, spin } of this.pieces) {
+      part.position.copy(from).addScaledVector(velocity, time).addScaledVector(this.up, -2.6 * time * time)
+      part.rotateOnAxis(spin, 9 * dt)
+      part.scale.copy(size).multiplyScalar(left)
+    }
+  }
+
+  private breakUp() {
+    this.object.position.set(0, 0, 0)
+    const random = () => new Vector3().randomDirection()
+    const parts = [this.body, ...this.legs.flatMap(({ foot, knee, thigh, shin }) => [foot, knee, thigh, shin])]
+    this.pieces = parts.map((part) => ({
+      part,
+      from: part.position.clone(),
+      size: part.scale.clone(),
+      velocity: part.position.clone().sub(this.body.position).setLength(part === this.body ? 0 : 1.3)
+        .addScaledVector(this.up, 2).addScaledVector(random(), 0.5),
+      spin: random(),
+    }))
+  }
+
+  private shine(intensity: number) {
+    for (const material of this.skin) material.emissiveIntensity = intensity
+  }
+
+  private get isDestroyed(): boolean {
+    return this.mood === 'dead' || this.mood === 'shocked'
   }
 
   private turn(dt: number, look: Vector3) {
