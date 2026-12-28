@@ -70,7 +70,8 @@ export class Robot {
   /** Radianes que ha girado sobre sí mismo para mirar en la última actualización. */
   turned = 0
 
-  private readonly surface: Surface
+  /** Lo que pisa: la forma o una plataforma. */
+  surface: Surface
   private readonly hazard: Level['hazard']
   private readonly body = new Group()
   private readonly eyes = new Group()
@@ -165,6 +166,15 @@ export class Robot {
     for (const leg of this.legs) {
       leg.planted.copy(this.home(leg))
       leg.step = 1
+    }
+  }
+
+  /** La plataforma lo ha movido: los pies apoyados van con ella y no cuenta como caminar. */
+  carry(by: Vector3) {
+    this.lastPosition.add(by)
+    for (const leg of this.legs) {
+      leg.planted.add(by)
+      leg.from.add(by)
     }
   }
 

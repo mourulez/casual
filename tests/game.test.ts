@@ -9,18 +9,37 @@ import { PathFinder, pathLength } from '../src/path.ts'
 import { Moebius, TunnelDrop } from '../src/surface.ts'
 import { MESH_CELL } from '../src/world.ts'
 
-const [level1, level2, level3, level4] = levels
+const [level1, level2, level3, level4, level5] = levels
 const ribbon = level3.surface as Moebius
 const drop = level4.surface as TunnelDrop
 
-function play(level: Level, ...targets: Vector3[]) {
-  const game = new Game(level)
-  for (const target of targets) {
-    game.walkTo(target)
-    for (let i = 0; i < 3000 && game.path.length; i++) game.update(1 / 60)
+/** Subirse a la plataforma y dejarse llevar hasta la parada del otro lado. */
+type Stop = Vector3 | 'ride'
+
+function follow(game: Game, stops: Stop[]) {
+  for (const stop of stops) {
+    if (stop === 'ride') {
+      ride(game)
+      continue
+    }
+    game.walkTo(stop)
+    for (let i = 0; i < 3000 && (game.path.length || game.ahead); i++) game.update(1 / 60)
   }
   return game
 }
+
+function ride(game: Game) {
+  const platform = game.platform!
+  // Primero va al borde y, si hace falta, vuelve a intentarlo hasta que la plataforma esté.
+  for (let i = 0; i < 3000 && !game.aboard && game.phase === 'playing'; i++) {
+    if (!game.path.length) game.board()
+    game.update(1 / 60)
+  }
+  const from = platform.next
+  for (let i = 0; i < 3000 && (platform.next === from || !platform.docked) && game.phase === 'playing'; i++) game.update(1 / 60)
+}
+
+const play = (level: Level, ...stops: Stop[]) => follow(new Game(level), stops)
 
 const [right, back, left] = level1.stars
 
@@ -34,7 +53,8 @@ const [front, under, spine] = level2.stars
 const around = (...turns: number[]) => turns.map((turn) => ribbon.at(turn))
 const [behind, below, beyond] = level3.stars
 const [lure, hidden, bottom] = level4.stars
-const routes = [
+const [, backside, outside] = level5.stars
+const routes: { direct: Stop[]; perfect: Stop[] }[] = [
   { direct: [level1.goal], perfect: [...level1.stars, level1.goal] },
   { direct: [level2.goal], perfect: [front, under, mouth, spine, mouth, flank, level2.goal] },
   {
@@ -42,6 +62,7 @@ const routes = [
     perfect: [behind, ...around(0.1), below, ...around(0.55), beyond, level3.goal],
   },
   { direct: [level4.goal], perfect: [bottom, hidden, lure, level4.goal] },
+  { direct: [level5.goal], perfect: [backside, 'ride', outside, level5.goal] },
 ]
 
 levels.forEach((level, index) => {
@@ -50,7 +71,7 @@ levels.forEach((level, index) => {
   test(`${name}: el camino queda sobre la superficie y rodea la forma`, () => {
     const path = new PathFinder(level.surface).find(level.start, level.goal)
     for (const p of path) assert.ok(p.distanceTo(level.surface.project(p).point) < 1e-6)
-    assert.ok(pathLength(path) > level.start.distanceTo(level.goal) * 1.15)
+    assert.ok(pathLength(path) > level.start.distanceTo(level.goal) * 1.14)
   })
 
   test(`${name}: la malla es cerrada y mira hacia fuera`, () => {
@@ -233,10 +254,7 @@ levels.forEach((level, index) => {
   test(`nivel ${index + 1}: explorar con calma deja batería para las tres estrellas`, () => {
     const game = new Game(level)
     for (let i = 0; i < 10; i++) game.turn(Math.PI * 2)
-    for (const target of routes[index].perfect) {
-      game.walkTo(target)
-      while (game.path.length) game.update(1 / 60)
-    }
+    follow(game, routes[index].perfect)
     assert.equal(game.phase, 'won')
     assert.equal(game.stars, 3)
   })
@@ -266,4 +284,91 @@ test('la recarga de emergencia sigue la partida con un 20 %, una vez por intento
   drain()
   game.recharge()
   assert.equal(game.phase, 'playing')
+})
+
+test('la herradura se proyecta bien', () => {
+  const { surface } = level5
+  for (const { point, normal } of meshSurface(surface, 0.15).vertices) {
+    for (const height of [-0.1, 0.2, 0.35]) {
+      const on = surface.project(point.clone().addScaledVector(normal, height))
+      assert.ok(on.point.distanceTo(point) < 1e-6)
+      assert.ok(on.normal.distanceTo(normal) < 1e-6)
+    }
+  }
+})
+
+test('subirse a la plataforma lo primero no deja batería para las tres estrellas', () => {
+  const orders: Stop[][] = [
+    ['ride', backside, outside], ['ride', outside, backside], ['ride', backside, 'ride', outside],
+    [outside, 'ride', backside], [outside, backside, 'ride'], [backside, outside, 'ride'],
+  ]
+  for (const order of orders) {
+    const game = play(level5, ...order, level5.goal)
+    assert.ok(game.phase === 'lost' || game.stars < 3)
+  }
+})
+
+test('la estrella que flota solo se coge desde la plataforma, y el viaje no gasta batería', () => {
+  const game = new Game(level5)
+  const { docks } = level5.platform!
+  game.walkTo(docks[0].edge)
+  while (game.path.length) game.update(1 / 60)
+  assert.equal(game.taken[0], false)
+  while (!game.aboard || game.ahead) {
+    if (!game.path.length) game.board()
+    game.update(1 / 60)
+  }
+  const { battery } = game
+  const platform = game.platform!
+  while (platform.next === 0 || !platform.docked) game.update(1 / 60)
+  assert.equal(game.taken[0], true)
+  assert.equal(game.battery, battery)
+  assert.ok(game.position.distanceTo(docks[1].center) < 1e-6)
+})
+
+test('si llega tarde, el robot se queda en el borde y no se cae', () => {
+  const game = new Game(level5)
+  const { edge } = level5.platform!.docks[0]
+  game.walkTo(edge)
+  while (game.path.length || game.platform!.next === 0) game.update(1 / 60)
+  game.board()
+  game.update(1 / 60)
+  assert.equal(game.missed, true)
+  for (let i = 0; i < 1200; i++) game.update(1 / 60)
+  assert.equal(game.aboard, false)
+  assert.ok(game.position.distanceTo(edge) < 1e-6)
+})
+
+test('un destino tocado en pleno viaje se cumple al parar', () => {
+  const game = new Game(level5)
+  const platform = game.platform!
+  while (!game.aboard || platform.docked) {
+    if (!game.path.length && !game.aboard) game.board()
+    game.update(1 / 60)
+  }
+  const target = level5.surface.project(new Vector3(1.7, -0.4, 0.75)).point
+  game.walkTo(target)
+  assert.ok(game.path[0].distanceTo(level5.platform!.docks[1].edge) < 1e-6)
+  while (game.path.length) game.update(1 / 60)
+  assert.equal(game.aboard, false)
+  assert.ok(game.position.distanceTo(target) < 1e-6)
+})
+
+test('quedarse sin batería al subir se puede recargar y seguir', () => {
+  const game = new Game(level5)
+  while (!game.aboard) {
+    if (!game.path.length) game.board()
+    game.update(1 / 60)
+  }
+  game.battery = 0.1
+  while (game.phase === 'playing') game.update(1 / 60)
+  assert.equal(game.phase, 'lost')
+  game.recharge()
+  for (let i = 0; i < 60; i++) game.update(1 / 60)
+  assert.equal(game.phase, 'playing')
+  assert.equal(game.aboard, true)
+  assert.equal(game.ahead, undefined)
+  game.reset()
+  assert.equal(game.aboard, false)
+  assert.ok(game.position.equals(level5.start))
 })

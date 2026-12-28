@@ -398,3 +398,61 @@ export class TunnelDrop implements Surface {
     return here.point
   }
 }
+
+/**
+ * Herradura de pie: medio aro en el plano xy con dos brazos rectos hacia +y de cimas planas.
+ *
+ * Es un núcleo de aristas vivas engordado `edge` unidades. Desenrollado, el núcleo es una caja, y el
+ * punto más cercano de la caja es también el más cercano de la herradura.
+ */
+export class Horseshoe implements Surface {
+  readonly half: Vector3
+  private readonly radius: number
+  private readonly edge: number
+  private readonly arm: number
+  private readonly coreThickness: number
+  private readonly coreWidth: number
+
+  /** `radius` va del centro del aro al medio del grosor y `arm` es la altura de las cimas sobre ese centro. */
+  constructor(radius: number, halfThickness: number, halfWidth: number, arm: number, edge: number) {
+    this.radius = radius
+    this.edge = edge
+    this.arm = arm
+    this.coreThickness = halfThickness - edge
+    this.coreWidth = halfWidth - edge
+    const reach = radius + halfThickness
+    this.half = new Vector3(reach, reach, halfWidth)
+  }
+
+  /** Punto de la cima de un brazo (`side`, −1 o 1); `across` va desde el medio del grosor hacia fuera. */
+  top(side: number, across: number, z = 0): Vector3 {
+    return this.project(new Vector3(side * (this.radius + across), this.arm, z)).point
+  }
+
+  project(p: Vector3): SurfacePoint {
+    const side = p.x < 0 ? -1 : 1
+    const length = Math.hypot(p.x, p.y)
+    // Hacia fuera del aro; en los brazos, en horizontal.
+    const out = p.y >= 0 || length < 1e-9 ? new Vector3(side, 0, 0) : new Vector3(p.x / length, p.y / length, 0)
+    const u = (p.y >= 0 ? Math.abs(p.x) : length) - this.radius
+    const nearU = Math.max(-this.coreThickness, Math.min(this.coreThickness, u))
+    const nearZ = Math.max(-this.coreWidth, Math.min(this.coreWidth, p.z))
+    const coreTop = this.arm - this.edge
+    const inner = p.clone().addScaledVector(out, nearU - u).setZ(nearZ)
+    inner.y = Math.min(inner.y, coreTop)
+    const normal = p.clone().sub(inner)
+    if (normal.lengthSq() < 1e-12) {
+      // Dentro del núcleo: se sale por el lado más cercano.
+      const toSide = this.coreThickness - Math.abs(u)
+      const toFace = this.coreWidth - Math.abs(p.z)
+      const toTop = coreTop - p.y
+      const nearest = Math.min(toSide, toFace, toTop)
+      if (nearest === toTop) normal.set(0, 1, 0)
+      else if (nearest === toFace) normal.set(0, 0, p.z < 0 ? -1 : 1)
+      else normal.copy(out).multiplyScalar(u < 0 ? -1 : 1)
+      inner.addScaledVector(normal, nearest)
+    }
+    normal.normalize()
+    return { point: inner.addScaledVector(normal, this.edge), normal }
+  }
+}
