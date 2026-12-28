@@ -1,7 +1,7 @@
 import type { WebGLProgramParametersWithUniforms } from 'three'
 import {
   Box3, BufferGeometry, CircleGeometry, Color, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, Matrix4,
-  Mesh, MeshBasicMaterial, MeshStandardMaterial, Path, Quaternion, RingGeometry, Shape, ShapeGeometry, Vector3,
+  Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, RingGeometry, Vector3,
 } from 'three'
 import type { Beam } from './beam.ts'
 import { Bolt } from './bolt.ts'
@@ -9,7 +9,7 @@ import { Flag } from './flag.ts'
 import type { Level } from './level.ts'
 import { meshSurface } from './mesh.ts'
 import { pathLength, pointAlong } from './path.ts'
-import { Block, PLATFORM_EDGE, PLATFORM_SIZE, summit } from './platform.ts'
+import { Block, PLATFORM_SIZE, summit } from './platform.ts'
 import type { Platform } from './platform.ts'
 import { Star } from './star.ts'
 import type { Surface, SurfacePoint } from './surface.ts'
@@ -27,10 +27,6 @@ export const MESH_CELL = 0.085
 export const PLATFORM_CELL = 0.04
 /** Rojo de lo que acaba con el robot: zonas de muerte y tramos sin batería. */
 const DEADLY = '#e0344a'
-/** Aro de la plataforma: del color de los demás aros del suelo, y apenas visible cuando no se puede subir. */
-const RIM = new Color('#fff3cf')
-const RIM_MISSED = new Color(DEADLY)
-const RIM_FAINT = 0.25
 // Un color por cara ayuda a orientarse al girar la forma.
 const FACES: [Vector3, Color][] = [
   [new Vector3(0, 1, 0), new Color('#9fd8c4')],
@@ -56,7 +52,6 @@ export class World {
   private readonly surface: Surface
   private readonly gel?: Gel
   private readonly bolt?: Bolt
-  private readonly rim?: Mesh<ShapeGeometry, MeshBasicMaterial>
   private readonly stars: Star[]
   /** Las que flotan en el aire. */
   private readonly floating = new Set<Star>()
@@ -71,8 +66,6 @@ export class World {
   /** El camino marcado acaba en una zona de muerte. */
   private warning = false
   private celebrating = false
-  /** Aviso de que el robot ha perdido la plataforma, de 1 a 0. */
-  private missed = 0
 
   constructor(level: Level) {
     const surface = (this.surface = level.surface)
@@ -125,10 +118,6 @@ export class World {
       this.platform = new Mesh(block, shapeMaterial())
       this.platform.castShadow = true
       this.platform.receiveShadow = true
-      this.rim = new Mesh(rimGeometry(), new MeshBasicMaterial({ transparent: true }))
-      this.rim.rotation.x = -Math.PI / 2
-      this.rim.position.y = 0.006
-      this.platform.add(this.rim)
       this.object.add(this.platform)
     }
 
@@ -207,13 +196,8 @@ export class World {
     if (this.dots.instanceColor) this.dots.instanceColor.needsUpdate = true
   }
 
-  /** El aro se enciende cuando se puede subir y se apaga según se acaba la espera; en rojo, el robot la ha perdido. */
-  movePlatform({ position, waiting }: Platform, missed: boolean, dt: number) {
+  movePlatform({ position }: Platform) {
     this.platform?.position.copy(position)
-    this.missed = missed ? 1 : Math.max(0, this.missed - dt / 0.6)
-    if (!this.rim) return
-    this.rim.material.color.copy(RIM).lerp(RIM_MISSED, this.missed)
-    this.rim.material.opacity = Math.max(RIM_FAINT, Math.sqrt(waiting), this.missed)
   }
 
   updateBeam(beam: Beam, dt: number) {
@@ -343,20 +327,4 @@ function shapeGeometry({ surface, hazard }: Pick<Level, 'surface' | 'hazard'>, c
   geometry.setIndex(quads.flatMap(([a, b, c, d]) => [a, b, c, a, c, d]))
   geometry.computeBoundingSphere()
   return geometry
-}
-
-/** Marco cuadrado de esquinas redondas para la cara de arriba de la plataforma. */
-function rimGeometry(): ShapeGeometry {
-  const square = <T extends Path>(path: T, half: number, corner: number): T => {
-    path.absarc(half - corner, half - corner, corner, 0, Math.PI / 2)
-    path.absarc(corner - half, half - corner, corner, Math.PI / 2, Math.PI)
-    path.absarc(corner - half, corner - half, corner, Math.PI, Math.PI * 1.5)
-    path.absarc(half - corner, corner - half, corner, Math.PI * 1.5, Math.PI * 2)
-    path.closePath()
-    return path
-  }
-  const half = PLATFORM_SIZE / 2 - PLATFORM_EDGE
-  const frame = square(new Shape(), half, 0.1)
-  frame.holes.push(square(new Path(), half - 0.07, 0.05))
-  return new ShapeGeometry(frame)
 }

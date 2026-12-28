@@ -261,7 +261,7 @@ function update(dt: number) {
   if (look.lengthSq() > 1e-8) look.normalize()
   robot.update(dt, look)
   game.turn(robot.turned)
-  if (game.platform) world.movePlatform(game.platform, game.missed, dt)
+  if (game.platform) world.movePlatform(game.platform)
   if (game.beam) world.updateBeam(game.beam, dt)
   world.update(dt, game.footing.project(game.position))
   updateBattery()

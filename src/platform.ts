@@ -21,7 +21,7 @@ export interface PlatformRoute {
 
 /** Lado de la cara de arriba, y también la altura. */
 export const PLATFORM_SIZE = 1.16
-export const PLATFORM_EDGE = 0.17
+const PLATFORM_EDGE = 0.17
 /** Tramos rectos con los que se traza cada lateral curvo. */
 const CURVE_STEPS = 20
 /** Segundos que espera en cada parada: el momento para subirse. */
@@ -75,11 +75,6 @@ export class Platform implements Surface {
     this.block = new Block(route.wall)
     this.half = this.block.half
     this.reset()
-  }
-
-  /** Parte de la espera que queda, de 1 a 0; en marcha es 0. */
-  get waiting(): number {
-    return this.docked ? 1 - this.time / WAIT : 0
   }
 
   reset() {

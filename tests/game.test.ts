@@ -380,7 +380,7 @@ test('si llega tarde, el robot se queda en el borde y no se cae', () => {
   while (game.path.length || game.platform!.next === 0) game.update(1 / 60)
   game.board()
   game.update(1 / 60)
-  assert.equal(game.missed, true)
+  assert.equal(game.path.length, 0)
   for (let i = 0; i < 1200; i++) game.update(1 / 60)
   assert.equal(game.aboard, false)
   assert.ok(game.position.distanceTo(edge) < 1e-6)

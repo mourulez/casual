@@ -52,8 +52,6 @@ export class Game {
   readonly beam?: Beam
   /** Va sobre la plataforma, o está subiendo o bajando de ella. */
   aboard = false
-  /** En la última actualización ha llegado al borde sin plataforma a la que subir. */
-  missed = false
   /** Lo que la plataforma ha movido al robot en la última actualización. */
   readonly carried = new Vector3()
 
@@ -192,7 +190,6 @@ export class Game {
 
   update(dt: number) {
     this.carried.set(0, 0, 0)
-    this.missed = false
     this.beam?.update(dt)
     if (this.phase === 'won') this.settleOnGoal(dt)
     if (this.phase !== 'playing') return
@@ -280,7 +277,6 @@ export class Game {
   private stepAboard(platform: Platform) {
     const dock = platform.route.docks.findIndex(({ edge }) => edge.distanceTo(this.position) < 1e-3)
     if (platform.next !== dock) {
-      this.missed = true
       this.boarding = false
       this.path = []
       this.speed = 0
