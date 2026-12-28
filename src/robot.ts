@@ -67,6 +67,8 @@ export class Robot {
   charge = 1
   /** Va directo a una zona de muerte: los pies dejan de esquivarla. */
   doomed = false
+  /** Está bajo el agua: flota y se mece. */
+  wading = false
   /** Radianes que ha girado sobre sí mismo para mirar en la última actualización. */
   turned = 0
 
@@ -89,6 +91,8 @@ export class Robot {
   private height = BODY_HEIGHT
   private time = 0
   private nextBlink = 2
+  /** Lo que se nota el agua, de 0 a 1. */
+  private float = 0
   private deadTime = 0
 
   constructor({ surface, hazard }: Pick<Level, 'surface' | 'hazard'>) {
@@ -158,6 +162,8 @@ export class Robot {
     this.mood = 'normal'
     this.charge = 1
     this.doomed = false
+    this.wading = false
+    this.float = 0
     this.deadTime = 0
     this.lidOpen = 1
     this.object.position.set(0, 0, 0)
@@ -284,10 +290,13 @@ export class Robot {
     let bob = Math.sin(this.time * (this.mood === 'asleep' ? 1.6 : 2.6)) * 0.007
     bob += Math.sin(this.time * 21) * 0.01 * Math.min(1, speed)
     if (this.mood === 'happy') bob += Math.abs(Math.sin(this.time * 7)) * 0.09
+    this.float += (Number(this.wading && this.mood !== 'asleep') - this.float) * (1 - Math.exp(-3 * dt))
+    bob += this.float * (0.03 + Math.sin(this.time * 1.9) * 0.025)
     this.body.position.copy(this.position).addScaledVector(this.up, this.height + bob)
     if (this.mood !== 'asleep') this.keepClear(this.body.position, BODY_CLEARANCE)
     const lean = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.min(speed, 1.5) * 0.1)
     this.body.quaternion.setFromRotationMatrix(this.frame()).multiply(lean).multiply(new Quaternion().setFromEuler(this.sway))
+      .multiply(new Quaternion().setFromEuler(new Euler(Math.sin(this.time * 1.5) * 0.1 * this.float, 0, Math.sin(this.time * 1.1) * 0.13 * this.float)))
   }
 
   /** Aparta un punto de la superficie si está más cerca que `distance`. */

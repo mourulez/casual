@@ -1,8 +1,9 @@
 import { Vector3 } from 'three'
 import { PLATFORM_RADIUS, summit } from './platform.ts'
 import type { PlatformRoute } from './platform.ts'
-import { Horseshoe, Moebius, RoundedCube, stairs, TunnelDrop } from './surface.ts'
+import { Basin, Horseshoe, Moebius, RoundedBox, stairs, TunnelDrop } from './surface.ts'
 import type { Surface } from './surface.ts'
+import type { Water } from './water.ts'
 
 export interface Level {
   surface: Surface
@@ -17,13 +18,15 @@ export interface Level {
   hazard?: (point: Vector3) => number
   /** Plataforma que se desliza por el aire entre dos puntos de la forma. */
   platform?: PlatformRoute
+  /** Agua gelatinosa: el robot se sumerge en ella, avanza más despacio y gasta más batería. */
+  water?: Water
   /** Giro inicial de la forma (inclinación y rumbo). */
   view: [number, number]
 }
 
 const on = (surface: Surface, x: number, y: number, z: number) => surface.project(new Vector3(x, y, z)).point
 
-const cube = new RoundedCube(1.5, 0.5)
+const cube = new RoundedBox(new Vector3(1.5, 1.5, 1.5), 0.5)
 
 const level1: Level = {
   surface: cube,
@@ -111,4 +114,20 @@ const level5: Level = {
   view: [0.35, -0.35],
 }
 
-export const levels = [level1, level2, level3, level4, level5]
+// Un cubo con una cara de agua: la pila deja sitio para que el robot se hunda entero y ande por el fondo.
+const basin = new Basin(1.6, 1.1, 1.3, 0.5, 0.25)
+
+const level6: Level = {
+  surface: basin,
+  start: on(basin, 0.8, 1.6, 0),
+  goal: on(basin, 0.8, -1.6, 0.8),
+  // Al empezar se ven la del agua y la de la derecha; la buena para ir primero está escondida a la izquierda.
+  stars: [on(basin, 0.2, -0.2, 0.3), on(basin, 1.6, -0.8, 0), on(basin, -1.6, 0.8, 0.8)],
+  // La mejor ruta con las tres estrellas cruza el agua de izquierda a derecha y gasta 12,7; las otras, más de 14,9 aunque se apure cada recogida.
+  battery: 14.6,
+  // Asoma un poco sobre el borde, como un flan; los lados y el fondo quedan enterrados en el cubo.
+  water: { shape: new RoundedBox(new Vector3(1.32, 1.32, 0.78), 0.3), center: new Vector3(0, 0, 0.88) },
+  view: [0.45, -0.4],
+}
+
+export const levels = [level1, level2, level3, level4, level5, level6]

@@ -12,24 +12,31 @@ export interface Surface {
   project(p: Vector3): SurfacePoint
 }
 
-export class RoundedCube implements Surface {
+/** Distancia con signo a una forma: negativa por dentro. */
+export function signedDistance(surface: Surface, p: Vector3): number {
+  const { point, normal } = surface.project(p)
+  return p.clone().sub(point).dot(normal)
+}
+
+export class RoundedBox implements Surface {
   readonly half: Vector3
   readonly radius: number
 
-  constructor(half: number, radius: number) {
-    this.half = new Vector3().setScalar(half)
+  constructor(half: Vector3, radius: number) {
+    this.half = half
     this.radius = radius
   }
 
   project(p: Vector3): SurfacePoint {
-    const core = this.half.x - this.radius
-    const inner = p.clone().clampScalar(-core, core)
+    const core = this.half.clone().subScalar(this.radius)
+    const inner = p.clone().clamp(core.clone().negate(), core)
     const normal = p.clone().sub(inner)
     if (normal.lengthSq() < 1e-12) {
       // Dentro del núcleo: se sale por la cara más cercana.
-      const axis = (['x', 'y', 'z'] as const).reduce((a, b) => (Math.abs(p[b]) > Math.abs(p[a]) ? b : a))
+      const gap = (axis: 'x' | 'y' | 'z') => core[axis] - Math.abs(p[axis])
+      const axis = (['x', 'y', 'z'] as const).reduce((a, b) => (gap(b) < gap(a) ? b : a))
       const sign = p[axis] < 0 ? -1 : 1
-      inner[axis] = sign * core
+      inner[axis] = sign * core[axis]
       normal[axis] = sign
     }
     normal.normalize()
@@ -454,5 +461,79 @@ export class Horseshoe implements Surface {
     }
     normal.normalize()
     return { point: inner.addScaledVector(normal, this.edge), normal }
+  }
+}
+
+/**
+ * Cubo con una pila cuadrada excavada en la cara +z.
+ *
+ * Es un núcleo de aristas vivas engordado `edge` unidades: el borde de la pila queda redondeado y la
+ * proyección es exacta, a la cara más cercana del cubo, a la pared de la pila o a su borde.
+ */
+export class Basin implements Surface {
+  readonly half: Vector3
+  private readonly edge: number
+  private readonly core: number
+  /** La pila del núcleo es una caja redondeada sin tapa: medio lado recto, comienzo del fondo recto y radio. */
+  private readonly flat: number
+  private readonly bottom: number
+  private readonly corner: number
+
+  /** `opening` es el medio lado de la pila y `corner`, el radio de sus rincones. */
+  constructor(half: number, opening: number, depth: number, corner: number, edge: number) {
+    this.half = new Vector3().setScalar(half)
+    this.edge = edge
+    this.core = half - edge
+    this.corner = corner + edge
+    this.flat = opening - corner
+    this.bottom = half - depth + corner
+  }
+
+  project(p: Vector3): SurfacePoint {
+    const { point, normal } = this.nearest(p)
+    return { point: point.addScaledVector(normal, this.edge), normal }
+  }
+
+  private nearest(p: Vector3): SurfacePoint {
+    const { core } = this
+    const onBox = p.clone().clampScalar(-core, core)
+    const outside = onBox.distanceToSquared(p) > 1e-18
+    // Por encima de la boca, lo más cercano es el borde.
+    if (p.z > core && this.pool(onBox).distance < 0) {
+      const rim = this.pool(onBox, true)
+      const point = onBox.addScaledVector(rim.normal, -rim.distance)
+      return { point, normal: p.clone().sub(point).normalize() }
+    }
+    if (outside) return { point: onBox, normal: p.clone().sub(onBox).normalize() }
+
+    const pool = this.pool(p)
+    const wall = { point: p.clone().addScaledVector(pool.normal, -pool.distance), normal: pool.normal.clone().negate() }
+    if (pool.distance <= 0) return wall
+    // Dentro del núcleo: se sale por el lado más cercano.
+    const axis = (['x', 'y', 'z'] as const).reduce((a, b) => (Math.abs(p[b]) > Math.abs(p[a]) ? b : a))
+    if (pool.distance < core - Math.abs(p[axis])) return wall
+    const normal = new Vector3()
+    normal[axis] = p[axis] < 0 ? -1 : 1
+    onBox[axis] = normal[axis] * core
+    return { point: onBox, normal }
+  }
+
+  /** Distancia con signo a la pared de la pila (negativa en el hueco) y dirección que se aleja de él. */
+  private pool(p: Vector3, sidesOnly = false): { distance: number; normal: Vector3 } {
+    const { flat, corner } = this
+    const x = Math.max(-flat, Math.min(flat, p.x))
+    const y = Math.max(-flat, Math.min(flat, p.y))
+    const z = sidesOnly ? p.z : Math.max(this.bottom, p.z)
+    const normal = p.clone().sub(new Vector3(x, y, z))
+    const length = normal.length()
+    if (length > 1e-9) return { distance: length - corner, normal: normal.divideScalar(length) }
+    const toX = flat - Math.abs(p.x)
+    const toY = flat - Math.abs(p.y)
+    const toBottom = sidesOnly ? Infinity : p.z - this.bottom
+    const nearest = Math.min(toX, toY, toBottom)
+    if (nearest === toBottom) normal.set(0, 0, -1)
+    else if (nearest === toX) normal.set(p.x < 0 ? -1 : 1, 0, 0)
+    else normal.set(0, p.y < 0 ? -1 : 1, 0)
+    return { distance: -nearest - corner, normal }
   }
 }

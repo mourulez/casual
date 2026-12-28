@@ -251,6 +251,7 @@ function update(dt: number) {
   robot.carry(game.carried)
   robot.position.copy(game.position)
   robot.charge = game.charge
+  robot.wading = game.wading
   robot.doomed = game.hazardAhead < Infinity
   if (look.lengthSq() > 1e-8) look.normalize()
   robot.update(dt, look)
