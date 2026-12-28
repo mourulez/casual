@@ -15,6 +15,9 @@ const REACH = 0.45
 /** Las patas delanteras tocan una zona de muerte antes que el cuerpo. */
 const FEET = 0.32
 const HAZARD_STEP = 0.03
+/** Altura del centro del cuerpo del robot y hueco que necesita alrededor. */
+const BODY_HEIGHT = 0.39
+const BODY_GAP = 0.32
 /** Al subirse, la plataforma espera a que el robot recoja las patas de atrás. */
 const SETTLE = 0.35
 /** Batería por radián girado en el sitio: una vuelta entera gasta como caminar 0,1. */
@@ -172,11 +175,24 @@ export class Game {
       return
     }
     const before = platform.position.clone()
-    platform.update(dt)
+    platform.update(dt, !this.aboard && this.inTheWay(platform, platform.next, this.position))
     if (!this.aboard) return
     this.carried.copy(platform.position).sub(before)
     this.position.copy(platform.position)
     this.collect()
+  }
+
+  /** Si el robot, en `at`, ocupa el sitio que la plataforma necesita para parar en `dock`. */
+  private inTheWay(platform: Platform, dock: 0 | 1, at: Vector3): boolean {
+    const { point, normal } = this.level.surface.project(at)
+    return platform.hits(dock, point.addScaledVector(normal, BODY_HEIGHT), BODY_GAP)
+  }
+
+  /** Si la plataforma tapa el camino en `next`. Uno espera al otro: nunca coinciden en el mismo sitio. */
+  private isBlocked(next: Vector3): boolean {
+    const { platform } = this
+    if (!platform) return false
+    return ([0, 1] as const).some((dock) => platform.occupies(dock) && this.inTheWay(platform, dock, next))
   }
 
   private advance(dt: number, total: number): number {
@@ -227,6 +243,10 @@ export class Game {
 
   private walk(dt: number) {
     const total = this.remaining
+    if (this.isBlocked(pointAlong(this.path, Math.min(SPEED * dt, total)))) {
+      this.speed = 0
+      return
+    }
     const step = this.advance(dt, total)
     this.position.copy(this.level.surface.project(pointAlong(this.path, step)).point)
     this.path = skip(this.path, step)
