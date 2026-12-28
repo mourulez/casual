@@ -27,7 +27,6 @@ const SETTLE = 0.35
 /** En el agua avanza a la mitad de velocidad y cada paso gasta el doble. */
 const WADING_SPEED = 0.5
 const WADING_COST = 2
-const REACH_STEP = 0.03
 /** Batería por radián girado en el sitio: una vuelta entera gasta como caminar 0,1. */
 const TURN_COST = 0.1 / (Math.PI * 2)
 
@@ -90,27 +89,6 @@ export class Game {
   /** Pisa bajo el agua. */
   get wading(): boolean {
     return this.effort(this.position) > 1
-  }
-
-  /**
-   * Parte del camino pendiente que alcanza la batería, descontado lo que cuesta subir a la plataforma o
-   * bajar de ella; infinita si llega hasta el final.
-   */
-  get reach(): number {
-    let cost = this.crossing ? pathLength(this.crossing.path) : 0
-    if (this.platform && (this.boarding || (this.aboard && !this.crossing?.leaving))) {
-      const { center, edge } = this.platform.route.docks[0]
-      cost += center.distanceTo(edge)
-    }
-    let left = this.battery - cost
-    const total = this.remaining
-    for (let distance = 0; distance < total; distance += REACH_STEP) {
-      const step = Math.min(REACH_STEP, total - distance)
-      const effort = this.effort(pointAlong(this.path, distance + step / 2))
-      if (left < step * effort) return distance + Math.max(0, left) / effort
-      left -= step * effort
-    }
-    return left < 0 ? 0 : Infinity
   }
 
   /** Batería que gasta cada unidad de camino en un punto. */

@@ -443,21 +443,6 @@ test('el agua solo moja su cara del cubo', () => {
   for (const p of [level6.start, level6.goal, near, far]) assert.ok(depthAt(water, p) < 0)
 })
 
-test('el tramo marcado en rojo acierta dónde se acaba la batería, también en el agua', () => {
-  const game = new Game(level6)
-  game.walkTo(sunken)
-  assert.equal(game.reach, Infinity)
-  game.battery = 2.6
-  game.walkTo(sunken)
-  const { reach, remaining } = game
-  assert.ok(reach < remaining)
-  while (game.phase === 'playing') game.update(1 / 60)
-  assert.equal(game.phase, 'lost')
-  assert.ok(game.wading)
-  const walked = remaining - pathLength(new PathFinder(level6.surface).find(game.position, sunken))
-  assert.ok(Math.abs(walked - reach) < 0.1)
-})
-
 test('en el nivel del agua solo un orden da las tres estrellas, aunque se apure cada recogida', () => {
   const orders = [[sunken, near, far], [sunken, far, near], [near, sunken, far], [near, far, sunken], [far, near, sunken]]
   for (const order of orders) {
