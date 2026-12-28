@@ -8,7 +8,8 @@ import { meshSurface } from '../src/mesh.ts'
 import { PathFinder, pathLength } from '../src/path.ts'
 import { Moebius, RoundedBox, signedDistance, TunnelDrop } from '../src/surface.ts'
 import { depthAt } from '../src/water.ts'
-import { MESH_CELL } from '../src/world.ts'
+import { Block, PLATFORM_SIZE } from '../src/platform.ts'
+import { MESH_CELL, PLATFORM_CELL } from '../src/world.ts'
 
 const [level1, level2, level3, level4, level5, level6] = levels
 const ribbon = level3.surface as Moebius
@@ -439,5 +440,49 @@ test('en el nivel del agua solo un orden da las tres estrellas, aunque se apure 
     }
     follow(game, [level6.goal])
     assert.ok(game.phase === 'lost' || game.stars < 3, `${order.map((star) => level6.stars.indexOf(star))} deja ${game.battery}`)
+  }
+})
+
+test('la plataforma encaja en la pared de las dos paradas sin atravesarla', () => {
+  const { surface, platform } = level5
+  const block = new Block(platform!.wall)
+  const { vertices } = meshSurface(block, PLATFORM_CELL)
+  platform!.docks.forEach(({ center }, i) => {
+    const side = i ? 1 : -1
+    const gaps = vertices
+      .filter(({ normal }) => normal.x * side > 0.75 && normal.y < 1e-6 && Math.abs(normal.z) < 1e-6)
+      .map(({ point }) => {
+        const at = point.clone().add(center).setY(point.y + center.y - PLATFORM_SIZE / 2)
+        const on = surface.project(at)
+        return at.sub(on.point).dot(on.normal)
+      })
+    assert.ok(gaps.length > 20)
+    assert.ok(Math.min(...gaps) > 0.02 && Math.max(...gaps) < 0.09)
+  })
+})
+
+test('el robot y la plataforma se esperan y nunca se atraviesan', () => {
+  const { surface, platform: route } = level5
+  const at = (x: number, y: number) => surface.project(new Vector3(x, y, 0)).point
+  const [low, wall] = [at(0, -1.3), at(-1.3, 0)]
+  // Se prueba a salir en distintos momentos del vaivén.
+  for (let delay = 0; delay < 600; delay += 60) {
+    const game = new Game({ ...level5, battery: 100 })
+    for (let i = 0; i < delay; i++) game.update(1 / 60)
+    for (const stop of [low, wall, low, route!.docks[1].edge, route!.docks[0].edge]) {
+      game.walkTo(stop)
+      let steps = 0
+      while (game.path.length && steps++ < 1500) {
+        game.update(1 / 60)
+        const { point, normal } = surface.project(game.position)
+        const body = point.addScaledVector(normal, 0.39)
+        const near = game.platform!.project(body)
+        assert.ok(body.sub(near.point).dot(near.normal) > 0.3)
+      }
+      assert.equal(game.path.length, 0, 'llega sin quedarse atascado')
+      // Un robot parado en la pared deja a la plataforma esperando en lo alto.
+      for (let i = 0; stop === wall && i < 600; i++) game.update(1 / 60)
+      if (stop === wall) assert.ok(game.platform!.position.y > 1.2 || game.platform!.position.x > 0)
+    }
   }
 })

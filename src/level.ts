@@ -1,5 +1,5 @@
 import { Vector3 } from 'three'
-import { PLATFORM_RADIUS, summit } from './platform.ts'
+import { PLATFORM_SIZE, summit } from './platform.ts'
 import type { PlatformRoute } from './platform.ts'
 import { Horseshoe, Moebius, RoundedBox, stairs, TunnelDrop } from './surface.ts'
 import type { Surface } from './surface.ts'
@@ -90,12 +90,19 @@ const level4: Level = {
 // El hueco entre los brazos deja sitio a la plataforma en cada lado y al robot de pie en el fondo.
 const horseshoe = new Horseshoe(1.7, 0.47, 0.75, 0.3, 0.28)
 
+/** Radio de la cara interior, contando la rendija que queda entre la pared y la plataforma. */
+const inner = 1.7 - 0.47 - 0.03
+
 const dock = (side: number) => {
-  const inner = horseshoe.top(side, -0.47)
   const edge = horseshoe.top(side, -0.15)
-  return { center: new Vector3(inner.x - side * (PLATFORM_RADIUS + 0.03), edge.y, 0), edge }
+  return { center: new Vector3(side * (inner - PLATFORM_SIZE / 2), edge.y, 0), edge }
 }
-const bridge: PlatformRoute = { docks: [dock(-1), dock(1)], rise: 1 }
+const bridge: PlatformRoute = {
+  docks: [dock(-1), dock(1)],
+  rise: 1,
+  // La cara interior de la herradura: brazo recto y medio aro.
+  wall: { straight: 0.3, radius: inner },
+}
 
 const level5: Level = {
   surface: horseshoe,
@@ -108,7 +115,7 @@ const level5: Level = {
     on(horseshoe, -1.5, -0.7, -0.9),
     on(horseshoe, 2.1, -0.79, 0.1),
   ],
-  // La mejor ruta con las tres estrellas mide 7,4; subirse lo primero, que es lo que pide el cuerpo, pasa de 12.
+  // La mejor ruta con las tres estrellas mide 7,5; subirse lo primero, que es lo que pide el cuerpo, pasa de 12.
   battery: 9.6,
   platform: bridge,
   view: [0.35, -0.35],
