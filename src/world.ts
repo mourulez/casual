@@ -1,17 +1,17 @@
 import {
   BufferGeometry, CircleGeometry, Color, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, Matrix4,
-  Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, RingGeometry, Shape, ExtrudeGeometry, SphereGeometry, Vector3,
+  Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, RingGeometry, Vector3,
 } from 'three'
+import { Flag } from './flag.ts'
 import type { Level } from './level.ts'
 import { meshSurface } from './mesh.ts'
 import { pathLength, pointAlong } from './path.ts'
+import { Star } from './star.ts'
 import type { Surface } from './surface.ts'
 
 const Z = new Vector3(0, 0, 1)
-const Y = new Vector3(0, 1, 0)
 const DOT_SPACING = 0.17
 const MAX_DOTS = 80
-const STAR_HEIGHT = 0.42
 export const MESH_CELL = 0.085
 /** Rojo de lo que acaba con el robot: zonas de muerte y tramos sin batería. */
 const DEADLY = '#e0344a'
@@ -25,23 +25,15 @@ const FACES: [Vector3, Color][] = [
   [new Vector3(-1, 0, 0), new Color('#86b8de')],
 ]
 
-interface Lamp {
-  bulb: Mesh<SphereGeometry, MeshStandardMaterial>
-  ring: Mesh<RingGeometry, MeshBasicMaterial>
-  on: boolean
-}
-
 /** La forma y todo lo que hay sobre ella, salvo el robot. */
 export class World {
   readonly object = new Group()
   readonly shape: Mesh<BufferGeometry, MeshStandardMaterial>
 
   private readonly surface: Surface
-  private readonly lamps: Lamp[]
-  private readonly star: Mesh
+  private readonly stars: Star[]
+  private readonly flag: Flag
   private readonly goal: Vector3
-  private starBase: Vector3
-  private goalNormal: Vector3
   private readonly marker: Mesh<BufferGeometry, MeshBasicMaterial>
   private readonly dots = new InstancedMesh(new CircleGeometry(0.026, 16), new MeshBasicMaterial(), MAX_DOTS)
   private time = 0
@@ -65,30 +57,17 @@ export class World {
     this.dots.frustumCulled = false
     this.dots.count = 0
 
-    this.lamps = level.lights.map((at) => {
+    this.stars = level.stars.map((at) => {
       const { point, normal } = surface.project(at)
-      const bulb = new Mesh(
-        new SphereGeometry(0.1, 32, 20),
-        new MeshStandardMaterial({ color: '#59608a', roughness: 0.3, emissive: '#ffc93d', emissiveIntensity: 0 }),
-      )
-      bulb.castShadow = true
-      bulb.position.copy(point).addScaledVector(normal, 0.03)
-      const ring = this.decal(point, 0.15, 0.2, '#59608a')
-      this.object.add(bulb, ring)
-      return { bulb, ring, on: false }
+      const star = new Star(point, normal)
+      this.object.add(star.mesh, this.decal(point, 0.15, 0.2, '#fff3cf'))
+      return star
     })
 
     const goal = surface.project(level.goal)
     this.goal = level.goal
-    this.goalNormal = goal.normal
-    this.starBase = goal.point.clone().addScaledVector(goal.normal, STAR_HEIGHT)
-    this.star = new Mesh(
-      starGeometry(),
-      new MeshStandardMaterial({ color: '#ffc93d', roughness: 0.35, emissive: '#ff9d00', emissiveIntensity: 0.35 }),
-    )
-    this.star.castShadow = true
-    this.star.position.copy(this.starBase)
-    this.object.add(this.star, this.decal(goal.point, 0, 0.3, '#fff3cf'), this.decal(goal.point, 0.34, 0.39, '#fff3cf'))
+    this.flag = new Flag(goal.point, goal.normal)
+    this.object.add(this.flag.object, this.decal(goal.point, 0, 0.3, '#fff3cf'), this.decal(goal.point, 0.34, 0.39, '#fff3cf'))
 
     this.marker = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ color: '#ffffff', side: DoubleSide }))
     this.marker.visible = false
@@ -105,34 +84,34 @@ export class World {
     this.dots.dispose()
   }
 
-  /** Lo que queda por recoger: dónde se ve y a qué punto de la superficie corresponde. */
+  /** Lo que queda por alcanzar: dónde se ve y a qué punto de la superficie corresponde. */
   get pending(): { seen: Vector3; point: Vector3 }[] {
-    const lamps = this.lamps.filter((lamp) => !lamp.on).map(({ bulb }) => ({ seen: bulb.position, point: bulb.position }))
-    return [{ seen: this.star.position, point: this.goal }, ...lamps]
+    const { object, handles } = this.flag
+    const flag = handles.map((at) => ({ seen: at.clone().applyQuaternion(object.quaternion).add(object.position), point: this.goal }))
+    const stars = this.stars.filter((star) => !star.taken).map(({ mesh, point }) => ({ seen: mesh.position, point }))
+    return [...flag, ...stars]
   }
 
-  /** La estrella vuela hasta quedar sobre el robot. */
-  celebrate(at: Vector3) {
+  /** El robot toca la bandera: el palo se dobla hacia el otro lado y vuelve. */
+  celebrate(robot: Vector3) {
     this.celebrating = true
-    this.placeStar(at)
+    this.flag.celebrate(robot)
   }
 
-  /** Deja la estrella en su sitio para volver a empezar. */
+  /** Un dedo toca la bandera. `direction`: hacia dónde empuja. */
+  nudgeFlag(direction: Vector3) {
+    this.flag.hit(direction.clone().setLength(3))
+  }
+
+  /** Deja la bandera y las estrellas en su sitio para volver a empezar. */
   reset() {
     this.celebrating = false
-    this.placeStar(this.goal)
+    this.flag.reset()
+    for (const star of this.stars) star.reset()
   }
 
-  private placeStar(at: Vector3) {
-    const { point, normal } = this.surface.project(at)
-    this.goalNormal = normal
-    this.starBase = point.addScaledVector(normal, STAR_HEIGHT)
-  }
-
-  setLamp(index: number, on: boolean) {
-    const lamp = this.lamps[index]
-    lamp.on = on
-    lamp.ring.material.color.set(on ? '#ffe28a' : '#59608a')
+  take(index: number) {
+    this.stars[index].taken = true
   }
 
   /** Dibuja el aro de destino y el camino; en rojo, lo que la batería no alcanza o queda tras una zona de muerte. */
@@ -169,21 +148,17 @@ export class World {
     this.dots.count = 0
   }
 
-  update(dt: number) {
+  /** `robot`: punto de la superficie en el que está. */
+  update(dt: number, robot: Vector3) {
     this.time += dt
     const ease = 1 - Math.exp(-6 * dt)
-    for (const { bulb, on } of this.lamps) {
-      bulb.material.emissiveIntensity += ((on ? 1 : 0) - bulb.material.emissiveIntensity) * ease
-      bulb.scale.setScalar(bulb.scale.x + ((on ? 1.25 : 1) - bulb.scale.x) * ease)
-    }
+    const { point, normal } = this.surface.project(robot)
+    for (const star of this.stars) star.update(dt, point, normal)
+    this.flag.update(dt)
     const alarm = this.warning ? 0.75 + Math.sin(this.time * 14) * 0.25 : 0.12 + Math.sin(this.time * 2.4) * 0.08
     this.alarm.value += (alarm - this.alarm.value) * (1 - Math.exp(-14 * dt))
     this.shine += ((this.celebrating ? 0.28 : 0) - this.shine) * ease * 0.5
     this.shape.material.emissiveIntensity = this.shine
-    const hover = Math.sin(this.time * 2.2) * 0.04 + (this.celebrating ? 0.65 : 0)
-    this.star.position.lerp(this.starBase.clone().addScaledVector(this.goalNormal, hover), ease)
-    this.star.quaternion.setFromUnitVectors(Y, this.goalNormal)
-    this.star.rotateY(this.time * (this.celebrating ? 5 : 1.4))
   }
 
   private decal(center: Vector3, inner: number, outer: number, color: string) {
@@ -259,16 +234,4 @@ function shapeGeometry({ surface, hazard }: Level): BufferGeometry {
   geometry.setIndex(quads.flatMap(([a, b, c, d]) => [a, b, c, a, c, d]))
   geometry.computeBoundingSphere()
   return geometry
-}
-
-function starGeometry(): ExtrudeGeometry {
-  const shape = new Shape()
-  for (let i = 0; i < 10; i++) {
-    const radius = i % 2 ? 0.095 : 0.18
-    const angle = (i * Math.PI) / 5 + Math.PI / 2
-    shape[i ? 'lineTo' : 'moveTo'](Math.cos(angle) * radius, Math.sin(angle) * radius)
-  }
-  shape.closePath()
-  const geometry = new ExtrudeGeometry(shape, { depth: 0.04, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 5 })
-  return geometry.center()
 }
