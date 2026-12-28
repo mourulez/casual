@@ -8,7 +8,7 @@ Juego 3D de una sola pantalla para móvil. Un robot de cuatro patas camina por t
 - **Mueres** si tocas una zona de franjas rojas. El camino más corto no las esquiva: si las cruza, se marca en rojo y da tiempo a cambiar de rumbo.
 - **Te electrocutas** si te toca un rayo encendido. Salta entre dos terminales a ritmo fijo: 1,6 segundos encendido y 2,4 apagado; justo antes de saltar, los terminales chisporrotean. Hay que esperar cerca y cruzar cuando se apaga. El camino no avisa en rojo, porque depende del momento.
 - **Te sumerges** en el agua, que es como gelatina: tiene sus propios límites, no se derrama y no cambia por dónde se pisa. Dentro, el robot avanza a la mitad de velocidad y cada paso gasta el doble de batería.
-- **Te subes** a una plataforma tocándola. Espera un momento en cada parada, con el aro verde encendido; si el robot llega tarde, el aro parpadea en rojo y hay que volver a tocarla. Mientras te lleva no gasta batería. Si el robot camina por donde va a parar, uno espera al otro. Para bajar, toca un punto de la forma: el robot sale en la siguiente parada.
+- **Te subes** a una plataforma tocándola. Espera un momento en cada parada, con el aro encendido; si el robot llega tarde, el aro parpadea en rojo y hay que volver a tocarla. Mientras te lleva no gasta batería. Si el robot camina por donde va a parar, uno espera al otro. Para bajar, toca un punto de la forma: el robot sale en la siguiente parada.
 
 ## Desarrollo
 

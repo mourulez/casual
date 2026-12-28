@@ -27,9 +27,10 @@ export const MESH_CELL = 0.085
 export const PLATFORM_CELL = 0.04
 /** Rojo de lo que acaba con el robot: zonas de muerte y tramos sin batería. */
 const DEADLY = '#e0344a'
-const RIM_ON = new Color('#2fd6a8')
+/** Aro de la plataforma: del color de los demás aros del suelo, y apenas visible cuando no se puede subir. */
+const RIM = new Color('#fff3cf')
 const RIM_MISSED = new Color(DEADLY)
-const RIM_OFF = new Color('#c9c3d6')
+const RIM_FAINT = 0.25
 // Un color por cara ayuda a orientarse al girar la forma.
 const FACES: [Vector3, Color][] = [
   [new Vector3(0, 1, 0), new Color('#9fd8c4')],
@@ -77,7 +78,7 @@ export class World {
     const surface = (this.surface = level.surface)
     this.shape = new Mesh(
       shapeGeometry(level),
-      new MeshStandardMaterial({ vertexColors: true, roughness: 0.75, emissive: '#ffdf9e', emissiveIntensity: 0 }),
+      shapeMaterial(),
     )
     if (level.water) {
       this.gel = new Gel(level.water, surface, this.shape.geometry, MESH_CELL)
@@ -121,10 +122,10 @@ export class World {
     if (level.platform) {
       this.radius = Math.max(this.radius, summit(level.platform).length() + RIDER_HEIGHT)
       const block = shapeGeometry({ surface: new Block(level.platform.wall) }, PLATFORM_CELL).translate(0, -PLATFORM_SIZE / 2, 0)
-      this.platform = new Mesh(block, new MeshStandardMaterial({ color: '#fff6ea', roughness: 0.45 }))
+      this.platform = new Mesh(block, shapeMaterial())
       this.platform.castShadow = true
       this.platform.receiveShadow = true
-      this.rim = new Mesh(rimGeometry(), new MeshBasicMaterial())
+      this.rim = new Mesh(rimGeometry(), new MeshBasicMaterial({ transparent: true }))
       this.rim.rotation.x = -Math.PI / 2
       this.rim.position.y = 0.006
       this.platform.add(this.rim)
@@ -210,7 +211,9 @@ export class World {
   movePlatform({ position, waiting }: Platform, missed: boolean, dt: number) {
     this.platform?.position.copy(position)
     this.missed = missed ? 1 : Math.max(0, this.missed - dt / 0.6)
-    this.rim?.material.color.set(RIM_OFF).lerp(RIM_ON, Math.sqrt(waiting)).lerp(RIM_MISSED, this.missed)
+    if (!this.rim) return
+    this.rim.material.color.copy(RIM).lerp(RIM_MISSED, this.missed)
+    this.rim.material.opacity = Math.max(RIM_FAINT, Math.sqrt(waiting), this.missed)
   }
 
   updateBeam(beam: Beam, dt: number) {
@@ -240,6 +243,7 @@ export class World {
     this.alarm.value += (alarm - this.alarm.value) * (1 - Math.exp(-14 * dt))
     this.shine += ((this.celebrating ? 0.28 : 0) - this.shine) * ease * 0.5
     this.shape.material.emissiveIntensity = this.shine
+    if (this.platform) this.platform.material.emissiveIntensity = this.shine
   }
 
   /** Añade al sombreador de la forma lo que tenga el nivel: zonas de muerte y partes bajo el agua. */
@@ -311,6 +315,11 @@ function paintHazard(shader: WebGLProgramParametersWithUniforms, alarm: { value:
 
 function points({ attributes: { position } }: BufferGeometry): Vector3[] {
   return Array.from({ length: position.count }, (_, i) => new Vector3().fromBufferAttribute(position, i))
+}
+
+/** El mismo para la forma y para lo que se mueve con ella, como la plataforma. */
+function shapeMaterial(): MeshStandardMaterial {
+  return new MeshStandardMaterial({ vertexColors: true, roughness: 0.75, emissive: '#ffdf9e', emissiveIntensity: 0 })
 }
 
 function shapeGeometry({ surface, hazard }: Pick<Level, 'surface' | 'hazard'>, cell = MESH_CELL): BufferGeometry {
