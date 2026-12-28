@@ -68,11 +68,12 @@ const drop = new TunnelDrop(1.7, 0.36, 2.1, 0.6, 0.35, 0.35)
 
 const level4: Level = {
   surface: drop,
-  start: on(drop, 0.15, 0.1, 1.6),
-  goal: on(drop, -0.95, -0.5, -1.35),
-  lights: [on(drop, 0.32, 1.9, 0), drop.inside(0.12, 1.9), on(drop, -0.42, -1.97, -0.42)],
-  // La mejor ruta con las tres luces mide 9,5 y cruza el túnel; la siguiente, 12.
-  battery: 11.5,
+  start: on(drop, -0.44, -0.09, 1.62),
+  goal: on(drop, 0, 1.1, -0.98),
+  // La primera es un cebo: está a la vista y al lado, pero hay que dejarla para el final.
+  lights: [on(drop, 0.84, 1.15, 0.41), drop.inside(0.36, -1.8), on(drop, -0.21, -2.05, 0.21)],
+  // La mejor ruta con las tres luces baja, vuelve por el túnel y mide 9,1; las otras cinco pasan de 11,3.
+  battery: 10.4,
   // De frente no se ve ninguna boca: el túnel se descubre al girar la gota.
   view: [0.2, 0],
 }
