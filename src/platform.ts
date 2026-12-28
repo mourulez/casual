@@ -1,4 +1,5 @@
-import { Vector3 } from 'three'
+import { Vector2, Vector3 } from 'three'
+import { Extrusion } from './surface.ts'
 import type { Surface, SurfacePoint } from './surface.ts'
 
 /** Sitio donde para la plataforma. */
@@ -14,18 +15,49 @@ export interface PlatformRoute {
   docks: [Dock, Dock]
   /** Altura del arco sobre las paradas. */
   rise: number
+  /** Pared a la que se arrima en las paradas: baja recta y sigue en arco. */
+  wall: { straight: number; radius: number }
 }
 
-export const PLATFORM_RADIUS = 0.58
-/** Mitad del grosor; el canto es un semicírculo. */
-export const PLATFORM_EDGE = 0.07
+/** Lado de la cara de arriba, y también la altura. */
+export const PLATFORM_SIZE = 1.16
+export const PLATFORM_EDGE = 0.09
+/** Tramos rectos con los que se traza cada lateral curvo. */
+const CURVE_STEPS = 20
 /** Segundos que espera en cada parada: el momento para subirse. */
 const WAIT = 2
 const TRAVEL = 2.8
 
-/** Disco siempre horizontal que se desliza por el aire. Se puede caminar sobre él. */
+/**
+ * Cubo con los laterales en curva: cada uno encaja en la pared de su parada, así que se estrecha hacia abajo.
+ * Está centrado en el origen y va de lado a lado en el eje x.
+ */
+export class Block implements Surface {
+  readonly half = new Vector3().setScalar(PLATFORM_SIZE / 2)
+  /** El perfil se extruye en su eje x, así que aquí x y z van cambiados. */
+  private readonly shape: Extrusion
+
+  constructor({ straight, radius }: PlatformRoute['wall']) {
+    const half = PLATFORM_SIZE / 2
+    const right = [new Vector2(half, half)]
+    for (let i = 0; i <= CURVE_STEPS; i++) {
+      const drop = ((PLATFORM_SIZE - straight) * i) / CURVE_STEPS
+      right.push(new Vector2(half - radius + Math.sqrt(radius ** 2 - drop ** 2), half - straight - drop))
+    }
+    const left = right.map((p) => new Vector2(-p.x, p.y))
+    this.shape = new Extrusion([...left, ...right.reverse()], half, PLATFORM_EDGE, 0)
+  }
+
+  project(p: Vector3): SurfacePoint {
+    const { point, normal } = this.shape.project(new Vector3(p.z, p.y, p.x))
+    return { point: new Vector3(point.z, point.y, point.x), normal: new Vector3(normal.z, normal.y, normal.x) }
+  }
+}
+
+/** Bloque siempre derecho que se desliza por el aire. Se puede caminar sobre él. */
 export class Platform implements Surface {
-  readonly half = new Vector3(PLATFORM_RADIUS, PLATFORM_EDGE, PLATFORM_RADIUS)
+  readonly half: Vector3
+  private readonly block: Block
   readonly route: PlatformRoute
   /** Centro de la cara de arriba. */
   readonly position = new Vector3()
@@ -36,6 +68,8 @@ export class Platform implements Surface {
 
   constructor(route: PlatformRoute) {
     this.route = route
+    this.block = new Block(route.wall)
+    this.half = this.block.half
     this.reset()
   }
 
@@ -51,8 +85,12 @@ export class Platform implements Surface {
     this.position.copy(this.route.docks[0].center)
   }
 
-  update(dt: number) {
+  /** Con `held`, la próxima parada está ocupada: se queda esperando en lo alto. */
+  update(dt: number, held = false) {
+    const middle = TRAVEL / 2
+    const waits = held && !this.docked && this.time <= middle
     this.time += dt
+    if (waits) this.time = Math.min(this.time, middle)
     const duration = this.docked ? WAIT : TRAVEL
     if (this.time >= duration) {
       this.time -= duration
@@ -74,13 +112,27 @@ export class Platform implements Surface {
   }
 
   project(p: Vector3): SurfacePoint {
-    const center = this.position.clone()
-    center.y -= PLATFORM_EDGE
-    const inner = p.clone().sub(center).setY(0).clampLength(0, PLATFORM_RADIUS - PLATFORM_EDGE).add(center)
-    const normal = p.clone().sub(inner)
-    if (normal.lengthSq() < 1e-12) normal.set(0, 1, 0)
-    normal.normalize()
-    return { point: inner.addScaledVector(normal, PLATFORM_EDGE), normal }
+    return this.projectAt(this.position, p)
+  }
+
+  /** Si algo a esta distancia de `p` chocaría con la plataforma parada en `dock`. */
+  hits(dock: 0 | 1, p: Vector3, distance: number): boolean {
+    const { point, normal } = this.projectAt(this.route.docks[dock].center, p)
+    return p.clone().sub(point).dot(normal) < distance
+  }
+
+  /** Si está parada en `dock`, llegando o acabando de salir. */
+  occupies(dock: 0 | 1): boolean {
+    if (this.docked) return this.next === dock
+    // Esperando en lo alto no ocupa ninguna: si no, robot y plataforma podrían esperarse para siempre.
+    return this.next === dock ? this.time > TRAVEL / 2 : this.time < TRAVEL / 2
+  }
+
+  private projectAt(top: Vector3, p: Vector3): SurfacePoint {
+    const center = top.clone()
+    center.y -= PLATFORM_SIZE / 2
+    const { point, normal } = this.block.project(p.clone().sub(center))
+    return { point: point.add(center), normal }
   }
 }
 

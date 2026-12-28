@@ -1,12 +1,12 @@
 import {
   BufferGeometry, CircleGeometry, Color, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, Matrix4,
-  LatheGeometry, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, RingGeometry, Vector2, Vector3,
+  Mesh, MeshBasicMaterial, MeshStandardMaterial, Path, Quaternion, RingGeometry, Shape, ShapeGeometry, Vector3,
 } from 'three'
 import { Flag } from './flag.ts'
 import type { Level } from './level.ts'
 import { meshSurface } from './mesh.ts'
 import { pathLength, pointAlong } from './path.ts'
-import { PLATFORM_EDGE, PLATFORM_RADIUS, summit } from './platform.ts'
+import { Block, PLATFORM_EDGE, PLATFORM_SIZE, summit } from './platform.ts'
 import type { Platform } from './platform.ts'
 import { Star } from './star.ts'
 import type { Surface, SurfacePoint } from './surface.ts'
@@ -19,6 +19,8 @@ const FLOATING = 0.2
 /** Lo que asoma el robot por encima de la plataforma. */
 const RIDER_HEIGHT = 0.7
 export const MESH_CELL = 0.085
+/** Más fina que la de la forma, para que sus cantos salgan lisos. */
+export const PLATFORM_CELL = 0.04
 /** Rojo de lo que acaba con el robot: zonas de muerte y tramos sin batería. */
 const DEADLY = '#e0344a'
 const RIM_ON = new Color('#2fd6a8')
@@ -47,7 +49,7 @@ export class World {
   readonly radius: number
 
   private readonly surface: Surface
-  private readonly rim?: Mesh<RingGeometry, MeshBasicMaterial>
+  private readonly rim?: Mesh<ShapeGeometry, MeshBasicMaterial>
   private readonly stars: Star[]
   /** Las que flotan en el aire. */
   private readonly floating = new Set<Star>()
@@ -99,11 +101,11 @@ export class World {
     this.radius = this.shape.geometry.boundingSphere!.radius
     if (level.platform) {
       this.radius = Math.max(this.radius, summit(level.platform).length() + RIDER_HEIGHT)
-      this.platform = new Mesh(discGeometry(), new MeshStandardMaterial({ color: '#fff6ea', roughness: 0.45 }))
+      const block = shapeGeometry({ surface: new Block(level.platform.wall) }, PLATFORM_CELL).translate(0, -PLATFORM_SIZE / 2, 0)
+      this.platform = new Mesh(block, new MeshStandardMaterial({ color: '#fff6ea', roughness: 0.45 }))
       this.platform.castShadow = true
       this.platform.receiveShadow = true
-      const flat = PLATFORM_RADIUS - PLATFORM_EDGE
-      this.rim = new Mesh(new RingGeometry(flat - 0.07, flat, 64), new MeshBasicMaterial())
+      this.rim = new Mesh(rimGeometry(), new MeshBasicMaterial())
       this.rim.rotation.x = -Math.PI / 2
       this.rim.position.y = 0.006
       this.platform.add(this.rim)
@@ -262,8 +264,8 @@ function paintHazard(material: MeshStandardMaterial, alarm: { value: number }) {
   }
 }
 
-function shapeGeometry({ surface, hazard }: Level): BufferGeometry {
-  const { vertices, quads } = meshSurface(surface, MESH_CELL)
+function shapeGeometry({ surface, hazard }: Pick<Level, 'surface' | 'hazard'>, cell = MESH_CELL): BufferGeometry {
+  const { vertices, quads } = meshSurface(surface, cell)
   const colors: number[] = []
   for (const { normal } of vertices) {
     const color = new Color(0, 0, 0)
@@ -285,14 +287,18 @@ function shapeGeometry({ surface, hazard }: Level): BufferGeometry {
   return geometry
 }
 
-/** Disco de canto redondo con la cara de arriba en y = 0. */
-function discGeometry(): LatheGeometry {
-  const profile = [new Vector2(0, -PLATFORM_EDGE * 2)]
-  for (let i = 0; i <= 12; i++) {
-    const angle = -Math.PI / 2 + (i * Math.PI) / 12
-    const radius = PLATFORM_RADIUS - PLATFORM_EDGE + Math.cos(angle) * PLATFORM_EDGE
-    profile.push(new Vector2(radius, (Math.sin(angle) - 1) * PLATFORM_EDGE))
+/** Marco cuadrado de esquinas redondas para la cara de arriba de la plataforma. */
+function rimGeometry(): ShapeGeometry {
+  const square = <T extends Path>(path: T, half: number, corner: number): T => {
+    path.absarc(half - corner, half - corner, corner, 0, Math.PI / 2)
+    path.absarc(corner - half, half - corner, corner, Math.PI / 2, Math.PI)
+    path.absarc(corner - half, corner - half, corner, Math.PI, Math.PI * 1.5)
+    path.absarc(half - corner, corner - half, corner, Math.PI * 1.5, Math.PI * 2)
+    path.closePath()
+    return path
   }
-  profile.push(new Vector2(0, 0))
-  return new LatheGeometry(profile, 64)
+  const half = PLATFORM_SIZE / 2 - PLATFORM_EDGE
+  const frame = square(new Shape(), half, 0.1)
+  frame.holes.push(square(new Path(), half - 0.07, 0.05))
+  return new ShapeGeometry(frame)
 }
