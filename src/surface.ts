@@ -44,6 +44,50 @@ export class RoundedBox implements Surface {
   }
 }
 
+/**
+ * Canto rodado: una losa de contorno ovalado (dos semicírculos unidos por tramos rectos en el eje y)
+ * con el grosor en z y las aristas redondeadas.
+ */
+export class Pebble implements Surface {
+  readonly half: Vector3
+  private readonly edge: number
+  /** Medidas del núcleo de aristas vivas, que se engorda `edge` unidades. */
+  private readonly straight: number
+  private readonly coreRadius: number
+  private readonly coreThickness: number
+
+  constructor(half: Vector3, edge: number) {
+    this.half = half
+    this.edge = edge
+    this.straight = half.y - half.x
+    this.coreRadius = half.x - edge
+    this.coreThickness = half.z - edge
+  }
+
+  project(p: Vector3): SurfacePoint {
+    const axis = Math.max(-this.straight, Math.min(this.straight, p.y))
+    const out = new Vector3(p.x, p.y - axis, 0)
+    const radius = out.length()
+    if (radius > 1e-9) out.divideScalar(radius)
+    else out.set(1, 0, 0)
+    const inner = new Vector3(0, axis, Math.max(-this.coreThickness, Math.min(this.coreThickness, p.z)))
+      .addScaledVector(out, Math.min(radius, this.coreRadius))
+    const normal = p.clone().sub(inner)
+    if (normal.lengthSq() < 1e-12) {
+      // Dentro del núcleo: se sale por el lado más cercano.
+      if (this.coreRadius - radius < this.coreThickness - Math.abs(p.z)) {
+        normal.copy(out)
+        inner.addScaledVector(out, this.coreRadius - radius)
+      } else {
+        normal.set(0, 0, p.z < 0 ? -1 : 1)
+        inner.z = normal.z * this.coreThickness
+      }
+    }
+    normal.normalize()
+    return { point: inner.addScaledVector(normal, this.edge), normal }
+  }
+}
+
 interface Edge {
   from: Vector2
   to: Vector2
