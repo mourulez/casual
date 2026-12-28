@@ -531,6 +531,17 @@ test('la plataforma encaja en la pared de las dos paradas sin atravesarla', () =
   })
 })
 
+test('la plataforma se proyecta bien, también en los cantos de abajo', () => {
+  const block = new Block(level5.platform!.wall)
+  for (const { point, normal } of meshSurface(block, 0.05).vertices) {
+    for (const height of [-0.05, 0.2, 0.35]) {
+      const on = block.project(point.clone().addScaledVector(normal, height))
+      assert.ok(on.point.distanceTo(point) < 1e-6)
+      assert.ok(on.normal.distanceTo(normal) < 1e-6)
+    }
+  }
+})
+
 test('el robot y la plataforma se esperan y nunca se atraviesan', () => {
   const { surface, platform: route } = level5
   const at = (x: number, y: number) => surface.project(new Vector3(x, y, 0)).point
