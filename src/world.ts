@@ -1,5 +1,6 @@
+import type { WebGLProgramParametersWithUniforms } from 'three'
 import {
-  BufferGeometry, CircleGeometry, Color, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, Matrix4,
+  Box3, BufferGeometry, CircleGeometry, Color, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, Matrix4,
   Mesh, MeshBasicMaterial, MeshStandardMaterial, Path, Quaternion, RingGeometry, Shape, ShapeGeometry, Vector3,
 } from 'three'
 import { Flag } from './flag.ts'
@@ -10,6 +11,7 @@ import { Block, PLATFORM_EDGE, PLATFORM_SIZE, summit } from './platform.ts'
 import type { Platform } from './platform.ts'
 import { Star } from './star.ts'
 import type { Surface, SurfacePoint } from './surface.ts'
+import { Gel, paintWet } from './water.ts'
 
 const Z = new Vector3(0, 0, 1)
 const DOT_SPACING = 0.17
@@ -49,6 +51,7 @@ export class World {
   readonly radius: number
 
   private readonly surface: Surface
+  private readonly gel?: Gel
   private readonly rim?: Mesh<ShapeGeometry, MeshBasicMaterial>
   private readonly stars: Star[]
   /** Las que flotan en el aire. */
@@ -73,7 +76,11 @@ export class World {
       shapeGeometry(level),
       new MeshStandardMaterial({ vertexColors: true, roughness: 0.75, emissive: '#ffdf9e', emissiveIntensity: 0 }),
     )
-    if (level.hazard) paintHazard(this.shape.material, this.alarm)
+    if (level.water) {
+      this.gel = new Gel(level.water, surface, this.shape.geometry, MESH_CELL)
+      this.object.add(this.gel.object)
+    }
+    this.paint(level)
     this.shape.castShadow = true
     this.shape.receiveShadow = true
     this.object.add(this.shape, this.dots)
@@ -99,6 +106,13 @@ export class World {
     this.object.add(this.flag.object, this.decal(goal.point, 0, 0.3, '#fff3cf'), this.decal(goal.point, 0.34, 0.39, '#fff3cf'))
 
     this.radius = this.shape.geometry.boundingSphere!.radius
+    if (this.gel) {
+      // El agua puede sobresalir: el conjunto se centra para que gire y quepa entero.
+      const all = [...points(this.shape.geometry), ...this.gel.open]
+      const center = new Box3().setFromPoints(all).getCenter(new Vector3())
+      this.object.position.copy(center).negate()
+      this.radius = Math.max(...all.map((p) => p.distanceTo(center)))
+    }
     if (level.platform) {
       this.radius = Math.max(this.radius, summit(level.platform).length() + RIDER_HEIGHT)
       const block = shapeGeometry({ surface: new Block(level.platform.wall) }, PLATFORM_CELL).translate(0, -PLATFORM_SIZE / 2, 0)
@@ -118,6 +132,7 @@ export class World {
   }
 
   dispose() {
+    this.gel?.dispose()
     this.object.removeFromParent()
     this.object.traverse((child) => {
       if (!(child instanceof Mesh)) return
@@ -206,10 +221,31 @@ export class World {
     const { point, normal } = robot
     for (const star of this.stars) star.update(dt, point, normal)
     this.flag.update(dt)
+    this.gel?.update(dt, robot)
     const alarm = this.warning ? 0.75 + Math.sin(this.time * 14) * 0.25 : 0.12 + Math.sin(this.time * 2.4) * 0.08
     this.alarm.value += (alarm - this.alarm.value) * (1 - Math.exp(-14 * dt))
     this.shine += ((this.celebrating ? 0.28 : 0) - this.shine) * ease * 0.5
     this.shape.material.emissiveIntensity = this.shine
+  }
+
+  /** Añade al sombreador de la forma lo que tenga el nivel: zonas de muerte y partes bajo el agua. */
+  private paint({ hazard }: Level) {
+    const { gel, alarm } = this
+    if (!hazard && !gel) return
+    const { material } = this.shape
+    material.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>
+          varying vec3 vPlace;`)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          vPlace = position;`)
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
+        varying vec3 vPlace;`)
+      if (hazard) paintHazard(shader, alarm)
+      if (gel) paintWet(shader, gel.time)
+    }
+    // Sin esto, three.js reutilizaría el mismo programa para niveles con añadidos distintos.
+    material.customProgramCacheKey = () => `${Boolean(hazard)} ${Boolean(gel)}`
   }
 
   private decal(center: Vector3, inner: number, outer: number, color: string) {
@@ -234,34 +270,33 @@ export class World {
 }
 
 /** Pinta las zonas de muerte en el sombreador: así el límite sale nítido aunque la malla sea gruesa. */
-function paintHazard(material: MeshStandardMaterial, alarm: { value: number }) {
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.alarm = alarm
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>
-        attribute float hazard;
-        varying float vHazard;
-        varying vec3 vPlace;`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vHazard = hazard;
-        vPlace = position;`)
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>
-        uniform float alarm;
-        varying float vHazard;
-        varying vec3 vPlace;`)
-      .replace('#include <color_fragment>', `#include <color_fragment>
-        // Donde la distancia es constante fwidth da 0 y smoothstep queda indefinido.
-        float blur = max(fwidth(vHazard), 1e-4);
-        float deadly = smoothstep(-blur, blur, vHazard);
-        float wave = sin((vPlace.x + vPlace.y + vPlace.z) * 16.0);
-        float soft = max(fwidth(wave), 1e-4);
-        float stripe = smoothstep(-soft, soft, wave);
-        vec3 deadlyColor = mix(vec3(0.62, 0.02, 0.06), vec3(0.09, 0.01, 0.04), stripe);
-        diffuseColor.rgb = mix(diffuseColor.rgb, deadlyColor, deadly);`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        totalEmissiveRadiance += vec3(1.0, 0.05, 0.08) * alarm * deadly * (1.0 - stripe * 0.7);`)
-  }
+function paintHazard(shader: WebGLProgramParametersWithUniforms, alarm: { value: number }) {
+  shader.uniforms.alarm = alarm
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', `#include <common>
+      attribute float hazard;
+      varying float vHazard;`)
+    .replace('#include <begin_vertex>', `#include <begin_vertex>
+      vHazard = hazard;`)
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', `#include <common>
+      uniform float alarm;
+      varying float vHazard;`)
+    .replace('#include <color_fragment>', `#include <color_fragment>
+      // Donde la distancia es constante fwidth da 0 y smoothstep queda indefinido.
+      float blur = max(fwidth(vHazard), 1e-4);
+      float deadly = smoothstep(-blur, blur, vHazard);
+      float wave = sin((vPlace.x + vPlace.y + vPlace.z) * 16.0);
+      float soft = max(fwidth(wave), 1e-4);
+      float stripe = smoothstep(-soft, soft, wave);
+      vec3 deadlyColor = mix(vec3(0.62, 0.02, 0.06), vec3(0.09, 0.01, 0.04), stripe);
+      diffuseColor.rgb = mix(diffuseColor.rgb, deadlyColor, deadly);`)
+    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      totalEmissiveRadiance += vec3(1.0, 0.05, 0.08) * alarm * deadly * (1.0 - stripe * 0.7);`)
+}
+
+function points({ attributes: { position } }: BufferGeometry): Vector3[] {
+  return Array.from({ length: position.count }, (_, i) => new Vector3().fromBufferAttribute(position, i))
 }
 
 function shapeGeometry({ surface, hazard }: Pick<Level, 'surface' | 'hazard'>, cell = MESH_CELL): BufferGeometry {

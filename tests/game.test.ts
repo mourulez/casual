@@ -6,11 +6,12 @@ import type { Level } from '../src/level.ts'
 import { levels } from '../src/level.ts'
 import { meshSurface } from '../src/mesh.ts'
 import { PathFinder, pathLength } from '../src/path.ts'
+import { Moebius, RoundedBox, signedDistance, TunnelDrop } from '../src/surface.ts'
+import { depthAt } from '../src/water.ts'
 import { Block, PLATFORM_SIZE } from '../src/platform.ts'
-import { Moebius, TunnelDrop } from '../src/surface.ts'
 import { MESH_CELL, PLATFORM_CELL } from '../src/world.ts'
 
-const [level1, level2, level3, level4, level5] = levels
+const [level1, level2, level3, level4, level5, level6] = levels
 const ribbon = level3.surface as Moebius
 const drop = level4.surface as TunnelDrop
 
@@ -55,6 +56,7 @@ const around = (...turns: number[]) => turns.map((turn) => ribbon.at(turn))
 const [behind, below, beyond] = level3.stars
 const [lure, hidden, bottom] = level4.stars
 const [, backside, outside] = level5.stars
+const [sunken, near, far] = level6.stars
 const routes: { direct: Stop[]; perfect: Stop[] }[] = [
   { direct: [level1.goal], perfect: [...level1.stars, level1.goal] },
   { direct: [level2.goal], perfect: [front, under, mouth, spine, mouth, flank, level2.goal] },
@@ -64,6 +66,7 @@ const routes: { direct: Stop[]; perfect: Stop[] }[] = [
   },
   { direct: [level4.goal], perfect: [bottom, hidden, lure, level4.goal] },
   { direct: [level5.goal], perfect: [backside, 'ride', outside, level5.goal] },
+  { direct: [level6.goal], perfect: [far, sunken, near, level6.goal] },
 ]
 
 levels.forEach((level, index) => {
@@ -167,6 +170,20 @@ test('la cinta se proyecta bien y tiene una sola cara', () => {
   const [here, other, again] = [0, 1, 2].map((turns) => ribbon.project(ribbon.at(turns)))
   assert.ok(here.normal.dot(other.normal) < -0.999)
   assert.ok(here.point.distanceTo(again.point) < 1e-6)
+})
+
+test('ningún camino atraviesa la forma, aunque sea fina', () => {
+  const tablet = new RoundedBox(new Vector3(2.5, 2.5, 0.25), 0.2)
+  const finder = new PathFinder(tablet)
+  for (const x of [-0.6, 0, 0.6]) {
+    // De una cara a la otra hay que rodear el canto.
+    const [front, back] = [0.25, -0.25].map((z) => tablet.project(new Vector3(x, 0, z)).point)
+    const path = finder.find(front, back)
+    assert.ok(pathLength(path) > 4)
+    for (let i = 1; i < path.length; i++) {
+      assert.ok(signedDistance(tablet, path[i - 1].clone().lerp(path[i], 0.5)) > -0.05)
+    }
+  }
 })
 
 test('la gota se proyecta bien, también en el túnel y en sus bocas', () => {
@@ -372,6 +389,58 @@ test('quedarse sin batería al subir se puede recargar y seguir', () => {
   game.reset()
   assert.equal(game.aboard, false)
   assert.ok(game.position.equals(level5.start))
+})
+
+test('bajo el agua va a la mitad de velocidad y cada paso gasta el doble', () => {
+  const water = { shape: new RoundedBox(new Vector3(3, 3, 3), 0.5), center: new Vector3() }
+  const measure = (level: Level) => {
+    const game = new Game(level)
+    game.walkTo(back)
+    for (let i = 0; i < 60; i++) game.update(1 / 60)
+    const before = { left: game.remaining, battery: game.battery }
+    for (let i = 0; i < 30; i++) game.update(1 / 60)
+    const walked = before.left - game.remaining
+    return { walked, effort: (before.battery - game.battery) / walked }
+  }
+  const dry = measure(level1)
+  const wet = measure({ ...level1, water })
+  assert.ok(Math.abs(wet.walked / dry.walked - 0.5) < 0.02)
+  assert.ok(Math.abs(dry.effort - 1) < 0.01 && Math.abs(wet.effort - 2) < 0.02)
+})
+
+test('el agua solo moja su cara del cubo', () => {
+  const water = level6.water!
+  assert.ok(depthAt(water, sunken) > 0)
+  for (const p of [level6.start, level6.goal, near, far]) assert.ok(depthAt(water, p) < 0)
+})
+
+test('el tramo marcado en rojo acierta dónde se acaba la batería, también en el agua', () => {
+  const game = new Game(level6)
+  game.walkTo(sunken)
+  assert.equal(game.reach, Infinity)
+  game.battery = 2.6
+  game.walkTo(sunken)
+  const { reach, remaining } = game
+  assert.ok(reach < remaining)
+  while (game.phase === 'playing') game.update(1 / 60)
+  assert.equal(game.phase, 'lost')
+  assert.ok(game.wading)
+  const walked = remaining - pathLength(new PathFinder(level6.surface).find(game.position, sunken))
+  assert.ok(Math.abs(walked - reach) < 0.1)
+})
+
+test('en el nivel del agua solo un orden da las tres estrellas, aunque se apure cada recogida', () => {
+  const orders = [[sunken, near, far], [sunken, far, near], [near, sunken, far], [near, far, sunken], [far, near, sunken]]
+  for (const order of orders) {
+    const game = new Game(level6)
+    for (const star of order) {
+      const i = level6.stars.indexOf(star)
+      game.walkTo(star)
+      while (game.path.length && !game.taken[i]) game.update(1 / 60)
+    }
+    follow(game, [level6.goal])
+    assert.ok(game.phase === 'lost' || game.stars < 3, `${order.map((star) => level6.stars.indexOf(star))} deja ${game.battery}`)
+  }
 })
 
 test('la plataforma encaja en la pared de las dos paradas sin atravesarla', () => {

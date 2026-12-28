@@ -1,8 +1,11 @@
 import { Vector3 } from 'three'
 import { meshSurface } from './mesh.ts'
+import { signedDistance } from './surface.ts'
 import type { Surface } from './surface.ts'
 
 const CELL = 0.21
+/** Al rodear una arista, los tramos rectos del camino se hunden un poco; más que esto es atravesar una pared. */
+const MAX_DEPTH = 0.12
 
 /** Busca el camino más corto sobre la superficie: Dijkstra en una malla y después se tensa como un hilo. */
 export class PathFinder {
@@ -30,12 +33,25 @@ export class PathFinder {
     if (from.distanceTo(to) < 0.3) return [from.clone(), to.clone()]
     const route = this.dijkstra(this.nearest(from), this.nearest(to))
     // Se sustituyen los extremos para no retroceder hasta el nodo más cercano.
-    let path = [from, ...route.slice(1, -1), to].map((p) => p.clone())
-    for (const count of [12, 24, 48]) {
-      path = resample(path, count)
-      this.tighten(path, count * 25)
+    const rough = [from, ...route.slice(1, -1), to].map((p) => p.clone())
+    // Empezar con pocos puntos es más rápido, pero en una pared fina el hilo puede acabar atravesándola.
+    for (const counts of [[12, 24, 48], [24, 48], [48, 48]]) {
+      let path = rough
+      for (const count of counts) {
+        path = resample(path, count)
+        this.tighten(path, count * 25)
+      }
+      if (!this.crossesWall(path)) return path
     }
-    return path
+    return resample(rough, 48).map((p) => this.surface.project(p).point)
+  }
+
+  /** Si algún tramo pasa por dentro de la forma en vez de ir por su superficie. */
+  private crossesWall(path: Vector3[]): boolean {
+    return path.some((p, i) => {
+      if (!i) return false
+      return [0.25, 0.5, 0.75].some((t) => signedDistance(this.surface, path[i - 1].clone().lerp(p, t)) < -MAX_DEPTH)
+    })
   }
 
   private tighten(path: Vector3[], iterations: number) {

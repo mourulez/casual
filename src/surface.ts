@@ -12,24 +12,31 @@ export interface Surface {
   project(p: Vector3): SurfacePoint
 }
 
-export class RoundedCube implements Surface {
+/** Distancia con signo a una forma: negativa por dentro. */
+export function signedDistance(surface: Surface, p: Vector3): number {
+  const { point, normal } = surface.project(p)
+  return p.clone().sub(point).dot(normal)
+}
+
+export class RoundedBox implements Surface {
   readonly half: Vector3
   readonly radius: number
 
-  constructor(half: number, radius: number) {
-    this.half = new Vector3().setScalar(half)
+  constructor(half: Vector3, radius: number) {
+    this.half = half
     this.radius = radius
   }
 
   project(p: Vector3): SurfacePoint {
-    const core = this.half.x - this.radius
-    const inner = p.clone().clampScalar(-core, core)
+    const core = this.half.clone().subScalar(this.radius)
+    const inner = p.clone().clamp(core.clone().negate(), core)
     const normal = p.clone().sub(inner)
     if (normal.lengthSq() < 1e-12) {
       // Dentro del núcleo: se sale por la cara más cercana.
-      const axis = (['x', 'y', 'z'] as const).reduce((a, b) => (Math.abs(p[b]) > Math.abs(p[a]) ? b : a))
+      const gap = (axis: 'x' | 'y' | 'z') => core[axis] - Math.abs(p[axis])
+      const axis = (['x', 'y', 'z'] as const).reduce((a, b) => (gap(b) < gap(a) ? b : a))
       const sign = p[axis] < 0 ? -1 : 1
-      inner[axis] = sign * core
+      inner[axis] = sign * core[axis]
       normal[axis] = sign
     }
     normal.normalize()
