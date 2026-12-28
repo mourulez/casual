@@ -1,5 +1,5 @@
 import {
-  Color, CylinderGeometry, Group, MathUtils, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SphereGeometry, Vector3,
+  CapsuleGeometry, Color, CylinderGeometry, Group, MathUtils, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SphereGeometry, Vector3,
 } from 'three'
 import type { Object3D } from 'three'
 import type { Level } from './level.ts'
@@ -30,7 +30,7 @@ const LOW = new Color('#ff7a5c')
 const SHOCK_TIME = 0.35
 const FLIGHT_TIME = 0.9
 
-export type Mood = 'normal' | 'asleep' | 'happy' | 'dead'
+export type Mood = 'normal' | 'asleep' | 'happy' | 'dead' | 'paused'
 
 interface Leg {
   /** Dirección de la pata respecto al cuerpo (z = delante). */
@@ -62,8 +62,12 @@ export class Robot {
 
   private readonly surface: Surface
   private readonly hazard: Level['hazard']
+  /** Símbolo de pausa que sustituye a los ojos. */
+  private readonly bars = new Group()
   private readonly body = new Group()
   private readonly eyes = new Group()
+  /** Ojos en «x», para cuando se queda sin batería. */
+  private readonly crosses = new Group()
   private readonly glow = new MeshStandardMaterial({ color: '#000', emissive: FULL.clone(), emissiveIntensity: 1 })
   private readonly legs: Leg[]
   private readonly up = new Vector3(0, 1, 0)
@@ -75,13 +79,13 @@ export class Robot {
   private nextBlink = 2
   private deadTime = 0
 
-  constructor({ surface, hazard }: Level) {
+  constructor({ surface, hazard }: Pick<Level, 'surface' | 'hazard'>) {
     this.surface = surface
     this.hazard = hazard
     const shell = new MeshStandardMaterial({ color: '#fff6ea', roughness: 0.35 })
     const dark = new MeshStandardMaterial({ color: '#2b3350', roughness: 0.25 })
     const accent = new MeshStandardMaterial({ color: '#ff8f70', roughness: 0.4 })
-    const add = (parent: Object3D, geometry: SphereGeometry | CylinderGeometry, material: MeshStandardMaterial) => {
+    const add = (parent: Object3D, geometry: SphereGeometry | CylinderGeometry | CapsuleGeometry, material: MeshStandardMaterial) => {
       const mesh = new Mesh(geometry, material)
       mesh.castShadow = true
       parent.add(mesh)
@@ -95,6 +99,7 @@ export class Robot {
     const visor = add(face, new SphereGeometry(BODY_RADIUS * 1.03, 40, 24, 0, Math.PI * 2, 0, 0.72), dark)
     visor.rotation.x = Math.PI / 2
     visor.scale.x = 1.12
+    const red = new MeshStandardMaterial({ color: '#000', emissive: '#ff2f45' })
     for (const x of [-1, 1]) {
       const eye = add(this.eyes, new SphereGeometry(0.043, 24, 16), this.glow)
       eye.castShadow = false
@@ -102,7 +107,25 @@ export class Robot {
       eye.rotation.y = x * 0.36
       eye.scale.set(0.85, 1.35, 0.4)
     }
-    face.add(this.eyes)
+    for (const x of [-1, 1]) {
+      const cross = new Group()
+      cross.position.set(x * 0.085, 0, 0.212)
+      cross.rotation.y = x * 0.36
+      for (const turn of [-1, 1]) {
+        const bar = add(cross, new CapsuleGeometry(0.018, 0.085, 6, 12), red)
+        bar.castShadow = false
+        bar.rotation.z = turn * Math.PI / 4
+      }
+      this.crosses.add(cross)
+    }
+    const calm = new MeshStandardMaterial({ color: '#000', emissive: FULL })
+    for (const x of [-1, 1]) {
+      const bar = add(this.bars, new CapsuleGeometry(0.024, 0.09, 6, 16), calm)
+      bar.castShadow = false
+      bar.position.set(x * 0.05, 0, 0.222)
+    }
+    this.crosses.visible = this.bars.visible = false
+    face.add(this.eyes, this.crosses, this.bars)
     this.body.add(face)
     add(this.body, new CylinderGeometry(0.01, 0.01, 0.12, 8), dark).position.set(0, 0.25, -0.05)
     add(this.body, new SphereGeometry(0.036, 20, 14), accent).position.set(0, 0.325, -0.05)
@@ -150,6 +173,9 @@ export class Robot {
   update(dt: number, look: Vector3) {
     this.time += dt
     this.turned = 0
+    this.crosses.visible = this.mood === 'asleep'
+    this.bars.visible = this.mood === 'paused'
+    this.eyes.visible = !this.crosses.visible && !this.bars.visible
     if (this.mood === 'dead') {
       this.die(dt)
       return
