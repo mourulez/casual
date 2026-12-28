@@ -1,6 +1,6 @@
 import type { WebGLProgramParametersWithUniforms } from 'three'
 import {
-  BufferGeometry, CircleGeometry, Color, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, Matrix4,
+  Box3, BufferGeometry, CircleGeometry, Color, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, Matrix4,
   LatheGeometry, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, RingGeometry, Vector2, Vector3,
 } from 'three'
 import { Flag } from './flag.ts'
@@ -104,6 +104,13 @@ export class World {
     this.object.add(this.flag.object, this.decal(goal.point, 0, 0.3, '#fff3cf'), this.decal(goal.point, 0.34, 0.39, '#fff3cf'))
 
     this.radius = this.shape.geometry.boundingSphere!.radius
+    if (this.gel) {
+      // El agua puede sobresalir: el conjunto se centra para que gire y quepa entero.
+      const all = [...points(this.shape.geometry), ...this.gel.open]
+      const center = new Box3().setFromPoints(all).getCenter(new Vector3())
+      this.object.position.copy(center).negate()
+      this.radius = Math.max(...all.map((p) => p.distanceTo(center)))
+    }
     if (level.platform) {
       this.radius = Math.max(this.radius, summit(level.platform).length() + RIDER_HEIGHT)
       this.platform = new Mesh(discGeometry(), new MeshStandardMaterial({ color: '#fff6ea', roughness: 0.45 }))
@@ -284,6 +291,10 @@ function paintHazard(shader: WebGLProgramParametersWithUniforms, alarm: { value:
       diffuseColor.rgb = mix(diffuseColor.rgb, deadlyColor, deadly);`)
     .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       totalEmissiveRadiance += vec3(1.0, 0.05, 0.08) * alarm * deadly * (1.0 - stripe * 0.7);`)
+}
+
+function points({ attributes: { position } }: BufferGeometry): Vector3[] {
+  return Array.from({ length: position.count }, (_, i) => new Vector3().fromBufferAttribute(position, i))
 }
 
 function shapeGeometry({ surface, hazard }: Level): BufferGeometry {

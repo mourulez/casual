@@ -1,7 +1,7 @@
 import { Vector3 } from 'three'
 import { PLATFORM_RADIUS, summit } from './platform.ts'
 import type { PlatformRoute } from './platform.ts'
-import { Basin, Horseshoe, Moebius, RoundedBox, stairs, TunnelDrop } from './surface.ts'
+import { Horseshoe, Moebius, RoundedBox, stairs, TunnelDrop } from './surface.ts'
 import type { Surface } from './surface.ts'
 import type { Water } from './water.ts'
 
@@ -114,20 +114,21 @@ const level5: Level = {
   view: [0.35, -0.35],
 }
 
-// Un cubo con una cara de agua: la pila deja sitio para que el robot se hunda entero y ande por el fondo.
-const basin = new Basin(1.6, 1.1, 1.3, 0.5, 0.25)
+// Un cubo macizo con un bloque de gelatina pegado a una cara, bastante grueso para que el robot se hunda entero.
+const jellied = new RoundedBox(new Vector3(1.4, 1.4, 1.4), 0.5)
 
 const level6: Level = {
-  surface: basin,
-  start: on(basin, 0.8, 1.6, 0),
-  goal: on(basin, 0.8, -1.6, 0.8),
+  surface: jellied,
+  start: on(jellied, 0.7, 1.4, 0),
+  goal: on(jellied, 0.7, -1.4, 0.5),
   // Al empezar se ven la del agua y la de la derecha; la buena para ir primero está escondida a la izquierda.
-  stars: [on(basin, 0.2, -0.2, 0.3), on(basin, 1.6, -0.8, 0), on(basin, -1.6, 0.8, 0.8)],
-  // La mejor ruta con las tres estrellas cruza el agua de izquierda a derecha y gasta 12,7; las otras, más de 14,9 aunque se apure cada recogida.
-  battery: 14.6,
-  // Asoma un poco sobre el borde, como un flan; los lados y el fondo quedan enterrados en el cubo.
-  water: { shape: new RoundedBox(new Vector3(1.32, 1.32, 0.78), 0.3), center: new Vector3(0, 0, 0.88) },
-  view: [0.45, -0.4],
+  stars: [on(jellied, -0.4, 0.3, 1.4), on(jellied, 1.4, -0.7, 0), on(jellied, -1.4, 0.7, 0.5)],
+  // La mejor ruta con las tres estrellas cruza el agua de izquierda a derecha y gasta 11,4; las otras, más de
+  // 13,4 aunque se apure cada recogida.
+  battery: 13.1,
+  // La parte de atrás queda enterrada en el cubo.
+  water: { shape: new RoundedBox(new Vector3(1.33, 1.33, 0.8), 0.4), center: new Vector3(0, 0, 1.6) },
+  view: [0.45, -0.65],
 }
 
 export const levels = [level1, level2, level3, level4, level5, level6]

@@ -1,15 +1,16 @@
 import {
-  BufferGeometry, Float32BufferAttribute, FramebufferTexture, Group, InstancedMesh, LinearFilter, Matrix4, Mesh, MeshBasicMaterial,
+  BackSide, BufferGeometry, Float32BufferAttribute, FramebufferTexture, Group, InstancedMesh, LinearFilter, Matrix4, Mesh, MeshBasicMaterial,
   NoBlending, Quaternion, ShaderMaterial, SphereGeometry, Vector2, Vector3,
 } from 'three'
 import type { WebGLProgramParametersWithUniforms, WebGLRenderer } from 'three'
 import { meshSurface } from './mesh.ts'
+import type { SurfaceMesh } from './mesh.ts'
 import { signedDistance } from './surface.ts'
 import type { Surface, SurfacePoint } from './surface.ts'
 
 /**
- * Agua que no se derrama, como gelatina. Vale cualquier forma cerrada; lo que quede enterrado en la
- * forma del nivel no se ve.
+ * Agua que no se derrama, como gelatina. Es un volumen con sus propios límites: vale cualquier forma
+ * cerrada, puede sobresalir y no cambia por dónde se pisa. Lo que quede enterrado en la forma del nivel no se ve.
  */
 export interface Water {
   shape: Surface
@@ -40,6 +41,8 @@ export class Gel {
   readonly object = new Group()
   /** Segundos; lo comparten el sombreador del agua y el de lo que hay bajo ella. */
   readonly time = { value: 0 }
+  /** Puntos de la superficie del agua que quedan al aire. */
+  readonly open: Vector3[]
 
   private readonly water: Water
   private readonly material: ShaderMaterial
@@ -66,10 +69,12 @@ export class Gel {
     geometry.setAttribute('position', new Float32BufferAttribute(places.flatMap((p) => p.toArray()), 3))
     geometry.setAttribute('normal', new Float32BufferAttribute(vertices.flatMap((v) => v.normal.toArray()), 3))
     geometry.setAttribute('shore', new Float32BufferAttribute(shore, 1))
+    geometry.setAttribute('curve', new Float32BufferAttribute(curvature(vertices, quads, cell), 1))
     // Lo enterrado no se dibuja nunca: se quita para no gastar en ello.
     const seen = quads.filter((quad) => quad.some((i) => shore[i] > -cell))
     geometry.setIndex(seen.flatMap(([a, b, c, d]) => [a, b, c, a, c, d]))
-    addWetness(ground, water, places.filter((_, i) => shore[i] > 0))
+    this.open = places.filter((_, i) => shore[i] > 0)
+    addWetness(ground, water, this.open)
 
     this.material = new ShaderMaterial({
       vertexShader: WAVES + VERTEX,
@@ -88,11 +93,23 @@ export class Gel {
         stir: { value: 0 },
       },
     })
+    // El lado de dentro de la pared del fondo da cuerpo al agua donde detrás solo hay aire.
+    const inside = new Mesh(geometry, new ShaderMaterial({
+      vertexShader: WAVES + VERTEX,
+      fragmentShader: INSIDE,
+      side: BackSide,
+      transparent: true,
+      depthWrite: false,
+      uniforms: this.material.uniforms,
+    }))
     const mesh = new Mesh(geometry, this.material)
-    mesh.frustumCulled = false
+    inside.frustumCulled = mesh.frustumCulled = false
+    // Primero el fondo, para que la superficie lo refracte también.
+    inside.renderOrder = 1
+    mesh.renderOrder = 2
     mesh.onBeforeRender = (renderer) => this.copyBehind(renderer)
     this.spheres.frustumCulled = false
-    this.object.add(mesh, this.spheres)
+    this.object.add(inside, mesh, this.spheres)
     this.scatter(surface)
     this.poseBubbles()
   }
@@ -187,6 +204,24 @@ export class Gel {
   }
 }
 
+/** Lo que gira la superficie en cada vértice respecto a sus vecinos: 0 en lo plano y cerca de 1 en los cantos. */
+function curvature(vertices: SurfacePoint[], quads: SurfaceMesh['quads'], cell: number): number[] {
+  const curve = vertices.map(() => 0)
+  for (const [a, b, c, d] of quads) {
+    for (const [i, j] of [[a, c], [b, d]]) {
+      const turn = (vertices[i].normal.angleTo(vertices[j].normal) / cell) * 0.35
+      curve[i] = Math.max(curve[i], Math.min(1, turn))
+      curve[j] = Math.max(curve[j], Math.min(1, turn))
+    }
+  }
+  return curve
+}
+
+/** Red de luz que se mueve, a partir de un punto `q`. */
+const NET = /* glsl */ `
+      for (int i = 0; i < 3; i++) q += sin(q.yzx * 1.3 + time * vec3(0.7, 0.9, 0.6) + float(i)) * 0.55;
+      float net = pow(1.0 - abs(sin(q.x + q.y + q.z)), 5.0);`
+
 /** Guarda en cada vértice si está bajo el agua (`wet`) y a cuánto queda la superficie que se ve (`murk`). */
 function addWetness(ground: BufferGeometry, water: Water, open: Vector3[]) {
   const position = ground.attributes.position
@@ -227,8 +262,7 @@ export function paintWet(shader: WebGLProgramParametersWithUniforms, time: { val
       diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.1, 0.62, 0.68), vec3(0.01, 0.13, 0.3), deep), under);`)
     .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       vec3 q = vPlace * 3.2;
-      for (int i = 0; i < 3; i++) q += sin(q.yzx * 1.3 + time * vec3(0.7, 0.9, 0.6) + float(i)) * 0.55;
-      float net = pow(1.0 - abs(sin(q.x + q.y + q.z)), 5.0);
+${NET}
       totalEmissiveRadiance += vec3(0.1, 0.5, 0.5) * net * under * (1.0 - deep * 0.6);`)
 }
 
@@ -265,6 +299,8 @@ const WAVES = /* glsl */ `
 `
 
 const VERTEX = /* glsl */ `
+  attribute float curve;
+  varying float vCurve;
   attribute float shore;
   varying float vShore;
   varying vec3 vPlace;
@@ -273,6 +309,7 @@ const VERTEX = /* glsl */ `
 
   void main() {
     vShore = shore;
+    vCurve = curve;
     vPlace = position;
     vNormal = normal;
     vec4 place = modelViewMatrix * vec4(position + normal * waves(position).w, 1.0);
@@ -281,7 +318,19 @@ const VERTEX = /* glsl */ `
   }
 `
 
+const INSIDE = /* glsl */ `
+  uniform float time;
+  varying vec3 vPlace;
+
+  void main() {
+    vec3 q = vPlace * 3.2;
+${NET}
+    gl_FragColor = vec4(vec3(0.1, 0.42, 0.56) + vec3(0.1, 0.4, 0.4) * net, 0.72);
+  }
+`
+
 const FRAGMENT = /* glsl */ `
+  varying float vCurve;
   uniform sampler2D behind;
   uniform vec2 resolution;
   uniform mat3 normalMatrix;
@@ -307,13 +356,18 @@ const FRAGMENT = /* glsl */ `
 
     // Tinte ligero: el robot conserva sus colores y destaca sobre el fondo, que es oscuro.
     float fresnel = pow(1.0 - max(0.0, dot(n, view)), 3.0);
-    float body = 0.14 + 0.5 * fresnel;
+    // Las caras que miran a la luz son más lechosas: así se lee el bloque y no solo lo de dentro.
+    vec3 sun = normalize(vec3(-0.35, 0.8, 0.45));
+    float lit = dot(smoothNormal, sun);
+    float body = 0.12 + 0.5 * fresnel + 0.3 * smoothstep(0.45, 0.95, lit);
     color = color * vec3(0.92, 0.98, 1.0) * (1.0 - body) + vec3(0.32, 0.88, 0.9) * body;
     float alpha = middle.a * (1.0 - body) + body;
 
     // Brillos de borde nítido, como en un caramelo.
     vec3 halfway = normalize(view + normalize(vec3(-0.35, 0.62, 0.7)));
     float shine = smoothstep(0.982, 0.99, dot(n, halfway));
+    // Los cantos curvos son más claros: dibujan el bloque se mire por donde se mire.
+    shine = max(shine, 0.4 * smoothstep(0.45, 0.85, vCurve));
     // Orilla: contra la forma y alrededor del robot si asoma.
     float edge = 1.0 - smoothstep(0.02, 0.05, vShore);
     float ring = abs(distance(vPlace, robot) - ${BODY_SIZE.toFixed(2)});

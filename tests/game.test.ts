@@ -6,7 +6,7 @@ import type { Level } from '../src/level.ts'
 import { levels } from '../src/level.ts'
 import { meshSurface } from '../src/mesh.ts'
 import { PathFinder, pathLength } from '../src/path.ts'
-import { Moebius, RoundedBox, TunnelDrop } from '../src/surface.ts'
+import { Moebius, RoundedBox, signedDistance, TunnelDrop } from '../src/surface.ts'
 import { depthAt } from '../src/water.ts'
 import { MESH_CELL } from '../src/world.ts'
 
@@ -169,6 +169,20 @@ test('la cinta se proyecta bien y tiene una sola cara', () => {
   const [here, other, again] = [0, 1, 2].map((turns) => ribbon.project(ribbon.at(turns)))
   assert.ok(here.normal.dot(other.normal) < -0.999)
   assert.ok(here.point.distanceTo(again.point) < 1e-6)
+})
+
+test('ningún camino atraviesa la forma, aunque sea fina', () => {
+  const tablet = new RoundedBox(new Vector3(2.5, 2.5, 0.25), 0.2)
+  const finder = new PathFinder(tablet)
+  for (const x of [-0.6, 0, 0.6]) {
+    // De una cara a la otra hay que rodear el canto.
+    const [front, back] = [0.25, -0.25].map((z) => tablet.project(new Vector3(x, 0, z)).point)
+    const path = finder.find(front, back)
+    assert.ok(pathLength(path) > 4.5)
+    for (let i = 1; i < path.length; i++) {
+      assert.ok(signedDistance(tablet, path[i - 1].clone().lerp(path[i], 0.5)) > -0.05)
+    }
+  }
 })
 
 test('la gota se proyecta bien, también en el túnel y en sus bocas', () => {
@@ -376,17 +390,6 @@ test('quedarse sin batería al subir se puede recargar y seguir', () => {
   assert.ok(game.position.equals(level5.start))
 })
 
-test('la pila se proyecta bien, también en su borde y en sus rincones', () => {
-  const { surface } = level6
-  for (const { point, normal } of meshSurface(surface, 0.15).vertices) {
-    for (const height of [-0.1, 0.2, 0.35]) {
-      const on = surface.project(point.clone().addScaledVector(normal, height))
-      assert.ok(on.point.distanceTo(point) < 1e-6)
-      assert.ok(on.normal.distanceTo(normal) < 1e-6)
-    }
-  }
-})
-
 test('bajo el agua va a la mitad de velocidad y cada paso gasta el doble', () => {
   const water = { shape: new RoundedBox(new Vector3(3, 3, 3), 0.5), center: new Vector3() }
   const measure = (level: Level) => {
@@ -404,7 +407,7 @@ test('bajo el agua va a la mitad de velocidad y cada paso gasta el doble', () =>
   assert.ok(Math.abs(dry.effort - 1) < 0.01 && Math.abs(wet.effort - 2) < 0.02)
 })
 
-test('el agua de la pila solo moja la pila', () => {
+test('el agua solo moja su cara del cubo', () => {
   const water = level6.water!
   assert.ok(depthAt(water, sunken) > 0)
   for (const p of [level6.start, level6.goal, near, far]) assert.ok(depthAt(water, p) < 0)
@@ -425,7 +428,7 @@ test('el tramo marcado en rojo acierta dónde se acaba la batería, también en 
   assert.ok(Math.abs(walked - reach) < 0.1)
 })
 
-test('en el cubo de agua solo un orden da las tres estrellas, aunque se apure cada recogida', () => {
+test('en el nivel del agua solo un orden da las tres estrellas, aunque se apure cada recogida', () => {
   const orders = [[sunken, near, far], [sunken, far, near], [near, sunken, far], [near, far, sunken], [far, near, sunken]]
   for (const order of orders) {
     const game = new Game(level6)
