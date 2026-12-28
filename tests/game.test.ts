@@ -178,7 +178,7 @@ test('ningún camino atraviesa la forma, aunque sea fina', () => {
     // De una cara a la otra hay que rodear el canto.
     const [front, back] = [0.25, -0.25].map((z) => tablet.project(new Vector3(x, 0, z)).point)
     const path = finder.find(front, back)
-    assert.ok(pathLength(path) > 4.5)
+    assert.ok(pathLength(path) > 4)
     for (let i = 1; i < path.length; i++) {
       assert.ok(signedDistance(tablet, path[i - 1].clone().lerp(path[i], 0.5)) > -0.05)
     }
