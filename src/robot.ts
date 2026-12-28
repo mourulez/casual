@@ -1,5 +1,5 @@
 import {
-  CapsuleGeometry, Color, CylinderGeometry, Euler, Group, MathUtils, Matrix4, Mesh, MeshStandardMaterial, Plane, Quaternion, SphereGeometry, Vector3,
+  CapsuleGeometry, Color, CylinderGeometry, Euler, Group, MathUtils, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, Plane, Quaternion, SphereGeometry, Vector3,
 } from 'three'
 import type { Object3D } from 'three'
 import type { Level } from './level.ts'
@@ -341,9 +341,9 @@ function stretch(mesh: Mesh, from: Vector3, to: Vector3) {
   mesh.quaternion.setFromUnitVectors(Y, dir.divideScalar(length))
 }
 
-/** Parte de un dibujo de la cara: brilla con su color, como en una pantalla. */
+/** Parte de un dibujo de la cara: color plano, sin luces ni reflejos, como en una pantalla. */
 function lit(geometry: SphereGeometry | CapsuleGeometry, color: string): Mesh {
-  return new Mesh(geometry, new MeshStandardMaterial({ color: '#000', roughness: 0.6, emissive: color }))
+  return new Mesh(geometry, new MeshBasicMaterial({ color }))
 }
 
 /** Pone un dibujo en el sitio de cada ojo. */
@@ -393,15 +393,11 @@ function skulls(): Group {
       skull.add(mesh)
     }
     const bone = '#fff1dc'
-    const hole = '#2b2140'
+    const hole = '#2b3350'
     part(0.058, bone, [0, 0.014, 0], [1.08, 0.95, 0.4])
     // Tres dientes redondos.
     for (const x of [-1, 0, 1]) part(0.0155, bone, [x * 0.021, -0.046, 0.002], [0.85, 1.25, 0.8])
-    for (const x of [-1, 1]) {
-      part(0.0195, hole, [x * 0.026, 0.006, 0.019], [0.9, 1.15, 0.5])
-      // Un brillo en cada ojo les quita el miedo.
-      part(0.0055, bone, [x * 0.026 + 0.006, 0.015, 0.029], [1, 1, 0.5])
-    }
+    for (const x of [-1, 1]) part(0.0195, hole, [x * 0.026, 0.006, 0.019], [0.9, 1.15, 0.5])
     part(0.0065, hole, [0, -0.02, 0.021], [1.2, 0.9, 0.5])
     return skull
   })
