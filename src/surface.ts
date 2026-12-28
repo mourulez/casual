@@ -275,3 +275,126 @@ const TWIST = 0.5
 function twistAt(angle: number): number {
   return (angle - Math.PI / 2) * TWIST
 }
+
+/**
+ * Gota de pie (la punta hacia +y) con un túnel redondo que atraviesa su bola de lado a lado.
+ *
+ * Es un núcleo de bordes vivos engordado `edge` unidades, así que las bocas quedan redondeadas y la
+ * proyección es exacta: al punto más cercano de la gota, de la pared del túnel o del borde de una boca.
+ */
+export class TunnelDrop implements Surface {
+  readonly half: Vector3
+  /** Centro de la bola, por donde pasa el túnel. */
+  readonly center: Vector3
+  private readonly along: Vector3
+  private readonly up: Vector3
+  private readonly side: Vector3
+  private readonly edge: number
+  private readonly tunnel: number
+  private readonly ball: number
+  private readonly height: number
+  /** Seno y tangente de la inclinación del cono que une la bola con la punta. */
+  private readonly sin: number
+  private readonly tan: number
+
+  /** `height` va del centro de la bola al de la punta; `tilt` es lo que sube el túnel hacia +x, en radianes. */
+  constructor(ball: number, tip: number, height: number, tunnel: number, tilt: number, edge: number) {
+    this.edge = edge
+    this.tunnel = tunnel + edge
+    this.ball = ball - edge
+    this.height = height
+    this.sin = (ball - tip) / height
+    this.tan = this.sin / Math.sqrt(1 - this.sin ** 2)
+    this.along = new Vector3(Math.cos(tilt), Math.sin(tilt), 0)
+    this.up = new Vector3(-Math.sin(tilt), Math.cos(tilt), 0)
+    this.side = new Vector3(0, 0, 1)
+    this.half = new Vector3(ball, (ball + height + tip) / 2, ball)
+    this.center = new Vector3(0, ball - this.half.y, 0)
+  }
+
+  /** Punto de la pared del túnel: `t` es la distancia al centro y `angle` se mide desde el techo. */
+  inside(t: number, angle: number): Vector3 {
+    return this.project(this.wall(t, angle, this.tunnel - this.edge).add(this.center)).point
+  }
+
+  /** Si un punto de la superficie está dentro del túnel y no en el exterior de la gota. */
+  isInside(p: Vector3): boolean {
+    const q = p.clone().sub(this.center)
+    const t = q.dot(this.along)
+    return q.addScaledVector(this.along, -t).length() < this.tunnel && Math.abs(t) < this.ball
+  }
+
+  project(p: Vector3): SurfacePoint {
+    const q = p.clone().sub(this.center)
+    const t = q.dot(this.along)
+    const angle = Math.atan2(q.dot(this.side), q.dot(this.up))
+    const radius = q.clone().addScaledVector(this.along, -t).length()
+    const skin = this.nearestSkin(q)
+    const skinPoint = q.clone().addScaledVector(skin.normal, -skin.distance)
+    const skinRadius = skinPoint.clone().addScaledVector(this.along, -skinPoint.dot(this.along)).length()
+    const wallPoint = this.wall(t, angle, this.tunnel)
+    const wallNormal = this.wall(0, angle, -1)
+    const onSkin = skinRadius >= this.tunnel
+    const onWall = this.nearestSkin(wallPoint).distance <= 0
+
+    let point: Vector3
+    let normal: Vector3
+    if (onWall && (radius < this.tunnel || (skin.distance < 0 && radius - this.tunnel < -skin.distance))) {
+      point = wallPoint
+      normal = wallNormal
+    } else if (onSkin) {
+      point = skinPoint
+      normal = skin.normal
+    } else {
+      point = this.nearestRim(q, angle, t < 0 ? -1 : 1)
+      normal = q.sub(point)
+      if (normal.lengthSq() < 1e-12) normal.copy(skin.normal).add(wallNormal)
+      normal.normalize()
+    }
+    return { point: point.addScaledVector(normal, this.edge).add(this.center), normal }
+  }
+
+  private wall(t: number, angle: number, radius: number): Vector3 {
+    return this.along.clone().multiplyScalar(t)
+      .addScaledVector(this.up, Math.cos(angle) * radius)
+      .addScaledVector(this.side, Math.sin(angle) * radius)
+  }
+
+  /** Distancia con signo al núcleo de la gota sin túnel: la envuelven esferas que menguan hacia la punta. */
+  private nearestSkin(q: Vector3): { distance: number; normal: Vector3 } {
+    const s = Math.max(0, Math.min(this.height, q.y - Math.hypot(q.x, q.z) * this.tan))
+    const normal = new Vector3(q.x, q.y - s, q.z)
+    const length = normal.length()
+    if (length < 1e-9) normal.set(0, 1, 0)
+    else normal.divideScalar(length)
+    return { distance: length - (this.ball - s * this.sin), normal }
+  }
+
+  /** Punto más cercano del borde de una boca, donde la pared del túnel corta la gota. */
+  private nearestRim(q: Vector3, start: number, mouth: number): Vector3 {
+    let t = mouth * (this.ball + this.height)
+    // Punto del borde en un ángulo, y derivada de la distancia a `q` al recorrerlo.
+    const rim = (angle: number) => {
+      let point = this.wall(t, angle, this.tunnel)
+      let skin = this.nearestSkin(point)
+      for (let i = 0; i < 20 && Math.abs(skin.distance) > 1e-12; i++) {
+        t -= skin.distance / skin.normal.dot(this.along)
+        point = this.wall(t, angle, this.tunnel)
+        skin = this.nearestSkin(point)
+      }
+      const tangent = this.wall(0, angle + Math.PI / 2, this.tunnel)
+      tangent.addScaledVector(this.along, -tangent.dot(skin.normal) / this.along.dot(skin.normal))
+      return { point, slope: tangent.dot(point.clone().sub(q)) }
+    }
+    let angle = start
+    let here = rim(angle)
+    for (let i = 0; i < 12; i++) {
+      const bend = Math.abs(rim(angle + 1e-4).slope - here.slope) / 1e-4
+      const step = Math.max(-0.3, Math.min(0.3, here.slope / Math.max(bend, 0.05)))
+      angle -= step
+      here = rim(angle)
+      if (Math.abs(step) < 1e-9) break
+    }
+    return here.point
+  }
+}

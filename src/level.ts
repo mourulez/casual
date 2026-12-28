@@ -1,5 +1,5 @@
 import { Vector3 } from 'three'
-import { Moebius, RoundedCube, stairs } from './surface.ts'
+import { Moebius, RoundedCube, stairs, TunnelDrop } from './surface.ts'
 import type { Surface } from './surface.ts'
 
 export interface Level {
@@ -63,4 +63,18 @@ const level3: Level = {
   view: [0.2, -0.45],
 }
 
-export const levels = [level1, level2, level3]
+// El túnel sube de izquierda a derecha y deja sitio para que el robot quepa de pie.
+const drop = new TunnelDrop(1.7, 0.36, 2.1, 0.6, 0.35, 0.35)
+
+const level4: Level = {
+  surface: drop,
+  start: on(drop, 0.15, 0.1, 1.6),
+  goal: on(drop, -0.95, -0.5, -1.35),
+  lights: [on(drop, 0.32, 1.9, 0), drop.inside(0.12, 1.9), on(drop, -0.42, -1.97, -0.42)],
+  // La mejor ruta con las tres luces mide 9,5 y cruza el túnel; la siguiente, 12.
+  battery: 11.5,
+  // De frente no se ve ninguna boca: el túnel se descubre al girar la gota.
+  view: [0.2, 0],
+}
+
+export const levels = [level1, level2, level3, level4]
