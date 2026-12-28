@@ -10,6 +10,7 @@ import { levels } from './level.ts'
 import { Portrait } from './portrait.ts'
 import { Robot } from './robot.ts'
 import { World } from './world.ts'
+import type { Target } from './world.ts'
 
 const LOW_BATTERY = 0.25
 /** Hueco alrededor de la forma para que el robot quepa en pantalla al asomarse por el borde. */
@@ -50,25 +51,30 @@ let { game, world, robot } = build()
 const raycaster = new Raycaster()
 const controls = new Controls(renderer.domElement, pivot, (x, y) => {
   raycaster.setFromCamera(new Vector2((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2), camera)
-  const hit = raycaster.intersectObject(world.shape)[0]
-  const target = pickPending(x, y, hit ? FINGER_ON_SHAPE : FINGER_OUTSIDE) ?? (hit && world.object.worldToLocal(hit.point))
+  const hit = raycaster.intersectObjects(solids(), false)[0]
+  const touched = hit && (hit.object === world.platform ? 'platform' : world.object.worldToLocal(hit.point))
+  const target = pickPending(x, y, hit ? FINGER_ON_SHAPE : FINGER_OUTSIDE) ?? touched
   if (!target || game.phase !== 'playing') return
   if (target === game.level.goal) world.nudgeFlag(NUDGE.clone().transformDirection(world.object.matrixWorld.clone().invert()))
-  game.walkTo(target)
-  world.showPath(game.path, game.battery, game.hazardAhead)
+  if (target === 'platform') game.board()
+  else game.walkTo(target)
+  if (game.path.length) world.showPath(game.path, game.reach, game.hazardAhead)
+  else world.hidePath()
   $('#hint').classList.add('off')
 })
 
+const solids = () => (world.platform ? [world.shape, world.platform] : [world.shape])
+
 /** La estrella o la bandera visible más cercana al dedo: sobresalen de la superficie, así que el toque puede caer detrás o fuera de la forma. */
-function pickPending(x: number, y: number, reach: number): Vector3 | undefined {
-  let best: Vector3 | undefined
+function pickPending(x: number, y: number, reach: number): Target | undefined {
+  let best: Target | undefined
   for (const { seen, point } of world.pending) {
     const place = world.object.localToWorld(seen.clone())
     const screen = place.clone().project(camera)
     const distance = Math.hypot(((screen.x + 1) / 2) * innerWidth - x, ((1 - screen.y) / 2) * innerHeight - y)
     if (distance >= reach) continue
     raycaster.setFromCamera(new Vector2(screen.x, screen.y), camera)
-    const cover = raycaster.intersectObject(world.shape)[0]
+    const cover = raycaster.intersectObjects(solids(), false)[0]
     if (cover && cover.distance < raycaster.ray.origin.distanceTo(place) - 0.12) continue
     best = point
     reach = distance
@@ -186,6 +192,7 @@ function restart() {
   clearTimeout(resultTimer)
   shown = 'playing'
   game.reset()
+  robot.surface = game.footing
   robot.place(game.level.start, new Vector3(0.3, 0, 1))
   world.hidePath()
   world.reset()
@@ -237,16 +244,19 @@ function update(dt: number) {
   }
 
   // Caminando mira hacia donde va; quieto, se gira hacia la cámara.
-  const look = game.path.length
-    ? game.path[Math.min(3, game.path.length - 1)].clone().sub(game.position)
+  const look = game.ahead
+    ? game.ahead.clone().sub(game.position)
     : world.object.worldToLocal(camera.position.clone()).sub(game.position)
+  robot.surface = game.footing
+  robot.carry(game.carried)
   robot.position.copy(game.position)
   robot.charge = game.charge
   robot.doomed = game.hazardAhead < Infinity
   if (look.lengthSq() > 1e-8) look.normalize()
   robot.update(dt, look)
   game.turn(robot.turned)
-  world.update(dt, game.position)
+  if (game.platform) world.movePlatform(game.platform, game.missed, dt)
+  world.update(dt, game.footing.project(game.position))
   updateBattery()
 }
 
@@ -260,7 +270,7 @@ function resize() {
   const size = Math.min(innerWidth, bottom - margin)
   const center = Math.min(innerHeight / 2, bottom - size / 2)
   const angle = Math.atan((size / innerHeight) * Math.tan(MathUtils.degToRad(camera.fov / 2)))
-  camera.position.z = (world.shape.geometry.boundingSphere!.radius + VIEW_MARGIN) / Math.sin(angle)
+  camera.position.z = (world.radius + VIEW_MARGIN) / Math.sin(angle)
   camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight / 2 - center, innerWidth, innerHeight)
   camera.updateProjectionMatrix()
 }

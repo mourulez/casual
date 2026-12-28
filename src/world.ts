@@ -1,20 +1,29 @@
 import {
   BufferGeometry, CircleGeometry, Color, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, Matrix4,
-  Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, RingGeometry, Vector3,
+  LatheGeometry, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, RingGeometry, Vector2, Vector3,
 } from 'three'
 import { Flag } from './flag.ts'
 import type { Level } from './level.ts'
 import { meshSurface } from './mesh.ts'
 import { pathLength, pointAlong } from './path.ts'
+import { PLATFORM_EDGE, PLATFORM_RADIUS, summit } from './platform.ts'
+import type { Platform } from './platform.ts'
 import { Star } from './star.ts'
-import type { Surface } from './surface.ts'
+import type { Surface, SurfacePoint } from './surface.ts'
 
 const Z = new Vector3(0, 0, 1)
 const DOT_SPACING = 0.17
 const MAX_DOTS = 80
+/** Una estrella a más distancia que esta de la superficie flota en el aire. */
+const FLOATING = 0.2
+/** Lo que asoma el robot por encima de la plataforma. */
+const RIDER_HEIGHT = 0.7
 export const MESH_CELL = 0.085
 /** Rojo de lo que acaba con el robot: zonas de muerte y tramos sin batería. */
 const DEADLY = '#e0344a'
+const RIM_ON = new Color('#2fd6a8')
+const RIM_MISSED = new Color(DEADLY)
+const RIM_OFF = new Color('#c9c3d6')
 // Un color por cara ayuda a orientarse al girar la forma.
 const FACES: [Vector3, Color][] = [
   [new Vector3(0, 1, 0), new Color('#9fd8c4')],
@@ -25,13 +34,23 @@ const FACES: [Vector3, Color][] = [
   [new Vector3(-1, 0, 0), new Color('#86b8de')],
 ]
 
+/** Un destino: un punto de la forma o la plataforma. */
+export type Target = Vector3 | 'platform'
+
 /** La forma y todo lo que hay sobre ella, salvo el robot. */
 export class World {
   readonly object = new Group()
   readonly shape: Mesh<BufferGeometry, MeshStandardMaterial>
 
+  readonly platform?: Mesh<BufferGeometry, MeshStandardMaterial>
+  /** Radio de la esfera que envuelve la forma y el viaje de la plataforma. */
+  readonly radius: number
+
   private readonly surface: Surface
+  private readonly rim?: Mesh<RingGeometry, MeshBasicMaterial>
   private readonly stars: Star[]
+  /** Las que flotan en el aire. */
+  private readonly floating = new Set<Star>()
   private readonly flag: Flag
   private readonly goal: Vector3
   private readonly marker: Mesh<BufferGeometry, MeshBasicMaterial>
@@ -43,6 +62,8 @@ export class World {
   /** El camino marcado acaba en una zona de muerte. */
   private warning = false
   private celebrating = false
+  /** Aviso de que el robot ha perdido la plataforma, de 1 a 0. */
+  private missed = 0
 
   constructor(level: Level) {
     const surface = (this.surface = level.surface)
@@ -59,6 +80,12 @@ export class World {
 
     this.stars = level.stars.map((at) => {
       const { point, normal } = surface.project(at)
+      if (at.distanceTo(point) > FLOATING) {
+        const star = new Star(at.clone(), new Vector3(0, 1, 0))
+        this.floating.add(star)
+        this.object.add(star.mesh)
+        return star
+      }
       const star = new Star(point, normal)
       this.object.add(star.mesh, this.decal(point, 0.15, 0.2, '#fff3cf'))
       return star
@@ -68,6 +95,20 @@ export class World {
     this.goal = level.goal
     this.flag = new Flag(goal.point, goal.normal)
     this.object.add(this.flag.object, this.decal(goal.point, 0, 0.3, '#fff3cf'), this.decal(goal.point, 0.34, 0.39, '#fff3cf'))
+
+    this.radius = this.shape.geometry.boundingSphere!.radius
+    if (level.platform) {
+      this.radius = Math.max(this.radius, summit(level.platform).length() + RIDER_HEIGHT)
+      this.platform = new Mesh(discGeometry(), new MeshStandardMaterial({ color: '#fff6ea', roughness: 0.45 }))
+      this.platform.castShadow = true
+      this.platform.receiveShadow = true
+      const flat = PLATFORM_RADIUS - PLATFORM_EDGE
+      this.rim = new Mesh(new RingGeometry(flat - 0.07, flat, 64), new MeshBasicMaterial())
+      this.rim.rotation.x = -Math.PI / 2
+      this.rim.position.y = 0.006
+      this.platform.add(this.rim)
+      this.object.add(this.platform)
+    }
 
     this.marker = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ color: '#ffffff', side: DoubleSide }))
     this.marker.visible = false
@@ -85,10 +126,11 @@ export class World {
   }
 
   /** Lo que queda por alcanzar: dónde se ve y a qué punto de la superficie corresponde. */
-  get pending(): { seen: Vector3; point: Vector3 }[] {
+  get pending(): { seen: Vector3; point: Target }[] {
     const { object, handles } = this.flag
     const flag = handles.map((at) => ({ seen: at.clone().applyQuaternion(object.quaternion).add(object.position), point: this.goal }))
-    const stars = this.stars.filter((star) => !star.taken).map(({ mesh, point }) => ({ seen: mesh.position, point }))
+    const stars = this.stars.filter((star) => !star.taken)
+      .map((star) => ({ seen: star.mesh.position, point: this.floating.has(star) ? 'platform' as const : star.point }))
     return [...flag, ...stars]
   }
 
@@ -137,6 +179,13 @@ export class World {
     if (this.dots.instanceColor) this.dots.instanceColor.needsUpdate = true
   }
 
+  /** El aro se enciende cuando se puede subir y se apaga según se acaba la espera; en rojo, el robot la ha perdido. */
+  movePlatform({ position, waiting }: Platform, missed: boolean, dt: number) {
+    this.platform?.position.copy(position)
+    this.missed = missed ? 1 : Math.max(0, this.missed - dt / 0.6)
+    this.rim?.material.color.set(RIM_OFF).lerp(RIM_ON, Math.sqrt(waiting)).lerp(RIM_MISSED, this.missed)
+  }
+
   /** Borra los puntos que el robot ya ha recorrido. */
   trimPath(remaining: number) {
     this.dots.count = Math.min(this.dots.count, Math.max(0, Math.floor((remaining - 0.2) / DOT_SPACING)))
@@ -148,11 +197,11 @@ export class World {
     this.dots.count = 0
   }
 
-  /** `robot`: punto de la superficie en el que está. */
-  update(dt: number, robot: Vector3) {
+  /** `robot`: punto que pisa, en la forma o en la plataforma. */
+  update(dt: number, robot: SurfacePoint) {
     this.time += dt
     const ease = 1 - Math.exp(-6 * dt)
-    const { point, normal } = this.surface.project(robot)
+    const { point, normal } = robot
     for (const star of this.stars) star.update(dt, point, normal)
     this.flag.update(dt)
     const alarm = this.warning ? 0.75 + Math.sin(this.time * 14) * 0.25 : 0.12 + Math.sin(this.time * 2.4) * 0.08
@@ -234,4 +283,16 @@ function shapeGeometry({ surface, hazard }: Level): BufferGeometry {
   geometry.setIndex(quads.flatMap(([a, b, c, d]) => [a, b, c, a, c, d]))
   geometry.computeBoundingSphere()
   return geometry
+}
+
+/** Disco de canto redondo con la cara de arriba en y = 0. */
+function discGeometry(): LatheGeometry {
+  const profile = [new Vector2(0, -PLATFORM_EDGE * 2)]
+  for (let i = 0; i <= 12; i++) {
+    const angle = -Math.PI / 2 + (i * Math.PI) / 12
+    const radius = PLATFORM_RADIUS - PLATFORM_EDGE + Math.cos(angle) * PLATFORM_EDGE
+    profile.push(new Vector2(radius, (Math.sin(angle) - 1) * PLATFORM_EDGE))
+  }
+  profile.push(new Vector2(0, 0))
+  return new LatheGeometry(profile, 64)
 }

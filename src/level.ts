@@ -1,5 +1,7 @@
 import { Vector3 } from 'three'
-import { Moebius, RoundedCube, stairs, TunnelDrop } from './surface.ts'
+import { PLATFORM_RADIUS, summit } from './platform.ts'
+import type { PlatformRoute } from './platform.ts'
+import { Horseshoe, Moebius, RoundedCube, stairs, TunnelDrop } from './surface.ts'
 import type { Surface } from './surface.ts'
 
 export interface Level {
@@ -7,12 +9,14 @@ export interface Level {
   start: Vector3
   /** Dónde está la bandera. */
   goal: Vector3
-  /** Estrellas opcionales. */
+  /** Estrellas opcionales. Pueden flotar lejos de la superficie: entonces solo se alcanzan desde la plataforma. */
   stars: Vector3[]
   /** Distancia que el robot puede caminar con la batería llena. */
   battery: number
   /** Zonas de muerte: positivo en los puntos de la superficie que matan al robot y negativo fuera. */
   hazard?: (point: Vector3) => number
+  /** Plataforma que se desliza por el aire entre dos puntos de la forma. */
+  platform?: PlatformRoute
   /** Giro inicial de la forma (inclinación y rumbo). */
   view: [number, number]
 }
@@ -80,4 +84,31 @@ const level4: Level = {
   view: [0.2, 0],
 }
 
-export const levels = [level1, level2, level3, level4]
+// El hueco entre los brazos deja sitio a la plataforma en cada lado y al robot de pie en el fondo.
+const horseshoe = new Horseshoe(1.7, 0.47, 0.75, 0.3, 0.28)
+
+const dock = (side: number) => {
+  const inner = horseshoe.top(side, -0.47)
+  const edge = horseshoe.top(side, -0.15)
+  return { center: new Vector3(inner.x - side * (PLATFORM_RADIUS + 0.03), edge.y, 0), edge }
+}
+const bridge: PlatformRoute = { docks: [dock(-1), dock(1)], rise: 1 }
+
+const level5: Level = {
+  surface: horseshoe,
+  start: on(horseshoe, -1.4, -0.8, 0.9),
+  goal: on(horseshoe, 1.5, -1.5, 0),
+  stars: [
+    // Flota en lo más alto del viaje: se recoge al pasar.
+    summit(bridge).add(new Vector3(0, 0.3, 0)),
+    // Detrás del brazo del que sale el robot: hay que buscarla antes de subirse.
+    on(horseshoe, -1.5, -0.7, -0.9),
+    on(horseshoe, 2.1, -0.79, 0.1),
+  ],
+  // La mejor ruta con las tres estrellas mide 7,4; subirse lo primero, que es lo que pide el cuerpo, pasa de 12.
+  battery: 9.6,
+  platform: bridge,
+  view: [0.35, -0.35],
+}
+
+export const levels = [level1, level2, level3, level4, level5]

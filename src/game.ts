@@ -1,6 +1,8 @@
 import { Vector3 } from 'three'
 import type { Level } from './level.ts'
 import { PathFinder, pathLength, pointAlong } from './path.ts'
+import { join, Platform } from './platform.ts'
+import type { Surface } from './surface.ts'
 
 export type Phase = 'playing' | 'won' | 'lost' | 'dead'
 
@@ -13,6 +15,8 @@ const REACH = 0.45
 /** Las patas delanteras tocan una zona de muerte antes que el cuerpo. */
 const FEET = 0.32
 const HAZARD_STEP = 0.03
+/** Al subirse, la plataforma espera a que el robot recoja las patas de atrás. */
+const SETTLE = 0.35
 /** Batería por radián girado en el sitio: una vuelta entera gasta como caminar 0,1. */
 const TURN_COST = 0.1 / (Math.PI * 2)
 
@@ -33,13 +37,30 @@ export class Game {
   hazardAhead = Infinity
   /** La recarga de emergencia solo se puede usar una vez por intento. */
   recharged = false
+  readonly platform?: Platform
+  /** Va sobre la plataforma, o está subiendo o bajando de ella. */
+  aboard = false
+  /** En la última actualización ha llegado al borde sin plataforma a la que subir. */
+  missed = false
+  /** Lo que la plataforma ha movido al robot en la última actualización. */
+  readonly carried = new Vector3()
 
   private readonly finder: PathFinder
+  private readonly both?: Surface
   private speed = 0
+  /** El camino pendiente acaba subiendo a la plataforma. */
+  private boarding = false
+  /** Tramo recto entre la forma y la plataforma, que mientras tanto espera. */
+  private crossing: { path: Vector3[]; leaving: boolean } | null = null
+  private settling = 0
 
   constructor(level: Level) {
     this.level = level
     this.finder = new PathFinder(level.surface)
+    if (level.platform) {
+      this.platform = new Platform(level.platform)
+      this.both = join(level.surface, this.platform)
+    }
     this.reset()
   }
 
@@ -55,6 +76,28 @@ export class Game {
     return pathLength(this.path)
   }
 
+  /** Batería que queda para el camino pendiente, descontado lo que cuesta subir a la plataforma o bajar de ella. */
+  get reach(): number {
+    let cost = this.crossing ? pathLength(this.crossing.path) : 0
+    if (this.platform && (this.boarding || (this.aboard && !this.crossing?.leaving))) {
+      const { center, edge } = this.platform.route.docks[0]
+      cost += center.distanceTo(edge)
+    }
+    return this.battery - cost
+  }
+
+  /** Hacia dónde camina ahora mismo; nada si está quieto, aunque la plataforma lo lleve. */
+  get ahead(): Vector3 | undefined {
+    const path = this.crossing?.path ?? (this.aboard ? [] : this.path)
+    return path[Math.min(3, path.length - 1)]
+  }
+
+  /** Lo que pisa el robot. */
+  get footing(): Surface {
+    if (!this.aboard || !this.platform || !this.both) return this.level.surface
+    return this.crossing || this.settling > 0 ? this.both : this.platform
+  }
+
   reset() {
     this.phase = 'playing'
     this.recharged = false
@@ -64,6 +107,12 @@ export class Game {
     this.path = []
     this.hazardAhead = Infinity
     this.speed = 0
+    this.platform?.reset()
+    this.aboard = false
+    this.boarding = false
+    this.crossing = null
+    this.settling = 0
+    this.carried.set(0, 0, 0)
   }
 
   /** Sigue la partida donde se quedó, con un poco de batería. */
@@ -80,23 +129,110 @@ export class Game {
     const snap = pending
       .filter((p) => this.near(p, target, SNAP))
       .sort((a, b) => a.distanceTo(target) - b.distanceTo(target))[0]
-    this.path = this.finder.find(this.position, snap ?? target)
-    this.hazardAhead = this.findHazard()
+    // Desde la plataforma, el camino empieza donde se va a bajar.
+    const from = this.aboard && this.platform ? this.platform.route.docks[this.platform.next].edge : this.position
+    this.setPath(this.finder.find(from, snap ?? target), false)
+  }
+
+  /** Va a la parada más cercana y se sube si la plataforma está o está llegando. */
+  board() {
+    if (this.phase !== 'playing' || !this.platform) return
+    if (this.aboard) {
+      // Ya está arriba: se queda, salvo que ya haya empezado a bajarse.
+      if (!this.crossing?.leaving) this.setPath([], false)
+      return
+    }
+    const paths = this.platform.route.docks.map(({ edge }) => this.finder.find(this.position, edge))
+    this.setPath(pathLength(paths[1]) < pathLength(paths[0]) ? paths[1] : paths[0], true)
+  }
+
+  private setPath(path: Vector3[], boarding: boolean) {
+    this.path = path
+    this.boarding = boarding
+    this.hazardAhead = path.length ? this.findHazard() : Infinity
   }
 
   update(dt: number) {
-    if (this.phase !== 'playing' || !this.path.length) return
-    this.speed = Math.min(SPEED, this.speed + ACCELERATION * dt)
-    const total = this.remaining
-    const step = Math.min(this.speed * dt, total, this.battery)
-    this.position.copy(this.level.surface.project(pointAlong(this.path, step)).point)
-    this.battery -= step
-    this.path = skip(this.path, step)
-    this.hazardAhead -= step
+    this.carried.set(0, 0, 0)
+    this.missed = false
+    if (this.phase !== 'playing') return
+    if (this.platform) this.updatePlatform(this.platform, dt)
+    if (this.crossing) this.cross(dt)
+    else if (!this.aboard && this.path.length) this.walk(dt)
+  }
 
+  private updatePlatform(platform: Platform, dt: number) {
+    if (this.crossing) return
+    if (this.settling > 0) {
+      this.settling -= dt
+      return
+    }
+    if (this.aboard && this.path.length && platform.docked) {
+      this.crossing = { path: [this.position.clone(), platform.route.docks[platform.next].edge.clone()], leaving: true }
+      return
+    }
+    const before = platform.position.clone()
+    platform.update(dt)
+    if (!this.aboard) return
+    this.carried.copy(platform.position).sub(before)
+    this.position.copy(platform.position)
+    this.collect()
+  }
+
+  private advance(dt: number, total: number): number {
+    this.speed = Math.min(SPEED, this.speed + ACCELERATION * dt)
+    const step = Math.min(this.speed * dt, total, this.battery)
+    this.battery -= step
+    return step
+  }
+
+  private cross(dt: number) {
+    const { path, leaving } = this.crossing!
+    const total = pathLength(path)
+    const step = this.advance(dt, total)
+    this.position.copy(pointAlong(path, step))
+    this.crossing!.path = skip(path, step)
+    if (total - step < 1e-6) {
+      this.crossing = null
+      this.aboard = !leaving
+      if (!leaving) {
+        this.settling = SETTLE
+        this.speed = 0
+      }
+    }
+    if (this.battery <= 1e-6) this.finish('lost')
+  }
+
+  /** Ha llegado al borde: sube si puede y, si la plataforma ya se ha ido, se queda ahí. */
+  private stepAboard(platform: Platform) {
+    const dock = platform.route.docks.findIndex(({ edge }) => edge.distanceTo(this.position) < 1e-3)
+    if (platform.next !== dock) {
+      this.missed = true
+      this.boarding = false
+      this.path = []
+      this.speed = 0
+    } else if (platform.docked) {
+      this.boarding = false
+      this.path = []
+      this.aboard = true
+      this.crossing = { path: [this.position.clone(), platform.position.clone()], leaving: false }
+    }
+  }
+
+  private collect() {
     this.level.stars.forEach((star, i) => {
       if (this.near(star, this.position, REACH)) this.taken[i] = true
     })
+  }
+
+  private walk(dt: number) {
+    const total = this.remaining
+    const step = this.advance(dt, total)
+    this.position.copy(this.level.surface.project(pointAlong(this.path, step)).point)
+    this.path = skip(this.path, step)
+    this.hazardAhead -= step
+
+    this.collect()
     if (this.hazardAhead <= FEET) {
       this.finish('dead')
       return
@@ -106,6 +242,10 @@ export class Game {
     } else if (this.battery <= 1e-6) {
       this.finish('lost')
     } else if (total - step < 1e-6) {
+      if (this.boarding && this.platform) {
+        this.stepAboard(this.platform)
+        return
+      }
       this.path = []
       this.speed = 0
     }
@@ -113,7 +253,7 @@ export class Game {
 
   /** El robot ha girado sobre sí mismo. Caminando no cuenta aparte: ya lo cubre la distancia, y así el tramo en rojo es exacto. */
   turn(angle: number) {
-    if (this.phase !== 'playing' || this.path.length) return
+    if (this.phase !== 'playing' || this.ahead) return
     this.battery = Math.max(0, this.battery - Math.abs(angle) * TURN_COST)
     if (this.battery <= 1e-6) this.finish('lost')
   }
@@ -121,6 +261,7 @@ export class Game {
   /** Cerca y en la misma cara: a través de una forma fina, como la cinta, no cuenta. */
   private near(a: Vector3, b: Vector3, distance: number): boolean {
     if (a.distanceTo(b) >= distance) return false
+    if (this.aboard) return true
     const { surface } = this.level
     return surface.project(a).normal.dot(surface.project(b).normal) > 0
   }
@@ -138,6 +279,7 @@ export class Game {
   private finish(phase: Phase) {
     this.phase = phase
     this.path = []
+    this.boarding = false
     this.speed = 0
   }
 }
