@@ -6,11 +6,12 @@ import type { Level } from '../src/level.ts'
 import { levels } from '../src/level.ts'
 import { meshSurface } from '../src/mesh.ts'
 import { PathFinder, pathLength } from '../src/path.ts'
-import { Moebius } from '../src/surface.ts'
+import { Moebius, TunnelDrop } from '../src/surface.ts'
 import { MESH_CELL } from '../src/world.ts'
 
-const [level1, level2, level3] = levels
+const [level1, level2, level3, level4] = levels
 const ribbon = level3.surface as Moebius
+const drop = level4.surface as TunnelDrop
 
 function play(level: Level, ...targets: Vector3[]) {
   const game = new Game(level)
@@ -32,6 +33,7 @@ const [front, under, spine] = level2.lights
 /** En la cinta hay que ir por etapas: el camino directo atajaría por un lateral. */
 const around = (...turns: number[]) => turns.map((turn) => ribbon.at(turn))
 const [behind, below, beyond] = level3.lights
+const [tip, hidden, bottom] = level4.lights
 const routes = [
   { direct: [level1.goal], perfect: [...level1.lights, level1.goal] },
   { direct: [level2.goal], perfect: [front, under, mouth, spine, mouth, flank, level2.goal] },
@@ -39,6 +41,7 @@ const routes = [
     direct: [...around(0.25, 0.5, 0.75), level3.goal],
     perfect: [behind, ...around(0.1), below, ...around(0.55), beyond, level3.goal],
   },
+  { direct: [level4.goal], perfect: [tip, hidden, bottom, level4.goal] },
 ]
 
 levels.forEach((level, index) => {
@@ -88,6 +91,11 @@ test('un mal orden no consigue las tres estrellas', () => {
   assert.equal(play(level2, mouth, spine, mouth, front, level2.goal).phase, 'lost')
   const wrongWay = play(level3, ...around(0.2), below, ...around(0.1), behind, ...around(0.1, 0.35, 0.55), beyond, level3.goal)
   assert.equal(wrongWay.phase, 'lost')
+  // En la gota solo sale a cuenta un orden de los seis.
+  for (const order of [[tip, bottom, hidden], [hidden, tip, bottom], [hidden, bottom, tip], [bottom, tip, hidden], [bottom, hidden, tip]]) {
+    const game = play(level4, ...order, level4.goal)
+    assert.ok(game.phase === 'lost' || game.stars < 3)
+  }
 })
 
 test('basta con acercarse a las luces y a la estrella', () => {
@@ -137,6 +145,26 @@ test('la cinta se proyecta bien y tiene una sola cara', () => {
   const [here, other, again] = [0, 1, 2].map((turns) => ribbon.project(ribbon.at(turns)))
   assert.ok(here.normal.dot(other.normal) < -0.999)
   assert.ok(here.point.distanceTo(again.point) < 1e-6)
+})
+
+test('la gota se proyecta bien, también en el túnel y en sus bocas', () => {
+  for (const { point, normal } of meshSurface(drop, 0.15).vertices) {
+    for (const height of [-0.1, 0.2, 0.35]) {
+      const on = drop.project(point.clone().addScaledVector(normal, height))
+      assert.ok(on.point.distanceTo(point) < 1e-6)
+      assert.ok(on.normal.distanceTo(normal) < 1e-6)
+    }
+  }
+})
+
+test('el túnel es un atajo y su luz no se coge de paso', () => {
+  // De la boca derecha a la izquierda, el camino más corto va por dentro.
+  const game = play(level4, drop.project(new Vector3(2, 0.3, 0)).point)
+  game.walkTo(drop.project(new Vector3(-2, -1.9, 0)).point)
+  assert.ok(game.path.some((p) => drop.isInside(p)))
+  while (game.path.length) game.update(1 / 60)
+  assert.equal(game.phase, 'playing')
+  assert.equal(game.lights[1], false)
 })
 
 test('atajar por el lateral de la cinta mata y reiniciar lo deshace', () => {
