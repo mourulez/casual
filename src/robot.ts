@@ -159,7 +159,10 @@ export class Robot {
     this.body.scale.setScalar(SIZE)
     this.object.add(this.body)
 
-    const footShape = new SphereGeometry(FOOT_RADIUS * SIZE, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2)
+    // Esfera con la mitad de abajo aplastada: la planta queda cerrada y su contorno se puede dibujar entero.
+    const footShape = new SphereGeometry(FOOT_RADIUS * SIZE, 32, 32)
+    const { position } = footShape.attributes
+    for (let i = 0; i < position.count; i++) position.setY(i, Math.max(0, position.getY(i)))
     const thighShape = new CylinderGeometry(0.032 * SIZE, 0.028 * SIZE, 1, 16)
     const shinShape = new CylinderGeometry(0.028 * SIZE, 0.024 * SIZE, 1, 16)
     this.legs = [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([x, z], i) => ({
