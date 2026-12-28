@@ -18,28 +18,40 @@
       <i></i>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 2 5 13.5h6L10 22l9-12h-6.2z" /></svg>
     </div>
-    <section id="menu" role="dialog" aria-modal="true" aria-labelledby="menu-title" hidden>
+    <section id="panel" role="dialog" aria-modal="true" aria-labelledby="panel-title" tabindex="-1" hidden>
+      <div class="card">
+        <div class="art">
+          <div id="stars" role="img">
+            <svg viewBox="0 0 48 48" aria-hidden="true"><use href="#star" /><use class="fill" href="#star" /></svg>
+            <svg viewBox="0 0 48 48" aria-hidden="true"><use href="#star" /><use class="fill" href="#star" /></svg>
+            <svg viewBox="0 0 48 48" aria-hidden="true"><use href="#star" /><use class="fill" href="#star" /></svg>
+          </div>
+          <canvas id="portrait" width="640" height="400" aria-hidden="true"></canvas>
+          <svg id="pause-icon" viewBox="0 0 48 48" aria-hidden="true"><path d="M17 12v24M31 12v24" /></svg>
+        </div>
+        <div class="body">
+          <h1 id="panel-title"></h1>
+          <p></p>
+          <button id="next" class="main" type="button"></button>
+          <button id="continue" class="main" type="button">Continuar</button>
+          <button id="recharge" class="main" type="button">
+            <svg viewBox="0 0 32 24" role="img" aria-label="Ver un vídeo"><rect x="1" y="2" width="30" height="20" rx="6" /><path d="M13 7.5v9l7.5-4.5z" /></svg>
+            <span>Recarga de emergencia <b>+20 %</b></span>
+          </button>
+          <button id="retry" type="button">Reintentar</button>
+        </div>
+      </div>
       <button id="fullscreen" class="round" type="button" aria-label="Pantalla completa" aria-pressed="false">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path class="enter" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />
           <path class="exit" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5" />
         </svg>
       </button>
-      <div class="card">
-        <h1 id="menu-title">Pausa</h1>
-        <button id="continue" class="main" type="button">Continuar</button>
-        <button id="retry" class="second" type="button">Reintentar</button>
-      </div>
     </section>
-    <section id="result" hidden>
-      <div class="card">
-        <div id="stars" role="img"><span>★</span><span>★</span><span>★</span></div>
-        <h1></h1>
-        <p></p>
-        <button id="next" class="main" type="button"></button>
-        <button id="again" class="main" type="button"></button>
-      </div>
-    </section>
+    <canvas id="confetti" aria-hidden="true"></canvas>
+    <svg width="0" height="0" aria-hidden="true">
+      <symbol id="star" viewBox="0 0 48 48"><path d="M24 5.5l5.6 11.6 12.7 1.7-9.3 8.8 2.3 12.6L24 34l-11.3 6.2L15 27.6l-9.3-8.8 12.7-1.7z" /></symbol>
+    </svg>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

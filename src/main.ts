@@ -2,10 +2,12 @@ import {
   DirectionalLight, Group, HemisphereLight, MathUtils, PerspectiveCamera, Quaternion, Raycaster, Scene, Vector2, Vector3,
   WebGLRenderer,
 } from 'three'
+import { Confetti } from './confetti.ts'
 import { Controls } from './controls.ts'
 import { Game } from './game.ts'
 import type { Phase } from './game.ts'
 import { levels } from './level.ts'
+import { paintPortrait } from './portrait.ts'
 import { Robot } from './robot.ts'
 import { World } from './world.ts'
 
@@ -97,11 +99,87 @@ function openLevel(index: number) {
   restart()
 }
 
+type PanelKind = 'pause' | Exclude<Phase, 'playing'>
+
+const confetti = new Confetti($<HTMLCanvasElement>('#confetti'))
+let panelTimers: number[] = []
+
+/** La misma caja sirve para la pausa, el éxito y los dos finales malos. */
+function openPanel(kind: PanelKind) {
+  closePanel()
+  const panel = $('#panel')
+  panel.dataset.kind = kind
+  panel.classList.remove('closing')
+  for (const element of [$('.card'), $('#panel-title')]) element.classList.remove('hit')
+  const won = kind === 'won'
+  $('#panel h1').textContent = { pause: 'Pausa', won: '¡Nivel superado!', lost: '¡Sin batería!', dead: '¡Zona mortal!' }[kind]
+  $('#panel p').textContent = kind === 'dead' ? 'Las franjas rojas matan. Si el camino se marca en rojo, toca otro sitio antes de que llegue.' : ''
+  $('#panel p').hidden = kind !== 'dead'
+  $('#continue').hidden = kind !== 'pause'
+  $('#next').hidden = !won
+  $('#next').textContent = levelIndex === levels.length - 1 ? 'Volver al primer nivel' : 'Siguiente nivel'
+  $('#recharge').hidden = kind !== 'lost' || game.recharged
+  $('#retry').className = kind === 'dead' || (kind === 'lost' && game.recharged) ? 'main' : ''
+  if (kind === 'lost' || kind === 'dead') {
+    paintPortrait(renderer, $<HTMLCanvasElement>('#portrait'), kind)
+    // El retrato usa el mismo lienzo que el juego: se vuelve a dejar como estaba.
+    resize()
+    renderer.render(scene, camera)
+  }
+  panel.hidden = false
+  if (won) countStars()
+  panel.focus({ preventScroll: true })
+}
+
+function closePanel() {
+  panelTimers.forEach(clearTimeout)
+  panelTimers = []
+  confetti.clear()
+  const panel = $('#panel')
+  if (panel.hidden) return
+  panel.classList.add('closing')
+  panelTimers.push(window.setTimeout(() => (panel.hidden = true), 180))
+}
+
+/** Las estrellas caen de una en una en sus huecos, cada una con más confeti que la anterior. */
+function countStars() {
+  // No se explica de dónde salen las estrellas: descubrirlo es parte del juego.
+  $('#stars').ariaLabel = `${game.stars} de ${game.lights.length} estrellas`
+  const slots = [...$('#stars').children]
+  slots.forEach((slot) => slot.classList.remove('on'))
+  const later = (seconds: number, action: () => void) => panelTimers.push(window.setTimeout(action, seconds * 1000))
+  for (let i = 0; i < game.stars; i++) {
+    const start = 0.55 + i * 0.5
+    later(start, () => slots[i].classList.add('on'))
+    // Al tocar el hueco.
+    later(start + 0.29, () => {
+      const { left, top, width, height } = slots[i].getBoundingClientRect()
+      confetti.burst(left + width / 2, top + height / 2, 30 + i * 35)
+      replay($('.card'), 'hit')
+    })
+  }
+  const end = 0.55 + game.stars * 0.5
+  later(end + 0.1, () => {
+    if (game.stars === 0) confetti.burst(innerWidth / 2, innerHeight * 0.3, 14)
+    if (game.stars === game.lights.length) {
+      $('#panel-title').textContent = '¡Perfecto!'
+      confetti.rain(220)
+    }
+    replay($('#panel-title'), 'hit')
+  })
+}
+
+function replay(element: HTMLElement, name: string) {
+  element.classList.remove(name)
+  void element.offsetWidth
+  element.classList.add(name)
+}
+
 function setPaused(value: boolean) {
   paused = value
-  $('#menu').hidden = !paused
   $('#pause').hidden = paused
-  if (paused) $('#continue').focus({ preventScroll: true })
+  if (paused) openPanel('pause')
+  else closePanel()
 }
 
 function restart() {
@@ -113,28 +191,23 @@ function restart() {
   world.reset()
   pivot.rotation.set(...game.level.view, 0)
   controls.stop()
-  $('#result').hidden = true
+  document.body.classList.remove('dark')
   setPaused(false)
 }
 
-function showResult() {
-  const won = game.phase === 'won'
-  $('#result h1').textContent = won ? (game.stars === game.lights.length ? '¡Perfecto!' : '¡Nivel superado!') : game.phase === 'dead' ? '¡Zona mortal!' : 'Sin batería'
-  // No se explica de dónde salen las estrellas: descubrirlo es parte del juego.
-  $('#result p').hidden = won
-  $('#result p').textContent = game.phase === 'dead'
-    ? 'Las franjas rojas matan. Si el camino se marca en rojo, toca otro sitio antes de que llegue.'
-    : 'El robot se ha dormido. Caminar es lo que más gasta: gira la forma y planea la ruta.'
-  $('#again').textContent = won ? 'Jugar otra vez' : 'Reintentar'
-  $('#again').className = won ? 'second' : 'main'
-  const last = levelIndex === levels.length - 1
-  $('#next').hidden = !won
-  $('#next').textContent = last ? 'Volver al primer nivel' : 'Siguiente nivel'
-  $('#stars').hidden = !won
-  $('#stars').ariaLabel = `${game.stars} de ${game.lights.length} estrellas`
-  $('#stars').querySelectorAll('span').forEach((star, i) => star.classList.toggle('on', i < game.stars))
-  $('#result').hidden = false
-  $(won ? '#next' : '#again').focus({ preventScroll: true })
+/** Aquí irá el anuncio en vídeo. Mientras no haya proveedor de anuncios, la recarga es gratis. */
+async function watchVideo() {}
+
+async function recharge() {
+  await watchVideo()
+  game.recharge()
+  if (game.phase !== 'playing') return
+  shown = 'playing'
+  robot.mood = 'normal'
+  document.body.classList.remove('dark')
+  $('#battery').classList.add('charging')
+  setTimeout(() => $('#battery').classList.remove('charging'), 900)
+  setPaused(false)
 }
 
 function updateBattery() {
@@ -157,8 +230,10 @@ function update(dt: number) {
     shown = game.phase
     robot.mood = shown === 'won' ? 'happy' : shown === 'dead' ? 'dead' : 'asleep'
     if (shown === 'won') world.celebrate(game.position)
+    else document.body.classList.add('dark')
     $('#pause').hidden = true
-    resultTimer = window.setTimeout(showResult, 1500)
+    const kind = shown
+    if (kind !== 'playing') resultTimer = window.setTimeout(() => openPanel(kind), 1300)
   }
 
   // Caminando mira hacia donde va; quieto, se gira hacia la cámara.
@@ -208,7 +283,7 @@ fullscreen.addEventListener('click', () => {
 document.addEventListener('fullscreenchange', () => {
   fullscreen.ariaPressed = String(document.fullscreenElement !== null)
 })
-$('#again').addEventListener('click', restart)
+$('#recharge').addEventListener('click', recharge)
 $('#next').addEventListener('click', () => openLevel((levelIndex + 1) % levels.length))
 addEventListener('hashchange', () => openLevel(levelFromAddress()))
 resize()

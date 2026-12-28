@@ -16,6 +16,9 @@ const HAZARD_STEP = 0.03
 /** Batería por radián girado en el sitio: una vuelta entera gasta como caminar 0,1. */
 const TURN_COST = 0.1 / (Math.PI * 2)
 
+/** Parte de la batería que devuelve la recarga de emergencia. */
+const EMERGENCY = 0.2
+
 /** Reglas del nivel, sin nada de dibujo: así se pueden probar solas. */
 export class Game {
   readonly level: Level
@@ -27,6 +30,8 @@ export class Game {
   path: Vector3[] = []
   /** Distancia por el camino hasta la primera zona de muerte; infinita si no la cruza. */
   hazardAhead = Infinity
+  /** La recarga de emergencia solo se puede usar una vez por intento. */
+  recharged = false
 
   private readonly finder: PathFinder
   private speed = 0
@@ -51,12 +56,21 @@ export class Game {
 
   reset() {
     this.phase = 'playing'
+    this.recharged = false
     this.battery = this.level.battery
     this.lights = this.level.lights.map(() => false)
     this.position.copy(this.level.start)
     this.path = []
     this.hazardAhead = Infinity
     this.speed = 0
+  }
+
+  /** Sigue la partida donde se quedó, con un poco de batería. */
+  recharge() {
+    if (this.phase !== 'lost' || this.recharged) return
+    this.recharged = true
+    this.battery = this.level.battery * EMERGENCY
+    this.phase = 'playing'
   }
 
   walkTo(target: Vector3) {

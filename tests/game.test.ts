@@ -241,3 +241,29 @@ levels.forEach((level, index) => {
     assert.equal(game.stars, 3)
   })
 })
+
+test('la recarga de emergencia sigue la partida con un 20 %, una vez por intento', () => {
+  const game = new Game(level1)
+  const drain = () => {
+    game.battery = 0.01
+    game.turn(Math.PI * 2)
+  }
+  game.recharge()
+  assert.equal(game.charge, 1, 'jugando no hace nada')
+  game.walkTo(right)
+  while (game.path.length) game.update(1 / 60)
+  const at = game.position.clone()
+  drain()
+  game.recharge()
+  assert.equal(game.phase, 'playing')
+  assert.ok(Math.abs(game.charge - 0.2) < 1e-9)
+  assert.equal(game.stars, 1)
+  assert.ok(game.position.equals(at))
+  drain()
+  game.recharge()
+  assert.equal(game.phase, 'lost')
+  game.reset()
+  drain()
+  game.recharge()
+  assert.equal(game.phase, 'playing')
+})

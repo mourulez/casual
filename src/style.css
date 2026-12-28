@@ -1,7 +1,9 @@
+@import '@fontsource-variable/fredoka/wght.css';
+
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 body {
-  font-family: ui-rounded, 'SF Pro Rounded', 'Nunito', system-ui, sans-serif;
+  font-family: 'Fredoka Variable', ui-rounded, system-ui, sans-serif;
   color: #2b3350;
   background: linear-gradient(#f9e3d2, #eec3c4 60%, #c9a9c9);
   user-select: none;
@@ -62,27 +64,82 @@ button:focus-visible { outline: 3px solid #2b3350; outline-offset: 3px; }
   text-align: center;
   font-size: min(17px, 4.3vw);
   line-height: 1.45;
-  font-weight: 600;
+  font-weight: 500;
   pointer-events: none;
   transition: opacity 0.6s;
 }
 #hint.off { opacity: 0; }
 @media (max-height: 560px) { #hint { inset: calc(env(safe-area-inset-top) + 16px) auto auto 20px; width: 170px; text-align: left; font-size: 15px; } }
 
-#menu { position: fixed; inset: 0; padding: 20px; display: grid; place-items: center; background: #2b335066; }
-#menu .round { background: #fffaf5; }
-#menu h1 { margin-bottom: 18px; }
+/* Al quedarse sin batería o morir, la escena se apaga antes de que salga la caja. */
+body::after { content: ''; position: fixed; inset: 0; background: #1b1f3a; opacity: 0; pointer-events: none; transition: opacity 0.9s; }
+body.dark::after { opacity: 0.5; }
+
+/* Caja central: la misma para pausa, éxito y fracaso. Solo cambia `data-kind`. */
+#panel { position: fixed; inset: 0; z-index: 1; padding: 20px; display: grid; place-items: center; animation: fade 0.25s; }
+#panel[data-kind='pause'] { background: #2b335066; }
+#panel[data-kind='won'] { background: #fff3; }
+#panel:focus { outline: none; }
+#panel .round { background: #fffaf5; }
+#panel:not([data-kind='pause']) .round { display: none; }
 .exit, [aria-pressed='true'] .enter { display: none; }
 [aria-pressed='true'] .exit { display: inline; }
 
-#result { position: fixed; inset: auto 0 0; padding: 20px 20px calc(env(safe-area-inset-bottom) + 28px); display: grid; place-items: center; }
-.card { width: min(100%, 340px); padding: 20px 24px 24px; border-radius: 28px; background: #fffaf5; text-align: center; animation: rise 0.45s cubic-bezier(0.2, 1.3, 0.4, 1); }
-.card h1 { font-size: 24px; }
-.card p { margin-top: 6px; line-height: 1.4; }
-#result .main { margin-top: 18px; }
-#stars { font-size: 42px; line-height: 1.1; color: #e4dcdc; }
-#stars .on { color: #f7b52c; }
-.main, .second { width: 100%; min-height: 52px; border-radius: 26px; font-weight: 700; }
-.main { background: #2b3350; color: #fff; }
-.second { margin-top: 10px; background: #2b33501a; }
-@keyframes rise { from { transform: translateY(40px); opacity: 0; } }
+.card { width: min(100%, 340px); border-radius: 34px; background: #fffaf5; box-shadow: 0 8px 0 #2b335026, 0 24px 50px #2b335040; text-align: center; animation: pop 0.55s cubic-bezier(0.3, 1.7, 0.5, 1) backwards; }
+.closing { pointer-events: none; animation: vanish 0.18s forwards !important; }
+.closing .card { animation: shut 0.18s ease-in forwards; }
+.art { position: relative; height: 172px; border-radius: 34px 34px 0 0; overflow: hidden; display: grid; grid-template: 100% / 100%; place-items: center; }
+.art > * { position: relative; }
+.body { padding: 18px 24px 26px; }
+.body h1 { font-size: 32px; font-weight: 700; line-height: 1.1; }
+.body p { margin-top: 6px; font-size: 17px; line-height: 1.35; }
+.body button { width: 100%; min-height: 56px; margin-top: 16px; padding: 6px 14px; border-radius: 28px; font-size: 20px; font-weight: 600; line-height: 1.15; background: #e9e4ea; box-shadow: 0 5px 0 #cbc3cf; transition: transform 0.08s, box-shadow 0.08s; }
+.body .main { background: #ffc93d; box-shadow: 0 5px 0 #dd9a12; }
+.body button:active { transform: translateY(4px); box-shadow: 0 1px 0 #cbc3cf; }
+.body .main:active { box-shadow: 0 1px 0 #dd9a12; }
+#recharge { display: flex; align-items: center; justify-content: center; gap: 12px; }
+#recharge svg { flex: none; width: 38px; }
+#recharge rect { fill: #2b3350; }
+#recharge path { fill: #ffc93d; stroke: #ffc93d; stroke-width: 2; stroke-linejoin: round; }
+#recharge b { font-weight: 700; white-space: nowrap; }
+
+[data-kind='pause'] .art { background: linear-gradient(#a5d3f0, #74aede); }
+[data-kind='won'] .art { background: linear-gradient(#ffb48f, #f27f86); }
+[data-kind='lost'] .art { background: radial-gradient(#8b86bd, #4c4a80); }
+[data-kind='dead'] .art { background: repeating-linear-gradient(-45deg, #b3213a 0 22px, #8d1530 22px 44px); }
+#stars, #portrait, #pause-icon { display: none; }
+[data-kind='pause'] #pause-icon { display: block; width: 116px; fill: none; stroke: #fffaf5; stroke-width: 9; stroke-linecap: round; filter: drop-shadow(0 5px 0 #2b335033); animation: breathe 1.8s ease-in-out infinite; }
+[data-kind='lost'] #portrait, [data-kind='dead'] #portrait { display: block; object-fit: contain; animation: droop 3s ease-in-out infinite; transform-origin: 50% 90%; }
+
+/* Rayos que giran detrás de las estrellas. */
+[data-kind='won'] .art::before { content: ''; position: absolute; left: 50%; top: 50%; width: 520px; height: 520px; margin: -260px; background: repeating-conic-gradient(#fff3 0 15deg, #fff0 15deg 30deg); animation: spin 24s linear infinite; }
+[data-kind='won'] #stars { display: flex; align-items: center; justify-content: center; }
+#stars svg { width: 92px; margin: 26px -5px 0; overflow: visible; fill: #7e2f4e59; stroke: #7e2f4e59; stroke-width: 3; stroke-linejoin: round; transform: rotate(-10deg); }
+#stars svg:nth-child(2) { width: 116px; margin: -22px -5px 0; transform: none; }
+#stars svg:nth-child(3) { transform: rotate(10deg); }
+#stars .fill { fill: #ffd23f; stroke: #fff6cf; opacity: 0; transform-origin: 50% 50%; }
+#stars .on .fill { opacity: 1; animation: land 0.42s cubic-bezier(0.5, 0, 0.7, 1); }
+#stars .on { filter: drop-shadow(0 4px 0 #a8433f88); }
+.card.hit { animation: hit 0.3s; }
+#panel-title.hit { animation: pop 0.5s cubic-bezier(0.3, 1.9, 0.5, 1); }
+
+#confetti { z-index: 2; pointer-events: none; }
+#battery.charging i { transition: width 0.8s cubic-bezier(0.3, 1.4, 0.5, 1); }
+
+@media (max-height: 520px) and (orientation: landscape) {
+  .card { width: min(100%, 620px); display: grid; grid-template-columns: 1fr 1fr; }
+  .art { height: auto; min-height: 210px; border-radius: 34px 0 0 34px; }
+  .body { align-self: center; }
+  #stars { zoom: 0.9; }
+}
+
+@keyframes fade { from { opacity: 0; } }
+@keyframes vanish { to { opacity: 0; } }
+@keyframes pop { from { transform: scale(0.4) rotate(-5deg); opacity: 0; } }
+@keyframes shut { to { transform: scale(0.7); opacity: 0; } }
+@keyframes land { from { transform: scale(4) rotate(-70deg); opacity: 0; } 70% { transform: scale(0.8); opacity: 1; } 85% { transform: scale(1.15); } }
+@keyframes hit { 25% { transform: scale(1.04) rotate(-1.2deg); } 60% { transform: scale(0.985) rotate(0.8deg); } }
+@keyframes breathe { 50% { transform: scale(1.08); } }
+@keyframes droop { 50% { transform: rotate(2.5deg) scaleY(0.97); } }
+@keyframes spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { *, ::before { animation-duration: 1ms !important; animation-iteration-count: 1 !important; } }
