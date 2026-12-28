@@ -112,7 +112,7 @@ export class Robot {
       cross.position.set(x * 0.085, 0, 0.212)
       cross.rotation.y = x * 0.36
       for (const turn of [-1, 1]) {
-        const bar = add(cross, new CapsuleGeometry(0.014, 0.085, 6, 12), red)
+        const bar = add(cross, new CapsuleGeometry(0.018, 0.085, 6, 12), red)
         bar.castShadow = false
         bar.rotation.z = turn * Math.PI / 4
       }

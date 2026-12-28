@@ -16,7 +16,7 @@ export type PortraitKind = 'lost' | 'dead' | 'pause'
 const painted = new Map<string, HTMLCanvasElement>()
 
 /**
- * Pinta al robot: sin batería, tumbado con los ojos en «x»; muerto, panza arriba; en pausa, un primer plano.
+ * Pinta al robot: primer plano de la cara en pausa y sin batería, y panza arriba al morir.
  * Cambia el tamaño del lienzo de `renderer`: quien llama tiene que restaurarlo.
  */
 export function paintPortrait(renderer: WebGLRenderer, target: HTMLCanvasElement, kind: PortraitKind) {
@@ -50,7 +50,7 @@ function render(renderer: WebGLRenderer, image: HTMLCanvasElement, kind: Portrai
   scene.add(sun, ground)
 
   const robot = new Robot({ surface: floor })
-  const front = new Vector3(kind === 'pause' ? 0.12 : 0.25, 0, 1).normalize()
+  const front = new Vector3(kind === 'dead' ? 0.25 : 0.12, 0, 1).normalize()
   robot.place(new Vector3(), front)
   robot.charge = 0
   if (kind === 'lost') robot.mood = 'asleep'
@@ -60,9 +60,11 @@ function render(renderer: WebGLRenderer, image: HTMLCanvasElement, kind: Portrai
     robot.object.rotation.set(0.35, 0, Math.PI - 0.35)
     robot.object.position.y = 0.56
   }
-  if (kind === 'pause') {
-    camera.position.set(0, 1.02, 1.3)
-    camera.lookAt(0, 0.44, 0)
+  if (kind !== 'dead') {
+    // Mismo primer plano para los dos; sin batería el cuerpo está más bajo.
+    const drop = kind === 'lost' ? 0.12 : 0
+    camera.position.set(0, 1.02 - drop, 1.3)
+    camera.lookAt(0, 0.44 - drop, 0)
   }
   scene.add(robot.object)
 
