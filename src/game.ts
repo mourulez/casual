@@ -185,10 +185,21 @@ export class Game {
   update(dt: number) {
     this.carried.set(0, 0, 0)
     this.missed = false
+    if (this.phase === 'won') this.settleOnGoal(dt)
     if (this.phase !== 'playing') return
     if (this.platform) this.updatePlatform(this.platform, dt)
     if (this.crossing) this.cross(dt)
     else if (!this.aboard && this.path.length) this.walk(dt)
+  }
+
+  /** Tras ganar, sigue hasta quedar centrado en la bandera. Ya no gasta batería. */
+  private settleOnGoal(dt: number) {
+    const { goal, surface } = this.level
+    const distance = this.position.distanceTo(goal)
+    if (distance < 1e-4) return
+    // Frena al llegar.
+    const step = Math.min(distance, Math.min(SPEED, 0.15 + distance * 6) * dt)
+    this.position.copy(surface.project(this.position.clone().lerp(goal, step / distance)).point)
   }
 
   private updatePlatform(platform: Platform, dt: number) {

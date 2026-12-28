@@ -107,6 +107,16 @@ levels.forEach((level, index) => {
     assert.ok(game.stars < 3)
   })
 
+  test(`${name}: al ganar, el robot acaba centrado en la bandera sin gastar batería`, () => {
+    const game = play(level, ...routes[index].direct)
+    const { battery, stars } = game
+    for (let i = 0; i < 60; i++) game.update(1 / 60)
+    assert.ok(game.position.distanceTo(level.goal) < 0.01)
+    assert.equal(game.phase, 'won')
+    assert.equal(game.battery, battery)
+    assert.equal(game.stars, stars)
+  })
+
   test(`${name}: hay una ruta que consigue las tres estrellas`, () => {
     const game = play(level, ...routes[index].perfect)
     assert.equal(game.phase, 'won')

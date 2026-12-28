@@ -12,8 +12,8 @@ const STIFFNESS = 95
 const DAMPING = 2.4
 /** Lo máximo que se aparta la punta. */
 const MAX_BEND = 0.65
-/** Lo que puede volver hacia el robot sin atravesarlo. */
-const ROBOT_GAP = 0.12
+/** Lo que sube al ganar, para que la tela ondee por encima del robot, que queda centrado debajo. */
+const LIFT = 0.2
 /** El viento sopla siempre hacia la derecha de la pantalla: la tela se ve bien se gire como se gire la forma. */
 const WIND = new Vector3(1, 0, 0.3).normalize()
 
@@ -29,14 +29,17 @@ export class Flag {
   /** Desvío de la punta (x, z) y su velocidad. */
   private readonly bend = new Vector3()
   private readonly speed = new Vector3()
-  /** Tras tocarla el robot, ondea con más fuerza y hacia el lado contrario, para no taparlo. */
-  private away?: Vector3
+  /** Tras tocarla el robot, ondea con más fuerza. */
+  private excited = false
+  private readonly ground: Vector3
+  private lift = 0
   /** Hacia dónde ondea la tela. */
   private readonly flow = new Vector3(1, 0, 0)
   private lastTip?: Vector3
   private phase = 0
 
   constructor(point: Vector3, normal: Vector3) {
+    this.ground = point
     this.object.position.copy(point)
     this.object.quaternion.setFromUnitVectors(Y, normal)
     const pole = new CapsuleGeometry(POLE_RADIUS, HEIGHT, 6, 12, 16).translate(0, HEIGHT / 2, 0)
@@ -56,7 +59,9 @@ export class Flag {
   }
 
   reset() {
-    this.away = undefined
+    this.excited = false
+    this.lift = 0
+    this.object.position.copy(this.ground)
     this.bend.set(0, 0, 0)
     this.speed.set(0, 0, 0)
     this.lastTip = undefined
@@ -69,8 +74,8 @@ export class Flag {
 
   /** El robot, que está en `robot`, choca con el palo. */
   celebrate(robot: Vector3) {
-    this.away = this.flatten(this.object.position.clone().sub(robot)).normalize()
-    this.speed.addScaledVector(this.away, 5)
+    this.excited = true
+    this.speed.add(this.flatten(this.object.position.clone().sub(robot)).setLength(5))
   }
 
   /** Pasa una dirección de la forma al plano del suelo de la bandera. */
@@ -80,6 +85,8 @@ export class Flag {
 
   update(dt: number) {
     if (dt <= 0) return
+    this.lift += ((this.excited ? LIFT : 0) - this.lift) * (1 - Math.exp(-7 * dt))
+    this.object.position.copy(this.ground).addScaledVector(Y.clone().applyQuaternion(this.object.quaternion), this.lift)
     this.object.updateWorldMatrix(true, false)
     const toLocal = this.object.getWorldQuaternion(new Quaternion()).invert()
 
@@ -95,22 +102,16 @@ export class Flag {
       const h = dt / steps
       this.speed.addScaledVector(this.bend.clone().sub(rest), -STIFFNESS * h).multiplyScalar(Math.exp(-DAMPING * h))
       this.bend.addScaledVector(this.speed, h).clampLength(0, MAX_BEND)
-      // Al volver rebota en el robot.
-      const inside = this.away ? -ROBOT_GAP - this.bend.dot(this.away) : 0
-      if (this.away && inside > 0) {
-        this.bend.addScaledVector(this.away, inside)
-        this.speed.addScaledVector(this.away, Math.max(0, -this.speed.dot(this.away)) * 1.7)
-      }
     }
 
-    const wind = this.away?.clone() ?? WIND.clone().applyQuaternion(toLocal).setY(0)
+    const wind = WIND.clone().applyQuaternion(toLocal).setY(0)
     // De frente al viento no hay un lado mejor que otro: se queda como estaba.
     if (wind.length() < 0.25) wind.copy(this.flow)
     wind.normalize().addScaledVector(drag, 0.25).addScaledVector(this.speed, -0.15)
     const flow = this.flow.lerp(wind, 1 - Math.exp(-6 * dt))
     if (flow.lengthSq() < 1e-4) flow.set(1, 0, 0)
     flow.normalize()
-    this.phase += dt * (this.away ? 15 : 7.5)
+    this.phase += dt * (this.excited ? 15 : 7.5)
     this.pose()
   }
 
@@ -131,7 +132,7 @@ export class Flag {
 
     const cloth = this.cloth.geometry.attributes.position
     const side = new Vector3().crossVectors(Y, this.flow)
-    const strength = this.away ? 0.075 : 0.055
+    const strength = this.excited ? 0.075 : 0.055
     for (let i = 0; i < cloth.count; i++) {
       const u = this.clothRest.getX(i)
       // Se estrecha hacia la punta y acaba redondeada.
