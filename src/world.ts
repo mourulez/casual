@@ -96,7 +96,9 @@ export class World {
         return star
       }
       const star = new Star(point, normal)
-      this.object.add(star.mesh, this.decal(point, 0.15, 0.2, '#fff3cf'))
+      star.ring = this.decal(point, 0.15, 0.2, '#fff3cf')
+      star.ring.material.transparent = true
+      this.object.add(star.mesh, star.ring)
       return star
     })
 

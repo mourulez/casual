@@ -1,4 +1,5 @@
 import { ExtrudeGeometry, MathUtils, Mesh, MeshStandardMaterial, Quaternion, Shape, Vector3 } from 'three'
+import type { BufferGeometry, MeshBasicMaterial } from 'three'
 
 const Y = new Vector3(0, 1, 0)
 /** Altura a la que flota sobre la superficie. */
@@ -14,6 +15,8 @@ export class Star {
     new MeshStandardMaterial({ color: '#ffc93d', roughness: 0.35, emissive: '#ff9d00', emissiveIntensity: 0.35 }),
   )
   taken = false
+  /** Aro del suelo; se desvanece al recogerla. */
+  ring?: Mesh<BufferGeometry, MeshBasicMaterial>
   /** Punto de la superficie sobre el que flota. */
   readonly point: Vector3
 
@@ -41,6 +44,10 @@ export class Star {
     const t = this.collected
     const { mesh } = this
     mesh.visible = t < 1
+    if (this.ring) {
+      this.ring.visible = t < 0.5
+      this.ring.material.opacity = 1 - MathUtils.smoothstep(t, 0, 0.5)
+    }
     if (!mesh.visible) return
     const flight = MathUtils.smoothstep(t, 0, 0.6)
     const hover = HEIGHT + Math.sin(this.time * 2.2) * 0.03
