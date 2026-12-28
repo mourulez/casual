@@ -1,5 +1,5 @@
 import {
-  CapsuleGeometry, Color, CylinderGeometry, Euler, Group, MathUtils, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, Plane, Quaternion, SphereGeometry, Vector3,
+  CapsuleGeometry, Color, CylinderGeometry, Euler, Group, MathUtils, Matrix4, Mesh, MeshStandardMaterial, Plane, Quaternion, SphereGeometry, Vector3,
 } from 'three'
 import type { Object3D } from 'three'
 import type { Level } from './level.ts'
@@ -8,6 +8,9 @@ import type { Surface } from './surface.ts'
 // Tamaño general del robot; el resto de medidas están a escala 1.
 const SIZE = 1.35
 const BODY_RADIUS = 0.22
+/** El visor es un poco más ancho que alto. */
+const VISOR_WIDTH = 1.12
+const VISOR_ROUGHNESS = 0.25
 const BODY_HEIGHT = 0.29 * SIZE
 const SLEEP_HEIGHT = 0.2 * SIZE
 /** Hueco mínimo entre el centro del cuerpo y cualquier pared. */
@@ -94,7 +97,7 @@ export class Robot {
   /** Cortinas de arriba y de abajo que recortan los dibujos al parpadear. */
   private readonly lids = [new Plane(), new Plane()]
   private lidOpen = 1
-  private readonly glow = new MeshStandardMaterial({ color: '#000', emissive: FULL.clone(), emissiveIntensity: 1 })
+  private readonly glow = screenMaterial(FULL)
   private readonly legs: Leg[]
   private readonly up = new Vector3(0, 1, 0)
   private readonly heading = new Vector3(0, 0, 1)
@@ -114,7 +117,7 @@ export class Robot {
     this.surface = surface
     this.hazard = hazard
     const shell = new MeshStandardMaterial({ color: '#fff6ea', roughness: 0.35 })
-    const dark = new MeshStandardMaterial({ color: '#2b3350', roughness: 0.25 })
+    const dark = new MeshStandardMaterial({ color: '#2b3350', roughness: VISOR_ROUGHNESS })
     const accent = new MeshStandardMaterial({ color: '#ff8f70', roughness: 0.4 })
     this.skin = [shell, dark, accent]
     for (const material of this.skin) material.emissive.set('#8a6bff')
@@ -132,7 +135,7 @@ export class Robot {
     face.rotation.x = -0.6
     const visor = add(face, new SphereGeometry(BODY_RADIUS * 1.03, 40, 24, 0, Math.PI * 2, 0, 0.72), dark)
     visor.rotation.x = Math.PI / 2
-    visor.scale.x = 1.12
+    visor.scale.x = VISOR_WIDTH
     for (const x of [-1, 1]) {
       const eye = add(this.eyes, new SphereGeometry(0.043, 24, 16), this.glow)
       eye.castShadow = false
@@ -143,9 +146,12 @@ export class Robot {
     this.symbols = { crosses: crosses(), bars: bars(), skulls: skulls() }
     for (const symbol of Object.values(this.symbols)) {
       symbol.traverse((child) => {
-        if (child instanceof Mesh) child.material.clippingPlanes = this.lids
+        if (!(child instanceof Mesh)) return
+        child.material.clippingPlanes = this.lids
+        underGlass(child.material, face)
       })
     }
+    underGlass(this.glow, face)
     face.add(this.eyes, ...Object.values(this.symbols))
     this.body.add(face)
     add(this.body, new CylinderGeometry(0.01, 0.01, 0.12, 8), dark).position.set(0, 0.25, -0.05)
@@ -425,9 +431,30 @@ function stretch(mesh: Mesh, from: Vector3, to: Vector3) {
   mesh.quaternion.setFromUnitVectors(Y, dir.divideScalar(length))
 }
 
-/** Parte de un dibujo de la cara: color plano, sin luces ni reflejos, como en una pantalla. */
+/** Color plano que no depende de la luz, como en una pantalla; solo le añade brillo el cristal del visor. */
+function screenMaterial(color: string | Color): MeshStandardMaterial {
+  return new MeshStandardMaterial({ color: '#000', emissive: color, roughness: VISOR_ROUGHNESS })
+}
+
+/**
+ * Hace que el dibujo refleje la luz con la curva del visor y no con la suya:
+ * así el reflejo del cristal pasa por delante sin cortarse.
+ */
+function underGlass(material: MeshStandardMaterial, face: Object3D) {
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.faceMatrix = { value: face.matrixWorld }
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform mat4 faceMatrix;')
+      .replace('#include <normal_vertex>', `
+        vec3 onFace = ((modelMatrix * vec4(position, 1.0)).xyz - faceMatrix[3].xyz) * mat3(faceMatrix);
+        onFace.x /= ${(VISOR_WIDTH ** 2).toFixed(4)};
+        vNormal = mat3(viewMatrix) * mat3(faceMatrix) * onFace;`)
+  }
+}
+
+/** Parte de un dibujo de la cara. */
 function lit(geometry: SphereGeometry | CapsuleGeometry, color: string): Mesh {
-  return new Mesh(geometry, new MeshBasicMaterial({ color }))
+  return new Mesh(geometry, screenMaterial(color))
 }
 
 /** Pone un dibujo en el sitio de cada ojo. */
