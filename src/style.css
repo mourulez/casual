@@ -5,7 +5,8 @@ html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 body {
   font-family: 'Fredoka Variable', ui-rounded, system-ui, sans-serif;
   color: #2b3350;
-  background: linear-gradient(#f9e3d2, #eec3c4 60%, #c9a9c9);
+  /* `--sky` es el color del grupo del nivel. */
+  background: linear-gradient(color-mix(in srgb, var(--sky, #f7a88f) 28%, #fff8ee), color-mix(in srgb, var(--sky, #f7a88f) 68%, #fff8ee) 60%, color-mix(in srgb, var(--sky, #f7a88f) 72%, #a58ad0));
   user-select: none;
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;

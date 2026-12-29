@@ -2,15 +2,17 @@ import {
   DirectionalLight, Group, HemisphereLight, MathUtils, PerspectiveCamera, Quaternion, Raycaster, Scene, Vector2, Vector3,
   WebGLRenderer,
 } from 'three'
+import { canvases } from './canvas.ts'
 import { Confetti } from './confetti.ts'
 import { Controls } from './controls.ts'
 import { Game } from './game.ts'
 import type { Phase } from './game.ts'
 import { addGhost } from './ghost.ts'
 import { levels } from './level.ts'
+import type { Level } from './level.ts'
 import { Menu } from './menu.ts'
 import { Portrait } from './portrait.ts'
-import { gateOf, groupOf, Progress } from './progress.ts'
+import { colorOf, gateOf, groupOf, Progress } from './progress.ts'
 import { Robot } from './robot.ts'
 import { World } from './world.ts'
 import type { Target } from './world.ts'
@@ -49,6 +51,8 @@ const pivot = new Group()
 scene.add(pivot)
 
 const progress = new Progress(browserStorage())
+/** Con `#debug` se puede entrar a todos los niveles desde el listado, también a las figuras que aún no tienen mecánicas. */
+let debug = false
 let levelIndex = levelFromAddress()
 let { game, world, robot } = build()
 
@@ -96,9 +100,17 @@ let paused = false
  * siga bloqueado en el listado. Sin número, se sigue por donde se iba.
  */
 function levelFromAddress() {
-  const index = Number(location.hash.slice(1)) - 1
-  return levels[index] ? index : progress.current(levels.length)
+  const [, flag, number] = /^#(debug)?\/?(\d*)$/.exec(location.hash) ?? []
+  debug = Boolean(flag)
+  const index = Number(number) - 1
+  return levelAt(index) ? index : progress.current(levels.length)
 }
+
+function levelAt(index: number): Level | undefined {
+  return levels[index] ?? (debug ? canvases[index - levels.length] : undefined)
+}
+
+const canOpen = (index: number) => Boolean(levelAt(index)) && (debug || progress.unlocked(index))
 
 /** Con las cookies bloqueadas, hasta leer `localStorage` falla: se juega sin guardar. */
 function browserStorage() {
@@ -110,7 +122,8 @@ function browserStorage() {
 }
 
 function build() {
-  const level = levels[levelIndex]
+  const level = levelAt(levelIndex)!
+  document.body.style.setProperty('--sky', colorOf(levelIndex))
   const parts = { game: new Game(level), world: new World(level), robot: new Robot(level) }
   addGhost(parts.robot.object)
   parts.world.object.add(parts.robot.object)
@@ -121,7 +134,7 @@ function build() {
 function openLevel(index: number) {
   closeMenu()
   levelIndex = index
-  history.replaceState(null, '', `#${index + 1}`)
+  history.replaceState(null, '', `#${debug ? 'debug/' : ''}${index + 1}`)
   world.dispose()
   ;({ game, world, robot } = build())
   resize()
@@ -150,7 +163,7 @@ function openPanel(kind: PanelKind) {
   }
   const destroyed = kind === 'dead' || kind === 'shocked'
   const ahead = levelIndex + 1
-  const nextOpen = Boolean(levels[ahead]) && progress.unlocked(ahead)
+  const nextOpen = canOpen(ahead)
   const note = destroyed ? advice[kind] : won && !nextOpen ? whyClosed(ahead) : ''
   $('#panel p').textContent = note
   $('#panel p').hidden = !note
@@ -170,11 +183,11 @@ function openPanel(kind: PanelKind) {
 
 /** Por qué no se puede seguir al nivel siguiente tras superar este. */
 function whyClosed(index: number) {
-  if (!levels[index]) return 'Muy pronto habrá más niveles.'
+  if (!levelAt(index)) return 'Muy pronto habrá más niveles.'
   return `Reúne ${gateOf(groupOf(index))} estrellas para abrir el nivel\u00a0${index + 1}. Tienes ${progress.total}.`
 }
 
-const menu = new Menu($('#menu'), progress, levels.length, openLevel)
+const menu = new Menu($('#menu'), progress, { exists: (index) => Boolean(levelAt(index)), open: canOpen }, openLevel)
 
 /** Se abre encima de la caja de pausa o de final, que sigue ahí al volver. */
 function openMenu() {
@@ -298,7 +311,8 @@ function update(dt: number) {
     robot.mood = shown === 'won' ? 'happy' : shown === 'lost' ? 'asleep' : shown === 'playing' ? 'normal' : shown
     if (shown === 'dead') world.burn()
     if (shown === 'won') {
-      progress.record(levelIndex, game.stars)
+      // Lo conseguido en una figura de pruebas no cuenta.
+      if (levels[levelIndex]) progress.record(levelIndex, game.stars)
       world.celebrate(game.position)
     } else document.body.classList.add('dark')
     $('#pause').hidden = true
@@ -369,9 +383,24 @@ $('#next').addEventListener('click', () => openLevel(levelIndex + 1))
 $('#levels').addEventListener('click', openMenu)
 $('#back').addEventListener('click', closeMenu)
 $('#buy').addEventListener('click', buyStar)
-addEventListener('hashchange', () => openLevel(levelFromAddress()))
+addEventListener('hashchange', () => {
+  const choose = choosing()
+  openLevel(levelFromAddress())
+  if (choose) chooseLevel()
+})
 resize()
 restart()
+if (choosing()) chooseLevel()
+
+/** Con `#debug` a secas se abre el listado para elegir. */
+function choosing() {
+  return location.hash === '#debug'
+}
+
+function chooseLevel() {
+  setPaused(true)
+  openMenu()
+}
 
 let last = performance.now()
 renderer.setAnimationLoop((now) => {
