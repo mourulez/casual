@@ -117,7 +117,7 @@ export class World {
     this.flag = new Flag(goal.point, goal.normal)
     this.object.add(this.flag.object, this.decal(goal.point, 0, 0.3, '#fff3cf'), this.decal(goal.point, 0.34, 0.39, '#fff3cf'))
 
-    // Desde el centro de giro, que en figuras como la estrella de mar no es el de su caja.
+    // Desde el centro de giro, que en figuras como el nudo o la estrella no es el de su caja.
     this.radius = Math.max(...points(this.shape.geometry).map((p) => p.length()))
     if (this.gel) {
       // El agua puede sobresalir: el conjunto se centra para que gire y quepa entero.
