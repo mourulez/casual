@@ -34,10 +34,13 @@
           <button id="next" class="main" type="button"></button>
           <button id="continue" class="main" type="button">Continuar</button>
           <button id="recharge" class="main" type="button">
-            <svg viewBox="0 0 32 24" role="img" aria-label="Ver un vídeo"><rect x="1" y="2" width="30" height="20" rx="6" /><path d="M13 7.5v9l7.5-4.5z" /></svg>
+            <svg class="video" viewBox="0 0 32 24" role="img" aria-label="Ver un vídeo"><use href="#video" /></svg>
             <span>Recarga de emergencia <b>+20 %</b></span>
           </button>
-          <button id="retry" type="button">Reintentar</button>
+          <div class="pair">
+            <button id="retry" type="button">Reintentar</button>
+            <button id="levels" type="button">Niveles</button>
+          </div>
         </div>
       </div>
       <button id="fullscreen" class="round" type="button" aria-label="Pantalla completa" aria-pressed="false">
@@ -47,9 +50,29 @@
         </svg>
       </button>
     </section>
+    <section id="menu" role="dialog" aria-modal="true" aria-labelledby="menu-title" tabindex="-1" hidden>
+      <header>
+        <button id="back" type="button" aria-label="Volver">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5" /></svg>
+        </button>
+        <h1 id="menu-title">Niveles</h1>
+        <div class="total" role="img"><svg class="gold" viewBox="0 0 48 48" aria-hidden="true"><use href="#star" /></svg><span></span></div>
+      </header>
+      <div class="grid"></div>
+      <footer>
+        <button id="buy" class="main" type="button" aria-label="Ver un vídeo y conseguir una estrella">
+          <svg class="video" viewBox="0 0 32 24" aria-hidden="true"><use href="#video" /></svg>
+          <span>Ver un vídeo <b>+1</b></span>
+          <svg class="gold" viewBox="0 0 48 48" aria-hidden="true"><use href="#star" /></svg>
+        </button>
+      </footer>
+    </section>
     <canvas id="confetti" aria-hidden="true"></canvas>
     <svg width="0" height="0" aria-hidden="true">
       <symbol id="star" viewBox="0 0 48 48"><path d="M24 5.5l5.6 11.6 12.7 1.7-9.3 8.8 2.3 12.6L24 34l-11.3 6.2L15 27.6l-9.3-8.8 12.7-1.7z" /></symbol>
+      <symbol id="video" viewBox="0 0 32 24"><rect x="1" y="2" width="30" height="20" rx="6" fill="#2b3350" /><path d="M13 7.5v9l7.5-4.5z" fill="#ffc93d" stroke="#ffc93d" stroke-width="2" stroke-linejoin="round" /></symbol>
+      <symbol id="lock" viewBox="0 0 48 48"><path d="M15 22v-6a9 9 0 0 1 18 0v6" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" /><rect x="8" y="21" width="32" height="22" rx="7" fill="currentColor" /></symbol>
+      <symbol id="unlock" viewBox="0 0 48 48"><path d="M15 22v-8a9 9 0 0 1 17.5-3" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" /><rect x="8" y="21" width="32" height="22" rx="7" fill="currentColor" /></symbol>
     </svg>
     <script type="module" src="/src/main.ts"></script>
   </body>

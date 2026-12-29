@@ -11,6 +11,15 @@ Juego 3D de una sola pantalla para móvil. Un robot de cuatro patas camina por t
 - **La cinta verde** lleva al robot hacia donde van sus olas: si está parado, viaja sin gastar batería; si camina, su velocidad se suma a favor y se resta en contra, así que cada tramo gasta menos o más. De lado no hace nada. El camino más corto no la tiene en cuenta.
 - **Te subes** a una plataforma tocándola. Espera un momento en cada parada; si el robot llega tarde, se queda en el borde y hay que volver a tocarla. Mientras te lleva no gasta batería. Si el robot camina por donde va a parar, uno espera al otro. Para bajar, toca un punto de la forma: el robot sale en la siguiente parada.
 
+## Niveles y estrellas
+
+El listado se abre desde la pausa y desde cualquier final. Son 50 casillas; las de los niveles que aún no existen llevan un cerrojo.
+
+- Un nivel se abre al superar el anterior. Se puede repetir cuanto se quiera y cuenta el mejor resultado.
+- Cada cinco niveles hay una puerta que además pide un mínimo de estrellas: 6, 14, 23, 33, 44, 56, 69, 83 y 98 (`gateOf` en `src/progress.ts`).
+- El botón del vídeo suma una estrella al total. Aún no hay anuncio, así que de momento es gratis.
+- El progreso se guarda en el navegador (`localStorage`).
+
 ## Desarrollo
 
 Requiere Node 22.18 o posterior.
@@ -26,9 +35,10 @@ Cada subida a `main` se publica en GitHub Pages con `.github/workflows/deploy.ym
 
 ## Código
 
-Para abrir un nivel concreto, añade su número a la dirección: `#2`.
+Para abrir un nivel concreto, añade su número a la dirección: `#2`. Funciona aunque esté bloqueado en el listado.
 
 - `src/level.ts`: los niveles (forma, inicio, meta, estrellas, batería y, si las hay, zonas de muerte, plataforma, agua, rayo y cinta).
+- `src/progress.ts` y `src/menu.ts`: el progreso, las reglas que abren los niveles y el listado.
 - `src/platform.ts`: la plataforma deslizante, su recorrido y sus esperas.
 - `src/beam.ts` y `src/bolt.ts`: el rayo, su ritmo y su dibujo. Sirve cualquier recorrido entre dos terminales, que el robot rodea al caminar.
 - `src/belt.ts`: la cinta transportadora, una capa de gelatina que fluye sobre la forma; dice dónde está, hacia dónde va y cómo se dibuja.
