@@ -1,6 +1,6 @@
 import { CatmullRomCurve3, Vector3 } from 'three'
 import type { Level } from './level.ts'
-import { around, ball, blend, block, carve, either, limb, prism, ring, rod, Sculpture, shell, star, tube } from './sculpt.ts'
+import { around, ball, blend, block, carve, either, lathe, limb, plate, prism, ring, rod, Sculpture, shell, star, through, tube } from './sculpt.ts'
 import type { Field } from './sculpt.ts'
 
 /** De sobra para pasear sin pensar en ella: aquí la batería aún no cuenta. */
@@ -147,8 +147,48 @@ const pretzel = canvas(
   [0, -2.1, 1], [2.3, 1.4, -1], [[0, 0.4, 1], [-1.8, 2.5, 0], [1.9, -0.4, 0]], [0.15, -0.3],
 )
 
+/** Perro de globoflexia: salchichas de globo de grosor constante, con un pellizco suave donde se juntan, que el robot necesita sitio. */
+const sausage = (from: Spot, to: Spot, radius = 0.48) => limb(v(...from), v(...to), radius, radius)
+const pair = (from: Spot, to: Spot, radius?: number) =>
+  [1, -1].map((side) => sausage([from[0], from[1], from[2] * side], [to[0], to[1], to[2] * side], radius))
+const dog = canvas(
+  [3.3, 3.1, 1.8],
+  blend(0.23,
+    // Hocico, orejas y cuello.
+    sausage([-1.85, 1.45, 0], [-2.55, 1.35, 0]), ...pair([-0.8, 1.75, 0.55], [-0.55, 2.35, 0.95], 0.42), sausage([-1.1, 0.25, 0], [-1.05, 0.6, 0], 0.5),
+    // Patas, cuerpo y rabo.
+    ...pair([-1.3, -1.05, 0.55], [-1.4, -2.15, 1]), sausage([-0.4, -0.75, 0], [0.4, -0.75, 0], 0.54), ...pair([1.3, -1.05, 0.55], [1.4, -2.15, 1]),
+    sausage([1.65, 0.05, 0], [2.1, 0.85, 0], 0.42),
+    // Los nudos, por dentro.
+    ball(v(-1.05, 1.35, 0), 0.4),
+    ...[-1.23, 1.3].flatMap((x) => [ball(v(x, -0.68, 0), 0.46), ball(v(x * 1.02, -1.1, 0), 0.42)]),
+  ),
+  [0, 0, 0], [2.2, 1.4, 0], [[-3.1, 1.2, 0], [-0.55, 2.9, 1], [1.4, -2.7, -1]], [0.25, 0.45],
+)
+
+/** Media silueta de corazón a cada lado: del lóbulo, en (`x`, `y`), a la punta de abajo. */
+const heartSides = (x: number, y: number, lobe: number, bottom: number, tip: number) =>
+  [1, -1].map((side) => limb(v(side * x, y, 0), v(0, bottom, 0), lobe, tip))
+/** Corazón de caras planas con un hueco de su misma forma: el borde tiene el mismo grosor en todas partes. */
+const heart = canvas(
+  [2.8, 2.7, 0.7],
+  carve(0.12, plate(blend(0.2, ...heartSides(1.1, 0.65, 1.3, -2, 0.35)), 0.45, 0.38),
+    through(blend(0.2, ...heartSides(1.1, 0.65, 0.55, -0.8, 0.4), ball(v(0, 0, 0), 0.6)))),
+  [0, -1.6, 1], [0, 1.4, 0], [[-2.6, 1, 0], [1.1, 0.2, 0], [1, -1, -1]], [0.2, -0.45],
+)
+
+/** La peonza de «Origen»: púa abajo, panza ancha y un vástago que nace en curva. */
+const top = canvas(
+  [2.2, 2.8, 2.2],
+  lathe(blend(0.22,
+    limb(v(0, 0, 0), v(0, 2.1, 0), 0.36, 0.36), limb(v(0, -0.2, 0), v(1.5, -0.3, 0), 0.5, 0.36),
+    limb(v(1.4, -0.35, 0), v(0, -1.9, 0), 0.36, 0.36), limb(v(0, -0.6, 0), v(0, -1.6, 0), 0.6, 0.4), limb(v(0, -0.5, 0), v(0.8, -0.5, 0), 0.5, 0.4),
+  )),
+  [0.3, 0.3, 1.3], [0, 2.8, 0], [[-1.9, -0.3, -0.6], [0, -2.5, 0], [0.4, 1.2, -0.3]], [0.3, 0],
+)
+
 /**
  * Figuras para pensar niveles: tienen robot, bandera y tres estrellas, pero ninguna mecánica. Van detrás de los
  * niveles de verdad y solo se abren con `#debug`. Cuando una se convierta en nivel, pasa a `levels`.
  */
-export const canvases = [torus, frame, trefoil, spring, moon, bigStar, cactus, molecule, lantern, cheese, saturn, pretzel]
+export const canvases = [torus, frame, trefoil, spring, moon, bigStar, cactus, molecule, lantern, cheese, saturn, pretzel, dog, heart, top]
