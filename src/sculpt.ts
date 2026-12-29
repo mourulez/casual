@@ -261,17 +261,36 @@ export function star(tip: number, valley: number, halfThickness: number, edge: n
   }
 }
 
-/** Giroide: un laberinto de pasadizos curvos sin principio ni fin. `shift` mueve el dibujo y `bias` engorda la parte maciza. */
-export function gyroid(period: number, shift: Vector3, bias: number): Field {
-  const k = (Math.PI * 2) / period
-  // La pendiente media junto a la superficie, para que se parezca a una distancia.
-  const scale = 1 / (1.4 * k)
+/** Prisma de pie con los cantos redondeados. `corners` son las esquinas vivas (x, z) de su planta convexa, en orden de x hacia z. */
+export function prism(corners: [number, number][], halfHeight: number, edge: number): Field {
+  const sides = corners.map(([x, z], i) => {
+    const [nextX, nextZ] = corners[(i + 1) % corners.length]
+    const length = Math.hypot(nextX - x, nextZ - z)
+    return { x, z, length, alongX: (nextX - x) / length, alongZ: (nextZ - z) / length }
+  })
   return (p, gradient) => {
-    const [x, y, z] = [(p.x + shift.x) * k, (p.y + shift.y) * k, (p.z + shift.z) * k]
-    const [sx, sy, sz] = [Math.sin(x), Math.sin(y), Math.sin(z)]
-    const [cx, cy, cz] = [Math.cos(x), Math.cos(y), Math.cos(z)]
-    gradient.set(cx * cy - sz * sx, cy * cz - sx * sy, cz * cx - sy * sz).multiplyScalar(k * scale)
-    return (sx * cy + sy * cz + sz * cx) * scale - bias
+    // La planta y la altura del núcleo de aristas vivas: por dentro manda el lado más cercano; por fuera, el punto más cercano.
+    let plan = -Infinity
+    let least = Infinity
+    let [insideX, insideZ, outsideX, outsideZ] = [0, 0, 0, 0]
+    for (const { x, z, length, alongX, alongZ } of sides) {
+      const [dx, dz] = [p.x - x, p.z - z]
+      const distance = dx * alongZ - dz * alongX
+      if (distance > plan) [plan, insideX, insideZ] = [distance, alongZ, -alongX]
+      const t = Math.max(0, Math.min(length, dx * alongX + dz * alongZ))
+      const [gapX, gapZ] = [dx - alongX * t, dz - alongZ * t]
+      const gap = Math.hypot(gapX, gapZ)
+      if (gap < least) [least, outsideX, outsideZ] = [gap, gapX, gapZ]
+    }
+    const height = Math.abs(p.y) - halfHeight + edge
+    const up = p.y < 0 ? -1 : 1
+    if (plan <= 0 && height <= 0) {
+      if (plan > height) gradient.set(insideX, 0, insideZ)
+      else gradient.set(0, up, 0)
+      return Math.max(plan, height) - edge
+    }
+    gradient.set(plan > 0 ? outsideX : 0, up * Math.max(0, height), plan > 0 ? outsideZ : 0)
+    return away(gradient) - edge
   }
 }
 

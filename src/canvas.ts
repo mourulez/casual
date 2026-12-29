@@ -1,6 +1,6 @@
 import { Vector3 } from 'three'
 import type { Level } from './level.ts'
-import { ball, blend, block, carve, gyroid, invert, limb, ring, rod, Sculpture, shell, star, tube } from './sculpt.ts'
+import { ball, blend, block, carve, limb, prism, ring, rod, Sculpture, shell, star, tube } from './sculpt.ts'
 import type { Field } from './sculpt.ts'
 
 /** De sobra para pasear sin pensar en ella: aquí la batería aún no cuenta. */
@@ -67,20 +67,32 @@ const bigStar = canvas(
   [0, 0, 1], [0, 0, -1], [[0, 2.6, 0], [-1.3, -1.8, -0.7], [2, 0.65, -0.7]], [-0.35, -0.45],
 )
 
+/** Brazo de grosor constante: sale recto del tronco a la altura `y`, dobla en un cuarto de vuelta y sube recto hasta `top`. */
+function arm(side: number, y: number, top: number): Field {
+  // Empieza dentro del tronco, pero no en su centro, para que no asome por el otro lado.
+  const [from, out, bend] = [0.35, 1.95, 0.88]
+  const flat = out - bend - from
+  const curve = (Math.PI / 2) * bend
+  return tube((t, at) => {
+    const angle = Math.max(0, Math.min(1, (t - flat) / curve)) * (Math.PI / 2)
+    const x = from + Math.min(t, flat) + Math.sin(angle) * bend
+    at.set(side * x, y + (1 - Math.cos(angle)) * bend + Math.max(0, t - flat - curve), 0)
+  }, 0.42, 0, flat + curve + top - y - bend, false)
+}
+
+/** Cactus de dibujos animados: tronco y brazos rectos, codos redondos y puntas en cúpula. */
 const cactus = canvas(
-  [2.6, 2.6, 1],
-  blend(0.22,
-    limb(v(0, -1.75, 0), v(0, 1.75, 0), 0.62, 0.5),
-    limb(v(0, -0.8, 0), v(-1.95, -0.8, 0), 0.4, 0.4), limb(v(-1.95, -0.8, 0), v(-1.95, 0.5, 0), 0.38, 0.38),
-    limb(v(0, 0, 0), v(1.9, 0, 0), 0.38, 0.38), limb(v(1.9, 0, 0), v(1.9, 1.2, 0), 0.38, 0.38)),
-  [0, -1.4, 1], [0, 2.4, 0], [[-1.95, 1, 0], [1.9, 0.8, -0.4], [0, -2.4, 0]], [0.2, -0.4],
+  [2.6, 2.6, 0.8],
+  blend(0.15, limb(v(0, -1.8, 0), v(0, 1.8, 0), 0.62, 0.62), arm(-1, -1, 0.6), arm(1, -0.35, 1.25)),
+  [0, -1.4, 1], [0, 2.6, 0], [[-1.9, 1.2, 0], [1.9, 0.8, -0.6], [0, -2.6, 0]], [0.2, -0.4],
 )
 
-const atoms = [v(1, 1, 1), v(-1, -1, 1), v(-1, 1, -1), v(1, -1, -1)].map((at) => at.setLength(2.1))
+/** Molécula de bolas que se tocan, sin palitos que las unan. */
+const atoms = [v(1, 1, 1), v(-1, -1, 1), v(-1, 1, -1), v(1, -1, -1)].map((at) => at.setLength(1.65))
 const molecule = canvas(
   [2.3, 2.3, 2.3],
-  blend(0.16, ball(v(0, 0, 0), 0.7), ...atoms.flatMap((at, i) => [ball(at, 0.62 + 0.06 * (i % 2)), limb(v(0, 0, 0), at, 0.34, 0.34)])),
-  [0, 0, 0.8], [1.6, -1.6, -1.6], [[1.6, 1.6, 1.6], [-1.7, -1.5, 1.2], [-1.5, 1.5, -1.8]], [0.3, -0.3],
+  blend(0.16, ball(v(0, 0, 0), 1.15), ...atoms.map((at) => ball(at, 0.95))),
+  [0, 0, 1.2], [1.6, -1.6, -1.6], [[1.6, 1.6, 1.6], [-1.7, -1.5, 1.2], [-1.5, 1.5, -1.8]], [0.3, -0.3],
 )
 
 /** Esfera hueca con una ventana redonda hacia cada lado: se puede caminar por dentro. */
@@ -90,11 +102,13 @@ const lantern = canvas(
   [1.2, 1.2, 1.2], [-1, -1, -1], [[-1.3, 1.3, 1.3], [1, -1, 1], [1.3, 1.3, -1.3]], [0.35, -0.35],
 )
 
-/** Una bola de coral: por dentro es un laberinto de pasadizos. */
-const coral = canvas(
-  [2.7, 2.7, 2.7],
-  invert(blend(0.12, invert(gyroid(3.4, v(0.42, 0.42, 0.42), -0.06)), invert(ball(v(0, 0, 0), 2.55)))),
-  [0, 0, 2.4], [0, 0.9, -2.4], [[2.3, 0, 0], [0, 0, 0], [0, -2.3, 0]], [0.3, -0.4],
+/** Cuña de queso con túneles que se encuentran dentro: se entra por arriba, por abajo, por los lados o por detrás. */
+const cheese = canvas(
+  [2.6, 1.2, 2.2],
+  carve(0.1, prism([[-2, 0], [1.6, -1.55], [1.6, 1.55]], 1.1, 0.45),
+    limb(v(0.75, -3, 0), v(0.75, 3, 0), 0.62, 0.62), limb(v(0.75, 0, -3), v(0.75, 0, 3), 0.62, 0.62), limb(v(0.75, 0, 0), v(4, 0, 0), 0.62, 0.62),
+    ball(v(-0.85, 1.45, 0), 0.6), ball(v(-1, -0.1, 1.3), 0.68), ball(v(-0.9, -1.45, 0), 0.6)),
+  [-1.6, 1.1, 0], [1.9, -0.75, 1.2], [[-1, -0.1, 0.7], [0.75, 0, 0.6], [1.5, 1.1, -1.2]], [0.6, -0.5],
 )
 
 /** Saturno: el robot camina por el anillo, inclinado, y el planeta queda en medio, fuera de su alcance. */
@@ -109,4 +123,4 @@ const saturn = canvas(
  * Figuras para pensar niveles: tienen robot, bandera y tres estrellas, pero ninguna mecánica. Van detrás de los
  * niveles de verdad y solo se abren con `#debug`. Cuando una se convierta en nivel, pasa a `levels`.
  */
-export const canvases = [torus, frame, trefoil, spring, moon, bigStar, cactus, molecule, lantern, coral, saturn]
+export const canvases = [torus, frame, trefoil, spring, moon, bigStar, cactus, molecule, lantern, cheese, saturn]
