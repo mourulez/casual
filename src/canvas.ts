@@ -1,21 +1,10 @@
-import { CatmullRomCurve3, Vector3 } from 'three'
-import type { Level } from './level.ts'
-import { around, ball, blend, block, carve, common, either, everyCorner, lathe, limb, prism, ring, rod, Sculpture, shell, slab, star, tube, weld } from './sculpt.ts'
+import { CatmullRomCurve3 } from 'three'
+import type { Vector3 } from 'three'
+import { canvas, v } from './easel.ts'
+import type { Spot } from './easel.ts'
+import { figures } from './figures.ts'
+import { around, ball, blend, block, carve, common, either, everyCorner, lathe, limb, prism, ring, rod, shell, slab, star, tube, weld } from './sculpt.ts'
 import type { Field } from './sculpt.ts'
-
-/** De sobra para pasear sin pensar en ella: aquí la batería aún no cuenta. */
-const ENDLESS = 1000
-
-const v = (x: number, y: number, z: number) => new Vector3(x, y, z)
-
-type Spot = [number, number, number]
-
-/** Figura con el robot, la bandera y tres estrellas en los puntos de la superficie más cercanos a los indicados. */
-function canvas(half: Spot, field: Field, start: Spot, goal: Spot, stars: Spot[], view: [number, number]): Level {
-  const surface = new Sculpture(v(...half), field)
-  const on = (spot: Spot) => surface.project(v(...spot)).point
-  return { surface, start: on(start), goal: on(goal), stars: stars.map(on), battery: ENDLESS, view }
-}
 
 const TURN = Math.PI * 2
 
@@ -224,4 +213,4 @@ const tesseract = canvas(
  * Figuras para pensar niveles: tienen robot, bandera y tres estrellas, pero ninguna mecánica. Van detrás de los
  * niveles de verdad y solo se abren con `#debug`. Cuando una se convierta en nivel, pasa a `levels`.
  */
-export const canvases = [torus, frame, trefoil, spring, moon, bigStar, cactus, molecule, lantern, cheese, saturn, pretzel, dog, heart, top, tesseract]
+export const canvases = [torus, frame, trefoil, spring, moon, bigStar, cactus, molecule, lantern, cheese, saturn, pretzel, dog, heart, top, tesseract, ...figures]
