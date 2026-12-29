@@ -1,8 +1,10 @@
 import { Vector3 } from 'three'
 import type { BeamSetup } from './beam.ts'
+import { RingBelt } from './belt.ts'
+import type { Belt } from './belt.ts'
 import { PLATFORM_SIZE, summit } from './platform.ts'
 import type { PlatformRoute } from './platform.ts'
-import { Gourd, Horseshoe, Moebius, Pebble, RoundedBox, stairs, TunnelDrop } from './surface.ts'
+import { Egg, Gourd, Horseshoe, Moebius, Pebble, RoundedBox, stairs, TunnelDrop } from './surface.ts'
 import type { Surface } from './surface.ts'
 import type { Water } from './water.ts'
 
@@ -23,6 +25,8 @@ export interface Level {
   water?: Water
   /** Rayo que se enciende y se apaga entre dos terminales y destruye al robot si lo toca. */
   beam?: BeamSetup
+  /** Cinta transportadora: suma avance al robot si va a favor y le resta lo mismo si va en contra. */
+  belt?: Belt
   /** Giro inicial de la forma (inclinación y rumbo). */
   view: [number, number]
 }
@@ -176,4 +180,26 @@ const level8: Level = {
   view: [0.2, -0.5],
 }
 
-export const levels = [level1, level2, level3, level4, level5, level6, level7, level8]
+// Un huevo con la cinta alrededor de la panza. Es más alto que ancho: rodearlo sale mejor que pasar por encima.
+const egg = new Egg(1.3, 0.95, 1.5, 2.3)
+
+/** Punto a cierta altura y rumbo; el rumbo se mide desde el frente, en grados, y crece a favor de la cinta. */
+const onEgg = (degrees: number, y: number) => {
+  const angle = (degrees * Math.PI) / 180
+  return on(egg, Math.sin(angle) * 1.5, y, Math.cos(angle) * 1.5)
+}
+
+const level9: Level = {
+  surface: egg,
+  start: onEgg(0, egg.belly.y),
+  goal: onEgg(-85, -1.5),
+  // La primera es el cebo: es la única que se ve al empezar y está al lado, pero a contracorriente.
+  stars: [onEgg(-65, egg.belly.y), onEgg(130, egg.belly.y), onEgg(210, 1.1)],
+  // La mejor ruta con las tres estrellas da la vuelta a favor de la cinta y gasta 6,9; empezar por el cebo, o
+  // cambiar el orden, pasa de 8,8 aunque se apure cada recogida.
+  battery: 8.6,
+  belt: new RingBelt(egg.belly.y, egg.belly.radius, 0.6, 20),
+  view: [0.25, 0],
+}
+
+export const levels = [level1, level2, level3, level4, level5, level6, level7, level8, level9]

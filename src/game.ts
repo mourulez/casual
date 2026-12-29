@@ -1,5 +1,6 @@
 import { Vector3 } from 'three'
 import { Beam } from './beam.ts'
+import { BELT_PULL } from './belt.ts'
 import type { Level } from './level.ts'
 import { PathFinder, pathLength, pointAlong } from './path.ts'
 import { join, Platform } from './platform.ts'
@@ -8,7 +9,7 @@ import { depthAt } from './water.ts'
 
 export type Phase = 'playing' | 'won' | 'lost' | 'dead' | 'shocked'
 
-const SPEED = 1.15
+export const SPEED = 1.15
 const ACCELERATION = 5
 /** Un toque a esta distancia de una estrella o de la bandera lleva justo a ella. */
 const SNAP = 0.6
@@ -27,6 +28,8 @@ const SETTLE = 0.35
 /** En el agua avanza a la mitad de velocidad y cada paso gasta el doble. */
 const WADING_SPEED = 0.5
 const WADING_COST = 2
+/** Lo rápido que se nota la cinta al entrar, al salir o al cambiar de rumbo. */
+const PACE_CHANGE = 4
 /** Batería por radián girado en el sitio: una vuelta entera gasta como caminar 0,1. */
 const TURN_COST = 0.1 / (Math.PI * 2)
 
@@ -51,12 +54,14 @@ export class Game {
   readonly beam?: Beam
   /** Va sobre la plataforma, o está subiendo o bajando de ella. */
   aboard = false
-  /** Lo que la plataforma ha movido al robot en la última actualización. */
+  /** Lo que la plataforma o la cinta han movido al robot en la última actualización. */
   readonly carried = new Vector3()
 
   private readonly finder: PathFinder
   private readonly both?: Surface
   private speed = 0
+  /** Lo que avanza por cada unidad que camina: más de 1 a favor de la cinta y menos en contra. */
+  private pace = 1
   /** El camino pendiente acaba subiendo a la plataforma. */
   private boarding = false
   /** Tramo recto entre la forma y la plataforma, que mientras tanto espera. */
@@ -118,6 +123,7 @@ export class Game {
     this.path = []
     this.hazardAhead = Infinity
     this.speed = 0
+    this.pace = 1
     this.platform?.reset()
     this.beam?.reset()
     this.aboard = false
@@ -224,14 +230,22 @@ export class Game {
     return ([0, 1] as const).some((dock) => platform.occupies(dock) && this.inTheWay(platform, dock, next))
   }
 
-  private advance(dt: number, total: number): number {
+  /** Avanza por el camino, de largo `total`, y gasta la batería de lo que caminan las patas. */
+  private advance(dt: number, total: number, pace = 1): number {
     const effort = this.effort(this.position)
     const top = effort > 1 ? SPEED * WADING_SPEED : SPEED
     // Al entrar en el agua frena poco a poco.
     this.speed = this.speed > top ? Math.max(top, this.speed - ACCELERATION * dt) : Math.min(top, this.speed + ACCELERATION * dt)
-    const step = Math.min(this.speed * dt, total, this.battery / effort)
+    const step = Math.min(this.speed * dt, total / pace, this.battery / effort)
     this.battery -= step * effort
-    return step
+    return step * pace
+  }
+
+  /** Avance por unidad caminada hacia `ahead`. De lado, la cinta ni suma ni resta. */
+  private paceTowards(ahead: Vector3): number {
+    const { belt } = this.level
+    if (!belt || belt.inside(this.position) <= 0) return 1
+    return 1 + BELT_PULL * belt.flow(this.position).dot(ahead)
   }
 
   private cross(dt: number) {
@@ -278,7 +292,12 @@ export class Game {
       this.speed = 0
       return
     }
-    const step = this.advance(dt, total)
+    const ahead = pointAlong(this.path, Math.min(0.05, total)).sub(this.position).normalize()
+    const change = this.paceTowards(ahead) - this.pace
+    this.pace += Math.sign(change) * Math.min(Math.abs(change), PACE_CHANGE * dt)
+    const step = this.advance(dt, total, this.pace)
+    // Lo que pone la cinta no lo caminan las patas: los pies apoyados van con ella.
+    if (this.level.belt) this.carried.copy(ahead).multiplyScalar(step - step / this.pace)
     this.position.copy(this.level.surface.project(pointAlong(this.path, step)).point)
     this.path = skip(this.path, step)
     this.hazardAhead -= step

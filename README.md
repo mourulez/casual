@@ -8,6 +8,7 @@ Juego 3D de una sola pantalla para móvil. Un robot de cuatro patas camina por t
 - **Mueres** si tocas una zona de franjas rojas. El camino más corto no las esquiva: si las cruza, se marca en rojo y da tiempo a cambiar de rumbo.
 - **Te electrocutas** si te toca un rayo encendido. Salta entre dos terminales a ritmo fijo: 1,6 segundos encendido y 2,4 apagado; justo antes de saltar, los terminales chisporrotean. Hay que esperar cerca y cruzar cuando se apaga. El camino no avisa en rojo, porque depende del momento.
 - **Te sumerges** en el agua, que es como gelatina: tiene sus propios límites, no se derrama y no cambia por dónde se pisa. Dentro, el robot avanza a la mitad de velocidad y cada paso gasta el doble de batería.
+- **La cinta verde** suma avance si caminas a favor de sus flechas y resta lo mismo si vas en contra: con la misma batería, el robot llega más lejos o menos. De lado no hace nada, y quieto no te arrastra. El camino más corto no la tiene en cuenta.
 - **Te subes** a una plataforma tocándola. Espera un momento en cada parada; si el robot llega tarde, se queda en el borde y hay que volver a tocarla. Mientras te lleva no gasta batería. Si el robot camina por donde va a parar, uno espera al otro. Para bajar, toca un punto de la forma: el robot sale en la siguiente parada.
 
 ## Desarrollo
@@ -27,9 +28,10 @@ Cada subida a `main` se publica en GitHub Pages con `.github/workflows/deploy.ym
 
 Para abrir un nivel concreto, añade su número a la dirección: `#2`.
 
-- `src/level.ts`: los niveles (forma, inicio, meta, estrellas, batería y, si las hay, zonas de muerte, plataforma, agua y rayo).
+- `src/level.ts`: los niveles (forma, inicio, meta, estrellas, batería y, si las hay, zonas de muerte, plataforma, agua, rayo y cinta).
 - `src/platform.ts`: la plataforma deslizante, su recorrido y sus esperas.
 - `src/beam.ts` y `src/bolt.ts`: el rayo, su ritmo y su dibujo. Sirve cualquier recorrido entre dos terminales, que el robot rodea al caminar.
+- `src/belt.ts`: la cinta transportadora, pintada sobre la forma; dice dónde está, hacia dónde va y cómo se dibujan sus flechas.
 - `src/water.ts`: el agua. Vale cualquier forma cerrada de `src/surface.ts`; refracta una copia de lo ya dibujado, sin dibujar la escena dos veces.
 - `src/surface.ts`, `src/mesh.ts` y `src/path.ts`: las formas, su malla y el camino más corto sobre ellas.
 - `src/game.ts`: las reglas, sin dibujo.
