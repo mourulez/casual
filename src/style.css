@@ -71,8 +71,8 @@ button:focus-visible { outline: 3px solid #2b3350; outline-offset: 3px; }
 #hint.off { opacity: 0; }
 @media (max-height: 560px) { #hint { inset: calc(env(safe-area-inset-top) + 16px) auto auto 20px; width: 170px; text-align: left; font-size: 15px; } }
 
-/* Al quedarse sin batería o morir, la escena se apaga antes de que salga la caja. */
-body::after { content: ''; position: fixed; inset: 0; background: #1b1f3a; opacity: 0; pointer-events: none; transition: opacity 0.9s; }
+/* Al quedarse sin batería o morir, la escena se apaga a la vez que sale la caja. */
+body::after { content: ''; position: fixed; inset: 0; background: #1b1f3a; opacity: 0; pointer-events: none; transition: opacity 0.25s; }
 body.dark::after { opacity: 0.5; }
 
 /* Caja central: la misma para pausa, éxito y fracaso. Solo cambia `data-kind`. */
