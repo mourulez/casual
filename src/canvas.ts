@@ -1,6 +1,6 @@
 import { CatmullRomCurve3, Vector3 } from 'three'
 import type { Level } from './level.ts'
-import { around, ball, blend, block, carve, either, everyCorner, invert, lathe, limb, plate, prism, ring, rod, Sculpture, shell, star, through, tube } from './sculpt.ts'
+import { around, ball, blend, block, carve, either, everyCorner, invert, lathe, limb, prism, ring, rod, Sculpture, shell, star, tube } from './sculpt.ts'
 import type { Field } from './sculpt.ts'
 
 /** De sobra para pasear sin pensar en ella: aquí la batería aún no cuenta. */
@@ -172,16 +172,29 @@ const dog: Level = {
   glossy: true,
 }
 
-/** Media silueta de corazón a cada lado: del lóbulo, en (`x`, `y`), a la punta de abajo. */
-const heartSides = (x: number, y: number, lobe: number, bottom: number, tip: number) =>
-  [1, -1].map((side) => limb(v(side * x, y, 0), v(0, bottom, 0), lobe, tip))
-/** Corazón de caras planas con un hueco de su misma forma: el borde tiene el mismo grosor en todas partes. */
-const heart = canvas(
-  [2.8, 2.7, 0.7],
-  carve(0.12, plate(blend(0.2, ...heartSides(1.1, 0.65, 1.3, -2, 0.35)), 0.45, 0.38),
-    through(blend(0.2, ...heartSides(1.1, 0.65, 0.55, -0.8, 0.4), ball(v(0, 0, 0), 0.6)))),
-  [0, -1.6, 1], [0, 1.4, 0], [[-2.6, 1, 0], [1.1, 0.2, 0], [1, -1, -1]], [0.2, -0.45],
-)
+/** Medio corazón de globo: nace en el hueco de arriba, da la vuelta al lóbulo y baja recto casi hasta la punta. */
+function heartHalf(side: number): Field {
+  const [x, y, bend, tip] = [1.45, 0.75, 1.13, -2.25]
+  const [first, reach] = [Math.PI * 0.89, Math.hypot(x, y - tip)]
+  // El punto del lóbulo del que sale la recta que va a la punta.
+  const last = Math.atan2(tip - y, -x) + Math.acos(bend / reach)
+  const arc = (first - last) * bend
+  const straight = Math.sqrt(reach ** 2 - bend ** 2) - 0.64
+  return tube((t, out) => {
+    const angle = Math.max(last, first - t / bend)
+    const down = Math.max(0, t - arc)
+    out.set(side * (x + Math.cos(angle) * bend + Math.sin(angle) * down), y + Math.sin(angle) * bend - Math.cos(angle) * down, 0)
+  }, 0.52, 0, arc + straight, false)
+}
+/** Corazón de globoflexia: dos globos curvos con un pellizco arriba y otro en la punta, donde está el nudo. */
+const heart: Level = {
+  ...canvas(
+    [3.3, 3.1, 0.7],
+    blend(0.07, heartHalf(1), heartHalf(-1), ball(v(0, 1.05, 0), 0.34), ball(v(0, -2.1, 0), 0.38), limb(v(0, -2.4, 0), v(0, -2.62, 0), 0.12, 0.18)),
+    [-0.7, -1.4, 1], [1.45, 2.6, 0], [[-3.2, 0.8, 0], [1, -0.4, 0], [0.8, -1.4, -1]], [0.2, -0.45],
+  ),
+  glossy: true,
+}
 
 /** La peonza de «Origen»: púa abajo, panza ancha y un vástago que nace en curva. */
 const top = canvas(

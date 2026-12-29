@@ -296,30 +296,6 @@ export function star(tip: number, valley: number, halfThickness: number, edge: n
   }
 }
 
-/** Volumen de lado a lado con la silueta que tiene `outline` en z = 0. */
-export function through(outline: Field): Field {
-  const flat = new Vector3()
-  return (p, gradient) => outline(flat.set(p.x, p.y, 0), gradient)
-}
-
-/** Placa con la silueta que tiene `outline` en z = 0, caras planas y cantos redondeados. */
-export function plate(outline: Field, halfThickness: number, edge: number): Field {
-  const side = through(outline)
-  return (p, gradient) => {
-    const across = side(p, gradient) + edge
-    const face = Math.abs(p.z) - halfThickness + edge
-    const back = p.z < 0 ? -1 : 1
-    if (across <= 0 && face <= 0) {
-      if (face > across) gradient.set(0, 0, back)
-      return Math.max(across, face) - edge
-    }
-    const distance = Math.hypot(Math.max(0, across), Math.max(0, face))
-    gradient.multiplyScalar(Math.max(0, across) / distance)
-    gradient.z = (back * Math.max(0, face)) / distance
-    return distance - edge
-  }
-}
-
 /** Pieza de torno: gira alrededor del eje y la silueta que tiene `outline` en z = 0, a la derecha del eje. */
 export function lathe(outline: Field): Field {
   const flat = new Vector3()
