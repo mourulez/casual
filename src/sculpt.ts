@@ -1,4 +1,5 @@
 import { Vector2, Vector3 } from 'three'
+import type { Quaternion } from 'three'
 import type { Surface, SurfacePoint } from './surface.ts'
 
 /**
@@ -124,6 +125,22 @@ export function common(softness: number, ...fields: Field[]): Field {
   return invert(blend(softness, ...fields.map(invert)))
 }
 
+/** Lo que tienen en común dos volúmenes, con el canto en media caña de radio `edge`. */
+export function rounded(edge: number, one: Field, two: Field): Field {
+  const other = new Vector3()
+  return (p, gradient) => {
+    const a = one(p, gradient) + edge
+    const b = two(p, other) + edge
+    if (a <= 0 && b <= 0) {
+      if (b > a) gradient.copy(other)
+      return Math.max(a, b) - edge
+    }
+    const distance = Math.hypot(Math.max(0, a), Math.max(0, b))
+    gradient.multiplyScalar(Math.max(0, a) / distance).addScaledVector(other, Math.max(0, b) / distance)
+    return distance - edge
+  }
+}
+
 export function ball(center: Vector3, radius: number): Field {
   return (p, gradient) => away(gradient.copy(p).sub(center)) - radius
 }
@@ -131,6 +148,18 @@ export function ball(center: Vector3, radius: number): Field {
 /** Cilindro sin fin que pasa por el origen. */
 export function rod(axis: Vector3, radius: number): Field {
   return (p, gradient) => away(gradient.copy(p).addScaledVector(axis, -p.dot(axis))) - radius
+}
+
+/** Bola estirada: `radii` son sus tres radios. Su distancia es aproximada. */
+export function egg(center: Vector3, radii: Vector3): Field {
+  const least = Math.min(radii.x, radii.y, radii.z)
+  return (p, gradient) => {
+    gradient.copy(p).sub(center).divide(radii)
+    const length = gradient.length()
+    if (length < 1e-9) return gradient.set(0, 1, 0), -least
+    gradient.divide(radii).multiplyScalar(least / length)
+    return (length - 1) * least
+  }
 }
 
 /** Losa sin fin de medio grosor `half`, centrada en un punto y perpendicular a `axis`. */
@@ -238,6 +267,34 @@ export function tube(curve: Curve, radius: number, from: number, to: number, clo
   }
 }
 
+/** Tubo que cambia de grosor: `radius` dice cuánto mide en cada punto de la curva. Acaba en media bola. */
+export function horn(curve: Curve, radius: (t: number) => number, COUNT = 64): Field {
+  const spots = Array.from({ length: COUNT + 1 }, (_, i) => {
+    const at = new Vector3()
+    curve(i / COUNT, at)
+    return { at, radius: radius(i / COUNT) }
+  })
+  const pieces = spots.slice(1).map(({ at, radius }, i) => limb(spots[i].at, at, spots[i].radius, radius))
+  const other = new Vector3()
+  return (p, gradient) => {
+    let best = 0
+    let least = Infinity
+    for (let i = 0; i <= COUNT; i++) {
+      const distance = p.distanceTo(spots[i].at) - spots[i].radius
+      if (distance >= least) continue
+      least = distance
+      best = i
+    }
+    // El más cercano está en uno de los dos tramos que salen de ahí.
+    if (best === 0) return pieces[0](p, gradient)
+    const before = pieces[best - 1](p, gradient)
+    if (best === COUNT) return before
+    const after = pieces[best](p, other)
+    if (after < before) gradient.copy(other)
+    return Math.min(before, after)
+  }
+}
+
 /** Aro de sección rectangular y cantos redondeados, centrado en el origen y perpendicular a `axis`. */
 export function ring(axis: Vector3, radius: number, halfWidth: number, halfThickness: number, edge: number): Field {
   const out = new Vector3()
@@ -323,6 +380,55 @@ export function star(tip: number, valley: number, halfThickness: number, edge: n
     const v = own.y * flip
     gradient.set((own.x * ct - v * st) * a, (own.x * st + v * ct) * a, p.z < 0 ? -b : b)
     return distance - edge
+  }
+}
+
+/** Volumen de lado a lado con la silueta que tiene `outline` en z = 0. */
+export function through(outline: Field): Field {
+  const flat = new Vector3()
+  return (p, gradient) => outline(flat.set(p.x, p.y, 0), gradient)
+}
+
+/** Lleva un volumen a otro sitio y, si se quiere, lo gira. */
+export function place(center: Vector3, field: Field, turn?: Quaternion): Field {
+  const own = new Vector3()
+  const back = turn?.clone().invert()
+  return (p, gradient) => {
+    own.copy(p).sub(center)
+    if (back) own.applyQuaternion(back)
+    const distance = field(own, gradient)
+    if (turn) gradient.applyQuaternion(turn)
+    return distance
+  }
+}
+
+/** Repite `count` veces alrededor del eje z lo que hay sobre el eje x, y suaviza el rincón entre cada copia y la siguiente. */
+export function wheel(count: number, softness: number, field: Field): Field {
+  const own = new Vector3()
+  const slice = (Math.PI * 2) / count
+  const copy = (turn: number): Field => (p, gradient) => {
+    const angle = Math.atan2(p.y, p.x) / slice
+    const near = Math.round(angle)
+    const at = (turn ? near + (angle < near ? -1 : 1) : near) * slice
+    const [cos, sin] = [Math.cos(at), Math.sin(at)]
+    const distance = field(own.set(p.x * cos + p.y * sin, p.y * cos - p.x * sin, p.z), gradient)
+    return gradient.set(gradient.x * cos - gradient.y * sin, gradient.x * sin + gradient.y * cos, gradient.z), distance
+  }
+  return weld(softness, copy(0), copy(1))
+}
+
+/** Volumen del que solo se sabe la distancia: hacia dónde crece se mide alrededor de cada punto. */
+export function measured(distance: (p: Vector3) => number): Field {
+  const near = new Vector3()
+  const step = 1e-4
+  return (p, gradient) => {
+    for (const axis of ['x', 'y', 'z'] as const) {
+      near.copy(p)[axis] += step
+      const ahead = distance(near)
+      near[axis] -= 2 * step
+      gradient[axis] = (ahead - distance(near)) / (2 * step)
+    }
+    return distance(p)
   }
 }
 

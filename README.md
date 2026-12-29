@@ -41,7 +41,7 @@ Para abrir un nivel concreto, añade su número a la dirección: `#2`. Funciona 
 Con `#debug` se abre el listado con todos los niveles desbloqueados, y detrás de ellos las figuras de prueba de `src/canvas.ts`: tienen robot, bandera y tres estrellas, pero ninguna mecánica, y ganar en ellas no cuenta para el progreso. `#debug/12` abre una directamente.
 
 - `src/level.ts`: los niveles (forma, inicio, meta, estrellas, batería y, si las hay, zonas de muerte, plataforma, agua, rayo y cinta).
-- `src/canvas.ts`: las figuras para pensar niveles, que solo se ven con `#debug`.
+- `src/canvas.ts` y `src/figures.ts`: las figuras para pensar niveles, que solo se ven con `#debug` (hasta la 25 y de la 26 a la 50).
 - `src/sculpt.ts`: formas libres, hechas de piezas sencillas (bolas, tubos, huecos…) que se funden entre sí.
 - `src/progress.ts` y `src/menu.ts`: el progreso, las reglas que abren los niveles y el listado.
 - `src/platform.ts`: la plataforma deslizante, su recorrido y sus esperas.

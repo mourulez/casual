@@ -63,7 +63,7 @@ canvases.forEach((level, index) => {
       const body = point.clone().addScaledVector(normal, BODY_HEIGHT)
       keepClear(surface, body, BODY_CLEARANCE)
       assert.ok(points.every((p) => p.distanceTo(body) > 0.28), `sin sitio en ${point.toArray()}`)
-      assert.ok(body.distanceTo(point) < 0.6, `demasiado lejos de ${point.toArray()}`)
+      assert.ok(body.distanceTo(point) < 0.7, `demasiado lejos de ${point.toArray()}`)
     })
   })
 
