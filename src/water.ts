@@ -218,7 +218,7 @@ function curvature(vertices: SurfacePoint[], quads: SurfaceMesh['quads'], cell: 
 }
 
 /** Red de luz que se mueve, a partir de un punto `q`. */
-const NET = /* glsl */ `
+export const NET = /* glsl */ `
       for (int i = 0; i < 3; i++) q += sin(q.yzx * 1.3 + time * vec3(0.7, 0.9, 0.6) + float(i)) * 0.55;
       float net = pow(1.0 - abs(sin(q.x + q.y + q.z)), 5.0);`
 

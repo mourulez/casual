@@ -1,7 +1,7 @@
 import { Color, DoubleSide, GreaterDepth, Mesh, NotEqualStencilFunc, ReplaceStencilOp, ShaderMaterial, Vector2 } from 'three'
 import type { Object3D } from 'three'
 
-/** Grosor de la línea (blanca, como el camino marcado: se lee también sobre las franjas rojas), en píxeles de la página. */
+/** Grosor de la línea (blanca, como el camino marcado: se lee también sobre la lava), en píxeles de la página. */
 const WIDTH = 2.5
 /** Lo que tiene que quedar por detrás para darlo por oculto: así no se bordean los pies al apoyarse. */
 const MARGIN = 0.1

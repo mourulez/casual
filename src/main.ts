@@ -126,9 +126,9 @@ function openPanel(kind: PanelKind) {
   panel.classList.remove('closing')
   for (const element of [$('.card'), $('#panel-title')]) element.classList.remove('hit')
   const won = kind === 'won'
-  $('#panel h1').textContent = { pause: 'Pausa', won: '¡Nivel superado!', lost: '¡Sin batería!', dead: '¡Zona mortal!', shocked: '¡Electrocutado!' }[kind]
+  $('#panel h1').textContent = { pause: 'Pausa', won: '¡Nivel superado!', lost: '¡Sin batería!', dead: '¡Achicharrado!', shocked: '¡Electrocutado!' }[kind]
   const advice = {
-    dead: 'Las franjas rojas matan. Si el camino se marca en rojo, toca otro sitio antes de que llegue.',
+    dead: 'La lava mata. Si se enciende al marcar el camino, toca otro sitio antes de que llegue.',
     shocked: 'El rayo va y viene. Espera cerca y cruza en cuanto se apague.',
   }
   const destroyed = kind === 'dead' || kind === 'shocked'
@@ -243,6 +243,7 @@ function update(dt: number) {
   if (game.phase !== shown) {
     shown = game.phase
     robot.mood = shown === 'won' ? 'happy' : shown === 'lost' ? 'asleep' : shown === 'playing' ? 'normal' : shown
+    if (shown === 'dead') world.burn()
     if (shown === 'won') world.celebrate(game.position)
     else document.body.classList.add('dark')
     $('#pause').hidden = true
