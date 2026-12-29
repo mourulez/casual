@@ -136,7 +136,8 @@ let panelTimers: number[] = []
 
 /** La misma caja sirve para la pausa, el éxito y los dos finales malos. */
 function openPanel(kind: PanelKind) {
-  closePanel()
+  // Si otra caja aún se estaba cerrando, su temporizador escondería esta.
+  clearPanelEffects()
   const panel = $('#panel')
   panel.dataset.kind = kind
   panel.classList.remove('closing')
@@ -153,13 +154,14 @@ function openPanel(kind: PanelKind) {
   const note = destroyed ? advice[kind] : won && !nextOpen ? whyClosed(ahead) : ''
   $('#panel p').textContent = note
   $('#panel p').hidden = !note
+  const canRecharge = kind === 'lost' && !game.recharged
   $('#continue').hidden = kind !== 'pause'
-  $('#next').hidden = !won
-  $('#next').textContent = nextOpen ? 'Siguiente nivel' : 'Ver niveles'
-  // El botón principal ya lleva al listado.
-  $('#levels').hidden = won && !nextOpen
-  $('#recharge').hidden = kind !== 'lost' || game.recharged
-  $('#retry').className = destroyed || (kind === 'lost' && game.recharged) ? 'main' : ''
+  $('#recharge').hidden = !canRecharge
+  // Sale en todas las cajas, también al perder repitiendo un nivel ya superado.
+  $('#next').hidden = !nextOpen
+  // Un solo botón destacado, que va el primero.
+  const main = kind === 'pause' ? 'continue' : canRecharge ? 'recharge' : won && nextOpen ? 'next' : 'retry'
+  for (const button of document.querySelectorAll('.body button')) button.classList.toggle('main', button.id === main)
   if (kind !== 'won') portrait.show(kind)
   panel.hidden = false
   if (won) countStars()
@@ -185,10 +187,14 @@ function closeMenu() {
   menu.close()
 }
 
-function closePanel() {
+function clearPanelEffects() {
   panelTimers.forEach(clearTimeout)
   panelTimers = []
   confetti.clear()
+}
+
+function closePanel() {
+  clearPanelEffects()
   const panel = $('#panel')
   if (panel.hidden) return
   panel.classList.add('closing')
@@ -359,10 +365,7 @@ document.addEventListener('fullscreenchange', () => {
   fullscreen.ariaPressed = String(document.fullscreenElement !== null)
 })
 $('#recharge').addEventListener('click', recharge)
-$('#next').addEventListener('click', () => {
-  if (levels[levelIndex + 1] && progress.unlocked(levelIndex + 1)) openLevel(levelIndex + 1)
-  else openMenu()
-})
+$('#next').addEventListener('click', () => openLevel(levelIndex + 1))
 $('#levels').addEventListener('click', openMenu)
 $('#back').addEventListener('click', closeMenu)
 $('#buy').addEventListener('click', buyStar)

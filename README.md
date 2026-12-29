@@ -15,6 +15,7 @@ Juego 3D de una sola pantalla para móvil. Un robot de cuatro patas camina por t
 
 El listado se abre desde la pausa y desde cualquier final. Son 50 casillas; las de los niveles que aún no existen llevan un cerrojo.
 
+- «Ver niveles» está en todas las cajas. «Siguiente nivel» sale siempre que el siguiente esté abierto, también en pausa o al perder repitiendo un nivel ya superado.
 - Un nivel se abre al superar el anterior. Se puede repetir cuanto se quiera y cuenta el mejor resultado.
 - Cada cinco niveles hay una puerta que además pide un mínimo de estrellas: 6, 14, 23, 33, 44, 56, 69, 83 y 98 (`gateOf` en `src/progress.ts`).
 - El botón del vídeo suma una estrella al total. Aún no hay anuncio, así que de momento es gratis.
