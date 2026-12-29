@@ -91,6 +91,11 @@ export class Game {
     return this.effort(this.position) > 1
   }
 
+  /** Está encima de la bandera, a ojos del jugador. */
+  get centered(): boolean {
+    return this.position.distanceTo(this.level.goal) < 0.01
+  }
+
   /** Batería que gasta cada unidad de camino en un punto. */
   private effort(p: Vector3): number {
     const { water } = this.level

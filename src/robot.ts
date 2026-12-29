@@ -308,6 +308,13 @@ export class Robot {
     for (const material of this.skin) material.emissiveIntensity = intensity
   }
 
+  /** Ha terminado la animación de su final: ya se ha apagado, ha salido despedido o se ha hecho pedazos. */
+  get settled(): boolean {
+    if (this.mood === 'dead') return this.deadTime >= SHOCK_TIME + FLIGHT_TIME
+    if (this.mood === 'shocked') return this.deadTime >= JOLT_TIME + BURST_TIME
+    return this.mood !== 'asleep' || this.height - SLEEP_HEIGHT < 0.01
+  }
+
   private get isDestroyed(): boolean {
     return this.mood === 'dead' || this.mood === 'shocked'
   }
