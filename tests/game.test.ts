@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Vector3 } from 'three'
 import { BEAM_OFF } from '../src/beam.ts'
+import { BELT_PULL, onBelt } from '../src/belt.ts'
 import { Game } from '../src/game.ts'
 import type { Level } from '../src/level.ts'
 import { levels } from '../src/level.ts'
@@ -12,7 +13,7 @@ import { depthAt } from '../src/water.ts'
 import { Block, PLATFORM_SIZE } from '../src/platform.ts'
 import { MESH_CELL, PLATFORM_CELL } from '../src/world.ts'
 
-const [level1, level2, level3, level4, level5, level6, level7, level8] = levels
+const [level1, level2, level3, level4, level5, level6, level7, level8, level9] = levels
 const ribbon = level3.surface as Moebius
 const drop = level4.surface as TunnelDrop
 
@@ -74,6 +75,7 @@ const dryEdge = level7.surface.project(new Vector3(-1.35, 0.7, 0.6)).point
 const [visible, behindBall, top] = level8.stars
 /** Junto a la cintura, por el lado al que se llega desde detrás: aquí se espera a que se apague el rayo. */
 const brink = level8.surface.project(new Vector3(-0.5, -0.25, 0.87)).point
+const [upstream, downstream, upper] = level9.stars
 const routes: { direct: Stop[]; perfect: Stop[] }[] = [
   { direct: [level1.goal], perfect: [...level1.stars, level1.goal] },
   { direct: [level2.goal], perfect: [front, under, mouth, spine, mouth, flank, level2.goal] },
@@ -86,6 +88,7 @@ const routes: { direct: Stop[]; perfect: Stop[] }[] = [
   { direct: [level6.goal], perfect: [far, sunken, near, level6.goal] },
   { direct: [level7.goal], perfect: [beforeGel, dryEdge, overGel, behindEdge, level7.goal] },
   { direct: [brink, 'calm', level8.goal], perfect: [behindBall, brink, 'calm', visible, top, level8.goal] },
+  { direct: [level9.goal], perfect: [downstream, upper, upstream, level9.goal] },
 ]
 
 levels.forEach((level, index) => {
@@ -637,6 +640,77 @@ test('en el nivel del rayo, subir primero no da las tres estrellas aunque se apu
       }
       follow(game, [level8.goal])
       assert.ok(game.phase === 'lost' || game.stars < 3, `${order.map((star) => level8.stars.indexOf(star))} deja ${game.battery}`)
+    }
+  }
+})
+
+test('la cinta suma a favor lo mismo que resta en contra, y de lado no hace nada', () => {
+  const { surface } = level9
+  const belt = level9.belt!
+  const measure = (target: Vector3, level: Level = level9) => {
+    const game = new Game(level)
+    game.walkTo(target)
+    for (let i = 0; i < 30; i++) game.update(1 / 60)
+    const before = { left: game.remaining, battery: game.battery }
+    const pushed = new Vector3()
+    for (let i = 0; i < 15; i++) {
+      game.update(1 / 60)
+      pushed.add(game.carried)
+    }
+    return { walked: before.left - game.remaining, spent: before.battery - game.battery, push: pushed.dot(belt.flow(game.position)) }
+  }
+  const still = measure(downstream, { ...level9, belt: undefined })
+  const along = measure(downstream)
+  const against = measure(upstream)
+  const across = measure(surface.project(new Vector3(0, 0.7, 1.5)).point)
+  for (const { spent } of [along, against, across]) assert.ok(Math.abs(spent - still.spent) < 1e-6, 'caminar cuesta lo mismo por segundo')
+  assert.ok(Math.abs(along.walked / still.walked - (1 + BELT_PULL)) < 0.02)
+  assert.ok(Math.abs(against.walked / still.walked - (1 - BELT_PULL)) < 0.02)
+  assert.ok(Math.abs(across.walked / still.walked - 1) < 0.02)
+  assert.ok(along.push > 0 && Math.abs(along.push - against.push) < 0.01, 'siempre empuja hacia el mismo lado')
+})
+
+test('la cinta no mueve ni gasta batería a un robot quieto', () => {
+  const game = new Game(level9)
+  assert.ok(onBelt(level9.belt!, game.position))
+  for (let i = 0; i < 300; i++) game.update(1 / 60)
+  assert.ok(game.position.equals(level9.start))
+  assert.equal(game.charge, 1)
+})
+
+test('la vuelta de la cinta crece hacia donde empuja', () => {
+  const belt = level9.belt!
+  for (const p of [level9.start, upstream, downstream]) {
+    const next = p.clone().addScaledVector(belt.flow(p), 0.01)
+    const step = belt.lap(next) - belt.lap(p)
+    assert.ok(step > 0 && Math.abs(step * belt.length - 0.01) < 1e-3)
+  }
+})
+
+test('en el nivel de la cinta solo dar la vuelta a favor da las tres estrellas, aunque se apure cada recogida', () => {
+  const orders = [
+    [upstream, downstream, upper], [upstream, upper, downstream], [downstream, upstream, upper],
+    [upper, upstream, downstream], [upper, downstream, upstream],
+  ]
+  for (const order of orders) {
+    const game = new Game(level9)
+    for (const star of order) {
+      const i = level9.stars.indexOf(star)
+      game.walkTo(star)
+      while (game.path.length && !game.taken[i]) game.update(1 / 60)
+    }
+    follow(game, [level9.goal])
+    assert.ok(game.phase === 'lost' || game.stars < 3, `${order.map((star) => level9.stars.indexOf(star))} deja ${game.battery}`)
+  }
+})
+
+test('el huevo se proyecta bien', () => {
+  const { surface } = level9
+  for (const { point, normal } of meshSurface(surface, 0.15).vertices) {
+    for (const height of [-0.1, 0.2, 0.4]) {
+      const on = surface.project(point.clone().addScaledVector(normal, height))
+      assert.ok(on.point.distanceTo(point) < 1e-6)
+      assert.ok(on.normal.distanceTo(normal) < 1e-6)
     }
   }
 })

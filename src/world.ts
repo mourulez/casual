@@ -3,9 +3,11 @@ import {
   Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, RingGeometry, Vector3,
 } from 'three'
 import type { Beam } from './beam.ts'
+import { beltAttribute, BELT_PULL, paintBelt } from './belt.ts'
 import { Bolt } from './bolt.ts'
 import { Flag } from './flag.ts'
 import { lavaLift, Lava, paintGlow } from './lava.ts'
+import { SPEED } from './game.ts'
 import type { Level } from './level.ts'
 import { meshSurface } from './mesh.ts'
 import { pathLength, pointAlong } from './path.ts'
@@ -67,6 +69,8 @@ export class World {
   private shine = 0
   /** Brillo de la lava; lo leen su sombreador y el de la forma. */
   private readonly alarm = { value: 0 }
+  private readonly beltClock = { travel: { value: 0 }, time: { value: 0 } }
+  private readonly belt: Level['belt']
   /** El camino marcado acaba en una zona de muerte. */
   private warning = false
   private celebrating = false
@@ -86,6 +90,7 @@ export class World {
       this.lava = new Lava(level.hazard, this.shape.geometry, this.alarm)
       this.object.add(this.lava.object)
     }
+    this.belt = level.belt
     this.paint(level)
     this.shape.castShadow = true
     this.shape.receiveShadow = true
@@ -241,15 +246,21 @@ export class World {
     this.lava?.update(dt, point)
     const alarm = this.warning ? 0.75 + Math.sin(this.time * 14) * 0.25 : 0.12 + Math.sin(this.time * 2.4) * 0.08
     this.alarm.value += (alarm - this.alarm.value) * (1 - Math.exp(-14 * dt))
+    // Avanza justo lo que empuja al robot.
+    if (this.belt) {
+      const { travel, time } = this.beltClock
+      travel.value = (travel.value + (SPEED * BELT_PULL * dt) / this.belt.length) % 1
+      time.value += dt
+    }
     this.shine += ((this.celebrating ? 0.28 : 0) - this.shine) * ease * 0.5
     this.shape.material.emissiveIntensity = this.shine
     if (this.platform) this.platform.material.emissiveIntensity = this.shine
   }
 
-  /** Añade al sombreador de la forma lo que tenga el nivel: el resplandor de la lava y partes bajo el agua. */
-  private paint({ hazard }: Level) {
+  /** Añade al sombreador de la forma lo que tenga el nivel: el resplandor de la lava, cinta y partes bajo el agua. */
+  private paint({ hazard, belt }: Level) {
     const { gel, alarm } = this
-    if (!hazard && !gel) return
+    if (!hazard && !belt && !gel) return
     const { material } = this.shape
     material.onBeforeCompile = (shader) => {
       shader.vertexShader = shader.vertexShader
@@ -260,10 +271,11 @@ export class World {
       shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
         varying vec3 vPlace;`)
       if (hazard) paintGlow(shader, alarm)
+      if (belt) paintBelt(shader, belt, this.beltClock)
       if (gel) paintWet(shader, gel.time)
     }
     // Sin esto, three.js reutilizaría el mismo programa para niveles con añadidos distintos.
-    material.customProgramCacheKey = () => `${Boolean(hazard)} ${Boolean(gel)}`
+    material.customProgramCacheKey = () => `${Boolean(hazard)} ${belt?.length} ${belt?.halfWidth} ${belt?.waves} ${Boolean(gel)}`
   }
 
   /** Lo que hay que subir un dibujo pegado a la forma para que la lava no lo tape. */
@@ -305,7 +317,7 @@ function shapeMaterial(): MeshStandardMaterial {
   return new MeshStandardMaterial({ vertexColors: true, roughness: 0.75, emissive: '#ffdf9e', emissiveIntensity: 0 })
 }
 
-function shapeGeometry({ surface, hazard }: Pick<Level, 'surface' | 'hazard'>, cell = MESH_CELL): BufferGeometry {
+function shapeGeometry({ surface, hazard, belt }: Pick<Level, 'surface' | 'hazard' | 'belt'>, cell = MESH_CELL): BufferGeometry {
   const { vertices, quads } = meshSurface(surface, cell)
   const colors: number[] = []
   for (const { normal } of vertices) {
@@ -323,6 +335,7 @@ function shapeGeometry({ surface, hazard }: Pick<Level, 'surface' | 'hazard'>, c
   geometry.setAttribute('normal', new Float32BufferAttribute(vertices.flatMap((v) => v.normal.toArray()), 3))
   geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
   if (hazard) geometry.setAttribute('hazard', new Float32BufferAttribute(vertices.map((v) => hazard(v.point)), 1))
+  if (belt) geometry.setAttribute('belt', new Float32BufferAttribute(beltAttribute(belt, vertices.map((v) => v.point)), 3))
   geometry.setIndex(quads.flatMap(([a, b, c, d]) => [a, b, c, a, c, d]))
   geometry.computeBoundingSphere()
   return geometry
