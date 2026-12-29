@@ -36,10 +36,12 @@ export class PathFinder {
     })
   }
 
+  /** Nada si no se puede llegar, como a una pieza suelta de la forma. */
   find(from: Vector3, target: Vector3): Vector3[] {
     const to = this.obstacles.length ? this.settle(target) : target
     if (from.distanceTo(to) < 0.3) return [from.clone(), to.clone()]
     const route = this.dijkstra(this.nearest(from), this.nearest(to))
+    if (!route.length) return []
     // Se sustituyen los extremos para no retroceder hasta el nodo más cercano.
     const rough = [from, ...route.slice(1, -1), to].map((p) => p.clone())
     // Empezar con pocos puntos es más rápido, pero en una pared fina el hilo puede acabar atravesándola.
@@ -109,6 +111,7 @@ export class PathFinder {
         open.add(to)
       }
     }
+    if (cost[goal] === Infinity) return []
     const route: Vector3[] = []
     for (let i = goal; i >= 0; i = previous[i]) route.unshift(this.nodes[i])
     return route

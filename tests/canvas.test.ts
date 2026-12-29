@@ -16,11 +16,24 @@ test('las figuras caben en el listado y cada cinco niveles cambia el color', () 
   colors.forEach((color, i) => assert.equal(color, colors[i - (i % 5)]))
 })
 
+const saturn = canvases[10]
+
+test('tocar el planeta de Saturno no mueve al robot ni le cambia el rumbo', () => {
+  const game = new Game(saturn)
+  const planet = saturn.surface.project(new Vector3(0, 0.9, 0.5)).point
+  game.walkTo(planet)
+  assert.equal(game.path.length, 0)
+  game.walkTo(saturn.stars[0])
+  const { path } = game
+  game.walkTo(planet)
+  assert.equal(game.path, path)
+})
+
 canvases.forEach((level, index) => {
   const name = `figura ${levels.length + index + 1}`
   const { surface, start, goal, stars } = level
 
-  test(`${name}: es de una pieza, cerrada, y cabe en su caja`, () => {
+  test(`${name}: se alcanza entera, es cerrada, y cabe en su caja`, () => {
     const { vertices, quads } = meshSurface(surface, MESH_CELL)
     const next = new Map<number, number[]>()
     const sides = new Map<string, number>()
@@ -33,9 +46,12 @@ canvases.forEach((level, index) => {
       })
     }
     assert.ok([...sides.values()].every((balance) => balance === 0))
-    const seen = new Set([0])
+    // Todo lo que hay que alcanzar está en la misma pieza. Solo el planeta de Saturno queda suelto.
+    const nearest = (spot: Vector3) => vertices.reduce((best, v, i) => (v.point.distanceTo(spot) < vertices[best].point.distanceTo(spot) ? i : best), 0)
+    const seen = new Set([nearest(start)])
     for (const at of seen) for (const to of next.get(at)!) seen.add(to)
-    assert.equal(seen.size, vertices.length)
+    for (const spot of [goal, ...stars]) assert.ok(seen.has(nearest(spot)))
+    if (level !== saturn) assert.equal(seen.size, vertices.length)
     for (const { point } of vertices) {
       for (const axis of ['x', 'y', 'z'] as const) assert.ok(Math.abs(point[axis]) < surface.half[axis])
       assert.ok(Math.abs(signedDistance(surface, point)) < 1e-6)

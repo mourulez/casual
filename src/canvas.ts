@@ -1,6 +1,6 @@
 import { Vector3 } from 'three'
 import type { Level } from './level.ts'
-import { ball, blend, block, carve, gyroid, invert, limb, rod, Sculpture, shell, star, tube } from './sculpt.ts'
+import { ball, blend, block, carve, gyroid, invert, limb, ring, rod, Sculpture, shell, star, tube } from './sculpt.ts'
 import type { Field } from './sculpt.ts'
 
 /** De sobra para pasear sin pensar en ella: aquí la batería aún no cuenta. */
@@ -97,8 +97,16 @@ const coral = canvas(
   [0, 0, 2.4], [0, 0.9, -2.4], [[2.3, 0, 0], [0, 0, 0], [0, -2.3, 0]], [0.3, -0.4],
 )
 
+/** Saturno: el robot camina por el anillo, inclinado, y el planeta queda en medio, fuera de su alcance. */
+const tilt = v(-0.3, 1, 0.1).normalize()
+const saturn = canvas(
+  [3.1, 1.4, 3.1],
+  blend(0.05, ball(v(0, 0, 0), 1.1), ring(tilt, 2.48, 0.5, 0.3, 0.27)),
+  [0.6, 1, 2.4], [-1.2, -1, -2.2], [[2.5, 1.5, -0.4], [-1.6, -1.2, 1.8], [-2.3, 0, -0.9]], [0.5, -0.2],
+)
+
 /**
  * Figuras para pensar niveles: tienen robot, bandera y tres estrellas, pero ninguna mecánica. Van detrás de los
  * niveles de verdad y solo se abren con `#debug`. Cuando una se convierta en nivel, pasa a `levels`.
  */
-export const canvases = [torus, frame, trefoil, spring, moon, bigStar, cactus, molecule, lantern, coral]
+export const canvases = [torus, frame, trefoil, spring, moon, bigStar, cactus, molecule, lantern, coral, saturn]

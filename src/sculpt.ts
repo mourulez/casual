@@ -173,6 +173,23 @@ export function tube(curve: Curve, radius: number, from: number, to: number, clo
   }
 }
 
+/** Aro de sección rectangular y cantos redondeados, centrado en el origen y perpendicular a `axis`. */
+export function ring(axis: Vector3, radius: number, halfWidth: number, halfThickness: number, edge: number): Field {
+  const out = new Vector3()
+  return (p, gradient) => {
+    const height = p.dot(axis)
+    const across = away(out.copy(p).addScaledVector(axis, -height)) - radius
+    const u = Math.max(0, Math.abs(across) - halfWidth + edge)
+    const v = Math.max(0, Math.abs(height) - halfThickness + edge)
+    const inside = Math.max(Math.abs(across) - halfWidth, Math.abs(height) - halfThickness) + edge
+    let [a, b] = [u, v]
+    if (inside <= 0) [a, b] = Math.abs(across) - halfWidth > Math.abs(height) - halfThickness ? [1, 0] : [0, 1]
+    const length = Math.hypot(a, b)
+    gradient.copy(out).multiplyScalar((across < 0 ? -a : a) / length).addScaledVector(axis, (height < 0 ? -b : b) / length)
+    return (inside > 0 ? length : inside) - edge
+  }
+}
+
 /** Bloque de cantos redondeados centrado en el origen. Con un lado infinito es una barra sin fin. */
 export function block(half: Vector3, radius: number): Field {
   return (p, gradient) => {

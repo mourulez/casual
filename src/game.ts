@@ -156,7 +156,9 @@ export class Game {
       .sort((a, b) => a.distanceTo(target) - b.distanceTo(target))[0]
     // Desde la plataforma, el camino empieza donde se va a bajar.
     const from = this.aboard && this.platform ? this.platform.route.docks[this.platform.next].edge : this.position
-    this.setPath(this.finder.find(from, snap ?? target), false)
+    const path = this.finder.find(from, snap ?? target)
+    // Tocar algo a lo que no se llega no cambia nada.
+    if (path.length) this.setPath(path, false)
   }
 
   /** Va a la parada más cercana y se sube si la plataforma está o está llegando. */
