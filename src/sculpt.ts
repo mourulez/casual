@@ -59,6 +59,26 @@ export function blend(softness: number, ...fields: Field[]): Field {
   }
 }
 
+/** Une volúmenes sin tocar nada: para piezas separadas o que ya coinciden donde se tocan. */
+export function either(...fields: Field[]): Field {
+  const other = new Vector3()
+  return (p, gradient) => {
+    let least = fields[0](p, gradient)
+    for (let i = 1; i < fields.length; i++) {
+      const distance = fields[i](p, other)
+      if (distance >= least) continue
+      least = distance
+      gradient.copy(other)
+    }
+    return least
+  }
+}
+
+/** Para `either`: un volumen que solo se mira cerca de un punto. Más allá tiene que coincidir con otro, que es el que cuenta. */
+export function around(center: Vector3, reach: number, field: Field): Field {
+  return (p, gradient) => (p.distanceToSquared(center) < reach ** 2 ? field(p, gradient) : Infinity)
+}
+
 /** Lo de fuera pasa a ser lo de dentro. */
 export function invert(field: Field): Field {
   return (p, gradient) => {
@@ -110,9 +130,8 @@ export function limb(from: Vector3, to: Vector3, start: number, end: number): Fi
 /** Curva paramétrica: escribe en `out` el punto que corresponde a `t`. */
 export type Curve = (t: number, out: Vector3) => void
 
-/** Tubo alrededor de una curva entre los parámetros `from` y `to`. Si no es cerrada, acaba en media bola. */
-export function tube(curve: Curve, radius: number, from: number, to: number, closed: boolean): Field {
-  const COUNT = 64
+/** Tubo alrededor de una curva entre los parámetros `from` y `to`. Si no es cerrada, acaba en media bola. Un trozo corto se apaña con menos tramos. */
+export function tube(curve: Curve, radius: number, from: number, to: number, closed: boolean, COUNT = 64): Field {
   const step = (to - from) / COUNT
   const at = (i: number) => {
     const point = new Vector3()
@@ -122,7 +141,11 @@ export function tube(curve: Curve, radius: number, from: number, to: number, clo
   // Cada toque consulta el tubo miles de veces: la curva se guarda como tramos cúbicos, a + b·s + c·s² + d·s³.
   const pieces = new Float64Array(COUNT * 12)
   for (let i = 0; i < COUNT; i++) {
-    const slope = (k: number) => at(k + 1e-3).sub(at(k - 1e-3)).divideScalar(2e-3)
+    const slope = (k: number) => {
+      // La curva puede no existir más allá de sus extremos.
+      const [before, after] = closed ? [k - 1e-3, k + 1e-3] : [Math.max(0, k - 1e-3), Math.min(COUNT, k + 1e-3)]
+      return at(after).sub(at(before)).divideScalar(after - before)
+    }
     const [start, end, leave, arrive] = [at(i), at(i + 1), slope(i), slope(i + 1)]
     const jump = end.sub(start)
     start.toArray(pieces, i * 12)

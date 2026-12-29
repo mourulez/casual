@@ -1,6 +1,6 @@
-import { Vector3 } from 'three'
+import { CatmullRomCurve3, Vector3 } from 'three'
 import type { Level } from './level.ts'
-import { ball, blend, block, carve, limb, prism, ring, rod, Sculpture, shell, star, tube } from './sculpt.ts'
+import { around, ball, blend, block, carve, either, limb, prism, ring, rod, Sculpture, shell, star, tube } from './sculpt.ts'
 import type { Field } from './sculpt.ts'
 
 /** De sobra para pasear sin pensar en ella: aquí la batería aún no cuenta. */
@@ -115,12 +115,40 @@ const cheese = canvas(
 const tilt = v(-0.3, 1, 0.1).normalize()
 const saturn = canvas(
   [3.1, 1.4, 3.1],
-  blend(0.05, ball(v(0, 0, 0), 1.1), ring(tilt, 2.48, 0.5, 0.3, 0.27)),
+  either(ball(v(0, 0, 0), 1.1), ring(tilt, 2.48, 0.5, 0.3, 0.27)),
   [0.6, 1, 2.4], [-1.2, -1, -2.2], [[2.5, 1.5, -0.4], [-1.6, -1.2, 1.8], [-2.3, 0, -0.9]], [0.5, -0.2],
+)
+
+/** Media cuerda del pretzel: del cabo que se apoya abajo a la derecha, por el cruce y la vuelta izquierda, hasta abajo. */
+const half: Spot[] = [
+  [1.1, -1.45, 0.2], [0.76, -0.45, 0.28], [0, 0.4, 0.28], [-0.62, 1.05, 0.14], [-1.2, 1.63, 0],
+  [-1.8, 1.88, 0], [-2.4, 1.6, 0], [-2.67, 0.7, 0], [-2.4, -0.8, 0], [-1.4, -1.72, 0],
+]
+/** El otro cabo pasa por detrás en el cruce. */
+const otherHalf = half.map(([x, y, z], i): Spot => [-x, y, i === 1 ? -0.1 : i === 2 || i === 3 ? -z : z]).reverse()
+const rope = new CatmullRomCurve3([...half, [0, -2.1, 0] as Spot, ...otherHalf].map((spot) => v(...spot)))
+const ROPE = 0.42
+/** Un trozo de la cuerda, contado en puntos de los de arriba. */
+const piece = (from: number, to: number, count?: number) =>
+  tube((t, out) => rope.getPoint(t / 20, out), ROPE, from, to, false, count)
+
+/** Masa que rellena el pico entre un cabo y la vuelta: sin ella, el robot no cabría en el rincón. */
+const web = (side: number) => limb(v(side * 1.05, -1.25, 0.05), v(side * 1.72, -1.27, 0), 0.36, 0.36)
+
+const pretzel = canvas(
+  [3.2, 2.7, 0.9],
+  // La cuerda entera y, donde se toca a sí misma, los dos trozos fundidos: como al hornearse.
+  either(
+    piece(0, 20),
+    around(v(0, 0.4, 0), 1.5, blend(0.28, piece(0.4, 3.8, 14), piece(16.2, 19.6, 14))),
+    around(v(1.3, -1.6, 0), 1.7, blend(0.22, piece(0, 1.6, 8), piece(10, 13, 12), web(1))),
+    around(v(-1.3, -1.6, 0), 1.7, blend(0.22, piece(18.4, 20, 8), piece(7, 10, 12), web(-1))),
+  ),
+  [0, -2.1, 1], [2.3, 1.4, -1], [[0, 0.4, 1], [-1.8, 2.5, 0], [1.9, -0.4, 0]], [0.15, -0.3],
 )
 
 /**
  * Figuras para pensar niveles: tienen robot, bandera y tres estrellas, pero ninguna mecánica. Van detrás de los
  * niveles de verdad y solo se abren con `#debug`. Cuando una se convierta en nivel, pasa a `levels`.
  */
-export const canvases = [torus, frame, trefoil, spring, moon, bigStar, cactus, molecule, lantern, cheese, saturn]
+export const canvases = [torus, frame, trefoil, spring, moon, bigStar, cactus, molecule, lantern, cheese, saturn, pretzel]
