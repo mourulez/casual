@@ -74,6 +74,20 @@ export function either(...fields: Field[]): Field {
   }
 }
 
+/** Une dos volúmenes que siguen uno en el otro: solo suaviza donde forman rincón, sin engordar donde ya coinciden. */
+export function weld(softness: number, one: Field, two: Field): Field {
+  const other = new Vector3()
+  return (p, gradient) => {
+    const a = one(p, gradient)
+    const b = two(p, other)
+    // Las direcciones coinciden donde uno sigue al otro y se separan en los rincones.
+    const k = Math.max(1e-6, (softness * (1 - gradient.dot(other))) / 2)
+    const weight = 1 / (1 + Math.exp(Math.max(-700, Math.min(700, (b - a) / k))))
+    gradient.lerp(other, weight)
+    return Math.min(a, b) - k * Math.log1p(Math.exp(-Math.abs(a - b) / k))
+  }
+}
+
 /** Para `either`: un volumen que solo se mira cerca de un punto. Más allá tiene que coincidir con otro, que es el que cuenta. */
 export function around(center: Vector3, reach: number, field: Field): Field {
   return (p, gradient) => (p.distanceToSquared(center) < reach ** 2 ? field(p, gradient) : Infinity)

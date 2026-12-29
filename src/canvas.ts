@@ -1,6 +1,6 @@
 import { CatmullRomCurve3, Vector3 } from 'three'
 import type { Level } from './level.ts'
-import { around, ball, blend, block, carve, either, everyCorner, invert, lathe, limb, prism, ring, rod, Sculpture, shell, star, tube } from './sculpt.ts'
+import { around, ball, blend, block, carve, either, everyCorner, invert, lathe, limb, prism, ring, rod, Sculpture, shell, star, tube, weld } from './sculpt.ts'
 import type { Field } from './sculpt.ts'
 
 /** De sobra para pasear sin pensar en ella: aquí la batería aún no cuenta. */
@@ -158,8 +158,8 @@ const dog: Level = {
   ...canvas(
     [3.7, 3.5, 1.4],
     blend(0.07,
-      // Hocico con su nudo, orejas y cuello.
-      balloon([-1.85, 1.1, 0], [-2.6, 0.95, 0]), ball(v(-3.22, 0.83, 0), 0.15),
+      // Hocico, orejas y cuello.
+      balloon([-1.85, 1.1, 0], [-2.6, 0.95, 0]),
       ...pair([-1, 1.65, 0.5], [-0.6, 2.5, 0.52], 0.52), balloon([-1.15, 0, 0], [-1.2, 0.5, 0]),
       // Patas, cuerpo y rabo.
       ...pair([-1.15, -1.3, 0.54], [-1.25, -2.4, 0.54]), balloon([-0.4, -0.65, 0], [1, -0.65, 0]), ...pair([1.75, -1.3, 0.54], [1.85, -2.4, 0.54]),
@@ -172,26 +172,35 @@ const dog: Level = {
   glossy: true,
 }
 
-/** Medio corazón de globo: nace en el hueco de arriba, da la vuelta al lóbulo y baja recto casi hasta la punta. */
+/**
+ * Medio corazón de globo, del centro de arriba a la punta: una curva pequeña, el lóbulo, una recta y otra curva pequeña.
+ * Empieza y acaba de través, para que siga sin costura en la otra mitad.
+ */
 function heartHalf(side: number): Field {
-  const [x, y, bend, tip] = [1.45, 0.75, 1.13, -2.25]
-  const [first, reach] = [Math.PI * 0.89, Math.hypot(x, y - tip)]
-  // El punto del lóbulo del que sale la recta que va a la punta.
-  const last = Math.atan2(tip - y, -x) + Math.acos(bend / reach)
-  const arc = (first - last) * bend
-  const straight = Math.sqrt(reach ** 2 - bend ** 2) - 0.64
+  const [x, y, lobe, notch, tip, bottom] = [1.22, 0.65, 1.3, 0.25, 0.3, -2]
+  const quarter = Math.PI / 2
+  // Ángulos, vistos desde el lóbulo, en los que empalma con la curva de arriba y con la recta.
+  const join = Math.acos(-x / (lobe + notch))
+  const leave = Math.atan2(y - bottom, x) - Math.acos((tip - lobe) / Math.hypot(x, y - bottom))
+  const line = Math.sqrt(x ** 2 + (y - bottom) ** 2 - (lobe - tip) ** 2)
+  const lengths = [(join - quarter) * notch, (join - leave) * lobe, line, (leave + quarter) * tip]
+  const on = (centerX: number, centerY: number, radius: number, angle: number, out: Vector3) =>
+    out.set(side * (centerX + Math.cos(angle) * radius), centerY + Math.sin(angle) * radius, 0)
   return tube((t, out) => {
-    const angle = Math.max(last, first - t / bend)
-    const down = Math.max(0, t - arc)
-    out.set(side * (x + Math.cos(angle) * bend + Math.sin(angle) * down), y + Math.sin(angle) * bend - Math.cos(angle) * down, 0)
-  }, 0.52, 0, arc + straight, false)
+    const [first, second, third] = lengths
+    if (t < first) return on(0, y + Math.sin(join) * (lobe + notch), notch, -quarter + t / notch, out)
+    if (t < first + second) return on(x, y, lobe, join - (t - first) / lobe, out)
+    const down = t - first - second
+    if (down < third) return on(x + Math.sin(leave) * down, y - Math.cos(leave) * down, lobe, leave, out)
+    return on(0, bottom, tip, leave - (down - third) / tip, out)
+  }, 0.52, 0, lengths.reduce((sum, length) => sum + length), false)
 }
-/** Corazón de globoflexia: dos globos curvos con un pellizco arriba y otro en la punta, donde está el nudo. */
+/** Corazón de globoflexia: un solo globo que se cierra en una V arriba y en otra abajo. */
 const heart: Level = {
   ...canvas(
-    [3.3, 3.1, 0.7],
-    blend(0.07, heartHalf(1), heartHalf(-1), ball(v(0, 1.05, 0), 0.34), ball(v(0, -2.1, 0), 0.38), limb(v(0, -2.4, 0), v(0, -2.62, 0), 0.12, 0.18)),
-    [-0.7, -1.4, 1], [1.45, 2.6, 0], [[-3.2, 0.8, 0], [1, -0.4, 0], [0.8, -1.4, -1]], [0.2, -0.45],
+    [3.2, 3, 0.7],
+    weld(0.16, heartHalf(1), heartHalf(-1)),
+    [-0.7, -1.4, 1], [1.2, 2.6, 0], [[-3.2, 0.7, 0], [1, -0.4, 0], [0.8, -1.4, -1]], [0.2, -0.45],
   ),
   glossy: true,
 }
