@@ -79,7 +79,7 @@ export class World {
     this.hazard = level.hazard
     this.shape = new Mesh(
       shapeGeometry(level),
-      shapeMaterial(),
+      shapeMaterial(level.glossy),
     )
     if (level.water) {
       this.gel = new Gel(level.water, surface, this.shape.geometry, MESH_CELL)
@@ -313,8 +313,8 @@ function points({ attributes: { position } }: BufferGeometry): Vector3[] {
 }
 
 /** El mismo para la forma y para lo que se mueve con ella, como la plataforma. */
-function shapeMaterial(): MeshStandardMaterial {
-  return new MeshStandardMaterial({ vertexColors: true, roughness: 0.75, emissive: '#ffdf9e', emissiveIntensity: 0 })
+function shapeMaterial(glossy = false): MeshStandardMaterial {
+  return new MeshStandardMaterial({ vertexColors: true, roughness: glossy ? 0.25 : 0.75, emissive: '#ffdf9e', emissiveIntensity: 0 })
 }
 
 function shapeGeometry({ surface, hazard, belt }: Pick<Level, 'surface' | 'hazard' | 'belt'>, cell = MESH_CELL): BufferGeometry {

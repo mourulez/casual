@@ -3,6 +3,7 @@ import {
 } from 'three'
 import type { Object3D } from 'three'
 import type { Level } from './level.ts'
+import { keepClear } from './surface.ts'
 import type { Surface } from './surface.ts'
 
 // Tamaño general del robot; el resto de medidas están a escala 1.
@@ -11,10 +12,10 @@ const BODY_RADIUS = 0.22
 /** El visor es un poco más ancho que alto. */
 const VISOR_WIDTH = 1.12
 const VISOR_ROUGHNESS = 0.25
-const BODY_HEIGHT = 0.29 * SIZE
+export const BODY_HEIGHT = 0.29 * SIZE
 const SLEEP_HEIGHT = 0.2 * SIZE
 /** Hueco mínimo entre el centro del cuerpo y cualquier pared. */
-const BODY_CLEARANCE = 0.25 * SIZE
+export const BODY_CLEARANCE = 0.25 * SIZE
 const KNEE_CLEARANCE = 0.045 * SIZE
 const FOOT_RADIUS = 0.08
 const FOOT_REACH = 0.36 * SIZE
@@ -374,17 +375,10 @@ export class Robot {
     this.float += (Number(this.wading && this.mood !== 'asleep') - this.float) * (1 - Math.exp(-3 * dt))
     bob += this.float * (0.03 + Math.sin(this.time * 1.9) * 0.025)
     this.body.position.copy(this.position).addScaledVector(this.up, this.height + bob)
-    if (this.mood !== 'asleep') this.keepClear(this.body.position, BODY_CLEARANCE)
+    if (this.mood !== 'asleep') keepClear(this.surface, this.body.position, BODY_CLEARANCE)
     const lean = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.min(speed, 1.5) * 0.1)
     this.body.quaternion.setFromRotationMatrix(this.frame()).multiply(lean).multiply(new Quaternion().setFromEuler(this.sway))
       .multiply(new Quaternion().setFromEuler(new Euler(Math.sin(this.time * 1.5) * 0.1 * this.float, 0, Math.sin(this.time * 1.1) * 0.13 * this.float)))
-  }
-
-  /** Aparta un punto de la superficie si está más cerca que `distance`. */
-  private keepClear(p: Vector3, distance: number) {
-    const { point, normal } = this.surface.project(p)
-    const gap = p.clone().sub(point).dot(normal)
-    if (gap < distance) p.addScaledVector(normal, distance - gap)
   }
 
   private poseFace(dt: number) {
@@ -412,7 +406,7 @@ export class Robot {
     const hip = this.body.position.clone().addScaledVector(out, BODY_RADIUS * SIZE * 0.8).addScaledVector(this.up, -0.05 * SIZE)
     const ankle = leg.foot.position.clone().addScaledVector(ground.normal, FOOT_RADIUS * SIZE * 0.8)
     const knee = solveKnee(hip, ankle, out.add(this.up))
-    this.keepClear(knee, KNEE_CLEARANCE)
+    keepClear(this.surface, knee, KNEE_CLEARANCE)
     leg.knee.position.copy(knee)
     stretch(leg.thigh, hip, knee)
     stretch(leg.shin, knee, ankle)

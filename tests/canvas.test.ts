@@ -6,7 +6,8 @@ import { Game } from '../src/game.ts'
 import { levels } from '../src/level.ts'
 import { meshSurface } from '../src/mesh.ts'
 import { colorOf, TOTAL_LEVELS } from '../src/progress.ts'
-import { signedDistance } from '../src/surface.ts'
+import { BODY_CLEARANCE, BODY_HEIGHT } from '../src/robot.ts'
+import { keepClear, signedDistance } from '../src/surface.ts'
 import { MESH_CELL } from '../src/world.ts'
 
 test('las figuras caben en el listado y cada cinco niveles cambia el color', () => {
@@ -56,11 +57,13 @@ canvases.forEach((level, index) => {
       for (const axis of ['x', 'y', 'z'] as const) assert.ok(Math.abs(point[axis]) < surface.half[axis])
       assert.ok(Math.abs(signedDistance(surface, point)) < 1e-6)
     }
-    // Sitio para el cuerpo del robot en cualquier punto de la figura.
+    // Sitio para el cuerpo del robot en cualquier punto de la figura, sin apartarse tanto que las patas no lleguen.
     const points = vertices.map((v) => v.point)
     vertices.filter((_, i) => i % 40 === 0).forEach(({ point, normal }) => {
-      const body = point.clone().addScaledVector(normal, 0.39)
-      assert.ok(points.every((p) => p.distanceTo(body) > 0.32), `sin sitio en ${point.toArray()}`)
+      const body = point.clone().addScaledVector(normal, BODY_HEIGHT)
+      keepClear(surface, body, BODY_CLEARANCE)
+      assert.ok(points.every((p) => p.distanceTo(body) > 0.28), `sin sitio en ${point.toArray()}`)
+      assert.ok(body.distanceTo(point) < 0.6, `demasiado lejos de ${point.toArray()}`)
     })
   })
 

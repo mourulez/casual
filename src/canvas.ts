@@ -149,24 +149,28 @@ const pretzel = canvas(
   [0, -2.1, 1], [2.3, 1.4, -1], [[0, 0.4, 1], [-1.8, 2.5, 0], [1.9, -0.4, 0]], [0.15, -0.3],
 )
 
-/** Perro de globoflexia: salchichas de globo de grosor constante, con un pellizco suave donde se juntan, que el robot necesita sitio. */
-const sausage = (from: Spot, to: Spot, radius = 0.48) => limb(v(...from), v(...to), radius, radius)
-const pair = (from: Spot, to: Spot, radius?: number) =>
-  [1, -1].map((side) => sausage([from[0], from[1], from[2] * side], [to[0], to[1], to[2] * side], radius))
-const dog = canvas(
-  [3.3, 3.1, 1.8],
-  blend(0.23,
-    // Hocico, orejas y cuello.
-    sausage([-1.85, 1.45, 0], [-2.55, 1.35, 0]), ...pair([-0.8, 1.75, 0.55], [-0.55, 2.35, 0.95], 0.42), sausage([-1.1, 0.25, 0], [-1.05, 0.6, 0], 0.5),
-    // Patas, cuerpo y rabo.
-    ...pair([-1.3, -1.05, 0.55], [-1.4, -2.15, 1]), sausage([-0.4, -0.75, 0], [0.4, -0.75, 0], 0.54), ...pair([1.3, -1.05, 0.55], [1.4, -2.15, 1]),
-    sausage([1.65, 0.05, 0], [2.1, 0.85, 0], 0.42),
-    // Los nudos, por dentro.
-    ball(v(-1.05, 1.35, 0), 0.4),
-    ...[-1.23, 1.3].flatMap((x) => [ball(v(x, -0.68, 0), 0.46), ball(v(x * 1.02, -1.1, 0), 0.42)]),
+/** Perro de globoflexia: globos alargados que solo se tocan por las puntas, con un pellizco marcado en cada nudo. */
+const balloon = (from: Spot, to: Spot, radius = 0.56) => limb(v(...from), v(...to), radius, radius)
+/** Dos globos pegados, con relleno en medio: en una rendija honda el cuerpo del robot no cabe, y el camino la atravesaría. */
+const pair = (from: Spot, to: Spot, radius = 0.56) =>
+  [1, 0, -1].map((side) => balloon([from[0], from[1], from[2] * side], [to[0], to[1], to[2] * side], side ? radius : radius * 0.5))
+const dog: Level = {
+  ...canvas(
+    [3.7, 3.5, 1.4],
+    blend(0.07,
+      // Hocico con su nudo, orejas y cuello.
+      balloon([-1.85, 1.1, 0], [-2.6, 0.95, 0]), ball(v(-3.22, 0.83, 0), 0.15),
+      ...pair([-1, 1.65, 0.5], [-0.6, 2.5, 0.52], 0.52), balloon([-1.15, 0, 0], [-1.2, 0.5, 0]),
+      // Patas, cuerpo y rabo.
+      ...pair([-1.15, -1.3, 0.54], [-1.25, -2.4, 0.54]), balloon([-0.4, -0.65, 0], [1, -0.65, 0]), ...pair([1.75, -1.3, 0.54], [1.85, -2.4, 0.54]),
+      balloon([2.1, -0.08, 0], [2.5, 0.87, 0], 0.46),
+      // Los nudos, por dentro.
+      ball(v(-1.25, 1.15, 0), 0.42), ...[-1.1, 1.75].map((x) => balloon([x, -0.7, 0], [x, -1, 0], 0.46)),
+    ),
+    [0.3, 0, 0], [2.6, 1.6, 0], [[-2.4, 1.8, 0], [-0.55, 3.2, 0.6], [1.85, -3.2, -0.6]], [0.25, 0.5],
   ),
-  [0, 0, 0], [2.2, 1.4, 0], [[-3.1, 1.2, 0], [-0.55, 2.9, 1], [1.4, -2.7, -1]], [0.25, 0.45],
-)
+  glossy: true,
+}
 
 /** Media silueta de corazón a cada lado: del lóbulo, en (`x`, `y`), a la punta de abajo. */
 const heartSides = (x: number, y: number, lobe: number, bottom: number, tip: number) =>
