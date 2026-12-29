@@ -6,6 +6,7 @@ import { Confetti } from './confetti.ts'
 import { Controls } from './controls.ts'
 import { Game } from './game.ts'
 import type { Phase } from './game.ts'
+import { addGhost } from './ghost.ts'
 import { levels } from './level.ts'
 import { Portrait } from './portrait.ts'
 import { Robot } from './robot.ts'
@@ -26,7 +27,7 @@ const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>
 
 const scene = new Scene()
 const camera = new PerspectiveCamera(30, 1, 0.1, 50)
-const renderer = new WebGLRenderer({ canvas: $<HTMLCanvasElement>('#scene'), antialias: true, alpha: true })
+const renderer = new WebGLRenderer({ canvas: $<HTMLCanvasElement>('#scene'), antialias: true, alpha: true, stencil: true })
 renderer.shadowMap.enabled = true
 // Para las cortinas de la cara del robot.
 renderer.localClippingEnabled = true
@@ -95,6 +96,7 @@ function levelFromAddress() {
 function build() {
   const level = levels[levelIndex]
   const parts = { game: new Game(level), world: new World(level), robot: new Robot(level) }
+  addGhost(parts.robot.object)
   parts.world.object.add(parts.robot.object)
   pivot.add(parts.world.object)
   return parts
