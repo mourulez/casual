@@ -1,6 +1,6 @@
 import { Vector3 } from 'three'
 import type { Level } from './level.ts'
-import { ball, blend, block, carve, gyroid, invert, limb, rod, Sculpture, shell, tube } from './sculpt.ts'
+import { ball, blend, block, carve, gyroid, invert, limb, rod, Sculpture, shell, star, tube } from './sculpt.ts'
 import type { Field } from './sculpt.ts'
 
 /** De sobra para pasear sin pensar en ella: aquí la batería aún no cuenta. */
@@ -60,14 +60,11 @@ const moon = canvas(
   [-0.3, -0.2, 2], [0.6, 0.7, -0.75], [[0.5, 0.35, 1], [0.1, -1, 0.5], [-0.4, -0.2, -1]], [0.2, 0],
 )
 
-const starfish = canvas(
-  [2.7, 2.7, 1.1],
-  blend(0.24, ...Array.from({ length: 5 }, (_, i) => {
-    const angle = TURN * (0.25 + i / 5)
-    const at = (r: number, z: number) => v(Math.cos(angle) * r, Math.sin(angle) * r, z)
-    return blend(0.06, limb(at(0, 0), at(1.4, -0.1), 0.42, 0.42), limb(at(1.4, -0.1), at(2.2, 0.3), 0.42, 0.32))
-  })),
-  [0, 0, 1], [0, 0, -1], [[0, 2.2, 0.5], [-1.4, -1.6, -0.3], [2, 0.6, -0.4]], [-0.5, -0.3],
+/** Como las estrellas que recoge el robot (`starGeometry` en src/star.ts), catorce veces más grande. */
+const bigStar = canvas(
+  [2.6, 2.6, 0.7],
+  star(2.1, 1.12, 0.62, 0.37, 0.1),
+  [0, 0, 1], [0, 0, -1], [[0, 2.6, 0], [-1.3, -1.8, -0.7], [2, 0.65, -0.7]], [-0.35, -0.45],
 )
 
 const cactus = canvas(
@@ -104,4 +101,4 @@ const coral = canvas(
  * Figuras para pensar niveles: tienen robot, bandera y tres estrellas, pero ninguna mecánica. Van detrás de los
  * niveles de verdad y solo se abren con `#debug`. Cuando una se convierta en nivel, pasa a `levels`.
  */
-export const canvases = [torus, frame, trefoil, spring, moon, starfish, cactus, molecule, lantern, coral]
+export const canvases = [torus, frame, trefoil, spring, moon, bigStar, cactus, molecule, lantern, coral]

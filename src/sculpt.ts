@@ -1,4 +1,4 @@
-import { Vector3 } from 'three'
+import { Vector2, Vector3 } from 'three'
 import type { Surface, SurfacePoint } from './surface.ts'
 
 /**
@@ -187,6 +187,60 @@ export function block(half: Vector3, radius: number): Field {
     if (p.y < 0) gradient.y *= -1
     if (p.z < 0) gradient.z *= -1
     return distance - radius
+  }
+}
+
+/**
+ * Estrella de cinco puntas de caras planas, con el grosor en z y una punta hacia +y. `tip` y `valley` son los
+ * radios de su silueta viva, que se engorda `edge` unidades para redondearla; `softness`, lo suave de los valles.
+ */
+export function star(tip: number, valley: number, halfThickness: number, edge: number, softness: number): Field {
+  const slice = Math.PI / 5
+  // Media punta: el lado que va de la punta al valle. Lo demás son giros y reflejos.
+  const side = new Vector2(valley * Math.cos(slice) - tip, valley * Math.sin(slice))
+  const length = side.length()
+  side.divideScalar(length)
+  const toSide = (x: number, y: number, out: Vector2) => {
+    const along = Math.max(0, Math.min(length, (x - tip) * side.x + y * side.y))
+    out.set(x - tip - side.x * along, y - side.y * along)
+    const outside = (x - tip) * side.y - y * side.x > 0
+    const distance = out.length()
+    if (distance < 1e-9) out.set(side.y, -side.x)
+    else out.divideScalar(outside ? distance : -distance)
+    return outside ? distance : -distance
+  }
+  const own = new Vector2()
+  const other = new Vector2()
+  const cos = Math.cos(2 * slice)
+  const sin = Math.sin(2 * slice)
+  return (p, gradient) => {
+    // Se gira hasta la punta más cercana, sobre el eje x, y se refleja a su mitad de arriba.
+    const turn = Math.round((Math.atan2(p.y, p.x) - Math.PI / 2) / (2 * slice)) * 2 * slice + Math.PI / 2
+    const [ct, st] = [Math.cos(turn), Math.sin(turn)]
+    const x = p.x * ct + p.y * st
+    const flip = p.y * ct - p.x * st < 0 ? -1 : 1
+    const y = Math.abs(p.y * ct - p.x * st)
+    // En el valle se funde con la punta de al lado, que es su reflejo.
+    const near = toSide(x, y, own)
+    const far = toSide(x * cos + y * sin, x * sin - y * cos, other)
+    other.set(other.x * cos + other.y * sin, other.x * sin - other.y * cos)
+    const weight = Math.exp((near - far) / softness)
+    own.addScaledVector(other, weight).divideScalar(1 + weight)
+    const outline = near - softness * Math.log(1 + weight)
+    const face = Math.abs(p.z) - halfThickness + edge
+
+    // Silueta y caras forman un núcleo de aristas vivas, que se engorda.
+    const inside = Math.max(outline, face)
+    let [a, b] = outline > face ? [1, 0] : [0, 1]
+    let distance = inside
+    if (inside > 0) {
+      distance = Math.hypot(Math.max(0, outline), Math.max(0, face))
+      a = Math.max(0, outline) / distance
+      b = Math.max(0, face) / distance
+    }
+    const v = own.y * flip
+    gradient.set((own.x * ct - v * st) * a, (own.x * st + v * ct) * a, p.z < 0 ? -b : b)
+    return distance - edge
   }
 }
 
