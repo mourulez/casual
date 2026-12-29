@@ -84,7 +84,8 @@ function pickPending(x: number, y: number, reach: number): Target | undefined {
 }
 
 let shown: Phase = 'playing'
-let resultTimer = 0
+/** Ya ha salido la caja del final. */
+let announced = false
 let paused = false
 
 /** El nivel va en la dirección (…/#2): así se puede recargar o compartir sin perderlo. */
@@ -196,7 +197,6 @@ function setPaused(value: boolean) {
 }
 
 function restart() {
-  clearTimeout(resultTimer)
   shown = 'playing'
   game.reset()
   robot.surface = game.footing
@@ -246,8 +246,7 @@ function update(dt: number) {
     if (shown === 'won') world.celebrate(game.position)
     else document.body.classList.add('dark')
     $('#pause').hidden = true
-    const kind = shown
-    if (kind !== 'playing') resultTimer = window.setTimeout(() => openPanel(kind), 1300)
+    announced = false
   }
 
   // Caminando mira hacia donde va; quieto, se gira hacia la cámara.
@@ -263,6 +262,11 @@ function update(dt: number) {
   if (look.lengthSq() > 1e-8) look.normalize()
   robot.update(dt, look)
   game.turn(robot.turned)
+  // La caja del final sale en cuanto acaba su animación.
+  if (shown !== 'playing' && !announced && robot.settled && (shown !== 'won' || game.centered)) {
+    announced = true
+    openPanel(shown)
+  }
   if (game.platform) world.movePlatform(game.platform)
   if (game.beam) world.updateBeam(game.beam, dt)
   world.update(dt, game.footing.project(game.position))

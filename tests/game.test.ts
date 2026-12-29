@@ -135,6 +135,20 @@ levels.forEach((level, index) => {
     assert.equal(game.stars, stars)
   })
 
+  test(`${name}: llegue por donde llegue, el robot se centra en la bandera en menos de un segundo`, () => {
+    for (let i = 0; i < 12; i++) {
+      const angle = (i / 12) * Math.PI * 2
+      const { normal } = level.surface.project(level.goal)
+      const side = new Vector3(1, 0.3, 0.2).cross(normal).normalize()
+      const game = new Game(level)
+      game.position.copy(level.surface.project(level.goal.clone().addScaledVector(side.applyAxisAngle(normal, angle), 0.45)).point)
+      game.phase = 'won'
+      let time = 0
+      for (; !game.centered && time < 3; time += 1 / 60) game.update(1 / 60)
+      assert.ok(time < 1, `tarda ${time.toFixed(2)} s`)
+    }
+  })
+
   test(`${name}: hay una ruta que consigue las tres estrellas`, () => {
     const game = play(level, ...routes[index].perfect)
     assert.equal(game.phase, 'won')
