@@ -6,6 +6,15 @@ import type { Surface } from './surface.ts'
 const CELL = 0.21
 /** Al rodear una arista, los tramos rectos del camino se hunden un poco; más que esto es atravesar una pared. */
 const MAX_DEPTH = 0.12
+/** Tramos del camino. */
+const POINTS = 48
+/** Cuánto se pasa de largo cada punto al tensar: el valor que antes deja quieto un hilo de esos tramos. */
+const OVERSHOOT = 2 / (1 + Math.sin(Math.PI / POINTS))
+/** Con un salto mayor, el hilo podría pasar por el aire a otra parte de la forma, como la vuelta de al lado de un muelle. */
+const MAX_MOVE = 0.1
+/** El hilo está tenso cuando ningún punto se mueve más que esto en una vuelta. */
+const STILL = 2e-4
+const MAX_TURNS = 300
 /** Lo que el centro del robot se aparta de un obstáculo clavado en la forma. */
 export const OBSTACLE_GAP = 0.5
 
@@ -44,16 +53,9 @@ export class PathFinder {
     if (!route.length) return []
     // Se sustituyen los extremos para no retroceder hasta el nodo más cercano.
     const rough = [from, ...route.slice(1, -1), to].map((p) => p.clone())
-    // Empezar con pocos puntos es más rápido, pero en una pared fina el hilo puede acabar atravesándola.
-    for (const counts of [[12, 24, 48], [24, 48], [48, 48]]) {
-      let path = rough
-      for (const count of counts) {
-        path = resample(path, count)
-        this.tighten(path, count * 25)
-      }
-      if (!this.crossesWall(path)) return path
-    }
-    return resample(rough, 48).map((p) => this.settle(p))
+    const path = resample(rough, POINTS)
+    this.tighten(path)
+    return this.crossesWall(path) ? resample(rough, POINTS).map((p) => this.settle(p)) : path
   }
 
   /** Lleva un punto a la superficie, fuera de los obstáculos. */
@@ -78,11 +80,20 @@ export class PathFinder {
     })
   }
 
-  private tighten(path: Vector3[], iterations: number) {
-    for (let k = 0; k < iterations; k++) {
+  /**
+   * Lleva cada punto hacia el medio de sus vecinos hasta que el hilo queda quieto. Pasarse de largo cada vez
+   * (sobrerrelajación) lo consigue en cientos de vueltas menos: esto se calcula al tocar, y el robot espera mientras tanto.
+   */
+  private tighten(path: Vector3[]) {
+    for (let turn = 0; turn < MAX_TURNS; turn++) {
+      let moved = 0
       for (let i = 1; i < path.length - 1; i++) {
-        path[i] = this.settle(path[i - 1].clone().add(path[i + 1]).multiplyScalar(0.5))
+        const before = path[i]
+        const move = path[i - 1].clone().add(path[i + 1]).multiplyScalar(0.5).sub(before)
+        path[i] = this.settle(move.multiplyScalar(OVERSHOOT).clampLength(0, MAX_MOVE).add(before))
+        moved = Math.max(moved, path[i].distanceToSquared(before))
       }
+      if (moved < STILL ** 2) return
     }
   }
 
@@ -97,24 +108,61 @@ export class PathFinder {
   private dijkstra(start: number, goal: number): Vector3[] {
     const cost = new Array<number>(this.nodes.length).fill(Infinity)
     const previous = new Array<number>(this.nodes.length).fill(-1)
-    const open = new Set([start])
+    const open = new Queue()
     cost[start] = 0
-    while (open.size) {
-      let current = -1
-      for (const i of open) if (current < 0 || cost[i] < cost[current]) current = i
+    open.add(start, 0)
+    for (let next = open.take(); next; next = open.take()) {
+      const current = next.item
       if (current === goal) break
-      open.delete(current)
+      // Ya se había llegado a él por un camino más corto.
+      if (next.cost > cost[current]) continue
       for (const { to, cost: step } of this.edges[current]) {
-        if (cost[current] + step >= cost[to]) continue
-        cost[to] = cost[current] + step
+        const total = cost[current] + step
+        if (total >= cost[to]) continue
+        cost[to] = total
         previous[to] = current
-        open.add(to)
+        open.add(to, total)
       }
     }
     if (cost[goal] === Infinity) return []
     const route: Vector3[] = []
     for (let i = goal; i >= 0; i = previous[i]) route.unshift(this.nodes[i])
     return route
+  }
+}
+
+/** Cola de la que siempre sale lo más barato (montículo binario). */
+class Queue {
+  private readonly heap: { item: number; cost: number }[] = []
+
+  add(item: number, cost: number) {
+    const { heap } = this
+    let i = heap.length
+    while (i > 0) {
+      const parent = (i - 1) >> 1
+      if (heap[parent].cost <= cost) break
+      heap[i] = heap[parent]
+      i = parent
+    }
+    heap[i] = { item, cost }
+  }
+
+  take(): { item: number; cost: number } | undefined {
+    const { heap } = this
+    const first = heap[0]
+    const last = heap.pop()
+    if (!last || !heap.length) return first
+    let i = 0
+    for (;;) {
+      let child = 2 * i + 1
+      if (child >= heap.length) break
+      if (child + 1 < heap.length && heap[child + 1].cost < heap[child].cost) child++
+      if (heap[child].cost >= last.cost) break
+      heap[i] = heap[child]
+      i = child
+    }
+    heap[i] = last
+    return first
   }
 }
 
