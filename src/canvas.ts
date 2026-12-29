@@ -1,6 +1,6 @@
 import { Vector3 } from 'three'
 import type { Level } from './level.ts'
-import { ball, blend, carve, cubeFrame, gyroid, invert, limb, rod, Sculpture, shell, tube } from './sculpt.ts'
+import { ball, blend, block, carve, gyroid, invert, limb, rod, Sculpture, shell, tube } from './sculpt.ts'
 import type { Field } from './sculpt.ts'
 
 /** De sobra para pasear sin pensar en ella: aquí la batería aún no cuenta. */
@@ -25,9 +25,11 @@ const torus = canvas(
   [0, -1.5, 1], [1.6, -0.3, -1], [[0.9, 0, 0], [-2, -0.6, -0.6], [1.2, 2, 0.4]], [0.35, -0.5],
 )
 
+/** Un cubo como el del primer nivel, vaciado de lado a lado: quedan barras de caras planas y grosor constante. */
 const frame = canvas(
   [2.2, 2.2, 2.2],
-  cubeFrame(1.45, 0.36, 0.2),
+  carve(0.12, block(v(1.85, 1.85, 1.85), 0.38),
+    ...[v(Infinity, 1, 1), v(1, Infinity, 1), v(1, 1, Infinity)].map((half) => block(half, 0.35))),
   [0.2, 1.8, 1.4], [-1.4, -1.8, -1.4], [[1.4, 0.2, 1.8], [-1, 0, 1.4], [0.3, 1, -1.4]], [0.5, -0.6],
 )
 

@@ -173,19 +173,20 @@ export function tube(curve: Curve, radius: number, from: number, to: number, clo
   }
 }
 
-/** Las doce aristas de un cubo de medio lado `half`, como barras redondas que se funden en las esquinas. */
-export function cubeFrame(half: number, radius: number, softness: number): Field {
-  // Basta con mirar las tres barras de una esquina: las demás son su reflejo.
-  const corner = new Vector3(half, half, half)
-  const bars = blend(softness, ...(['x', 'y', 'z'] as const).map((axis) =>
-    limb(corner, corner.clone().setComponent('xyz'.indexOf(axis), -half), radius, radius)))
-  const folded = new Vector3()
+/** Bloque de cantos redondeados centrado en el origen. Con un lado infinito es una barra sin fin. */
+export function block(half: Vector3, radius: number): Field {
   return (p, gradient) => {
-    const distance = bars(folded.set(Math.abs(p.x), Math.abs(p.y), Math.abs(p.z)), gradient)
+    const x = Math.abs(p.x) - half.x + radius
+    const y = Math.abs(p.y) - half.y + radius
+    const z = Math.abs(p.z) - half.z + radius
+    const inside = Math.max(x, y, z)
+    let distance = inside
+    if (inside > 0) distance = away(gradient.set(Math.max(0, x), Math.max(0, y), Math.max(0, z)))
+    else gradient.set(Number(x === inside), Number(x !== inside && y === inside), Number(x !== inside && y !== inside))
     if (p.x < 0) gradient.x *= -1
     if (p.y < 0) gradient.y *= -1
     if (p.z < 0) gradient.z *= -1
-    return distance
+    return distance - radius
   }
 }
 
