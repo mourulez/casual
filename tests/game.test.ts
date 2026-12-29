@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Vector3 } from 'three'
 import { BEAM_OFF } from '../src/beam.ts'
-import { BELT_PULL } from '../src/belt.ts'
+import { BELT_PULL, onBelt } from '../src/belt.ts'
 import { Game } from '../src/game.ts'
 import type { Level } from '../src/level.ts'
 import { levels } from '../src/level.ts'
@@ -672,16 +672,19 @@ test('la cinta suma a favor lo mismo que resta en contra, y de lado no hace nada
 
 test('la cinta no mueve ni gasta batería a un robot quieto', () => {
   const game = new Game(level9)
-  assert.ok(level9.belt!.inside(game.position) > 0)
+  assert.ok(onBelt(level9.belt!, game.position))
   for (let i = 0; i < 300; i++) game.update(1 / 60)
   assert.ok(game.position.equals(level9.start))
   assert.equal(game.charge, 1)
 })
 
-test('las flechas de la cinta no tienen costura', () => {
+test('la vuelta de la cinta crece hacia donde empuja', () => {
   const belt = level9.belt!
-  const lap = belt.arrows(new Vector3(1e-9, 0, -1)) - belt.arrows(new Vector3(-1e-9, 0, -1))
-  assert.ok(Math.abs(lap - Math.round(lap)) < 1e-6 && lap > 1)
+  for (const p of [level9.start, upstream, downstream]) {
+    const next = p.clone().addScaledVector(belt.flow(p), 0.01)
+    const step = belt.lap(next) - belt.lap(p)
+    assert.ok(step > 0 && Math.abs(step * belt.length - 0.01) < 1e-3)
+  }
 })
 
 test('en el nivel de la cinta solo dar la vuelta a favor da las tres estrellas, aunque se apure cada recogida', () => {

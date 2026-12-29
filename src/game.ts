@@ -1,6 +1,6 @@
 import { Vector3 } from 'three'
 import { Beam } from './beam.ts'
-import { BELT_PULL } from './belt.ts'
+import { BELT_PULL, onBelt } from './belt.ts'
 import type { Level } from './level.ts'
 import { PathFinder, pathLength, pointAlong } from './path.ts'
 import { join, Platform } from './platform.ts'
@@ -244,7 +244,7 @@ export class Game {
   /** Avance por unidad caminada hacia `ahead`. De lado, la cinta ni suma ni resta. */
   private paceTowards(ahead: Vector3): number {
     const { belt } = this.level
-    if (!belt || belt.inside(this.position) <= 0) return 1
+    if (!belt || !onBelt(belt, this.position)) return 1
     return 1 + BELT_PULL * belt.flow(this.position).dot(ahead)
   }
 

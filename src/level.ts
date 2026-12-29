@@ -198,7 +198,7 @@ const level9: Level = {
   // La mejor ruta con las tres estrellas da la vuelta a favor de la cinta y gasta 6,9; empezar por el cebo, o
   // cambiar el orden, pasa de 8,8 aunque se apure cada recogida.
   battery: 8.6,
-  belt: new RingBelt(egg.belly.y, egg.belly.radius, 0.6, 20),
+  belt: new RingBelt(egg.belly.y, egg.belly.radius, 0.6, 14),
   view: [0.25, 0],
 }
 

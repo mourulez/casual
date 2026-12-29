@@ -65,8 +65,7 @@ export class World {
   private shine = 0
   /** Brillo de las zonas de muerte; lo lee el sombreador. */
   private readonly alarm = { value: 0 }
-  /** Flechas que ha avanzado la cinta; lo lee el sombreador. */
-  private readonly travel = { value: 0 }
+  private readonly beltClock = { travel: { value: 0 }, time: { value: 0 } }
   private readonly belt: Level['belt']
   /** El camino marcado acaba en una zona de muerte. */
   private warning = false
@@ -231,7 +230,11 @@ export class World {
     const alarm = this.warning ? 0.75 + Math.sin(this.time * 14) * 0.25 : 0.12 + Math.sin(this.time * 2.4) * 0.08
     this.alarm.value += (alarm - this.alarm.value) * (1 - Math.exp(-14 * dt))
     // Avanza justo lo que empuja al robot.
-    if (this.belt) this.travel.value = (this.travel.value + (SPEED * BELT_PULL * dt) / this.belt.pitch) % 1
+    if (this.belt) {
+      const { travel, time } = this.beltClock
+      travel.value = (travel.value + (SPEED * BELT_PULL * dt) / this.belt.length) % 1
+      time.value += dt
+    }
     this.shine += ((this.celebrating ? 0.28 : 0) - this.shine) * ease * 0.5
     this.shape.material.emissiveIntensity = this.shine
     if (this.platform) this.platform.material.emissiveIntensity = this.shine
@@ -251,11 +254,11 @@ export class World {
       shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
         varying vec3 vPlace;`)
       if (hazard) paintHazard(shader, alarm)
-      if (belt) paintBelt(shader, belt, this.travel)
+      if (belt) paintBelt(shader, belt, this.beltClock)
       if (gel) paintWet(shader, gel.time)
     }
     // Sin esto, three.js reutilizaría el mismo programa para niveles con añadidos distintos.
-    material.customProgramCacheKey = () => `${Boolean(hazard)} ${belt?.pitch} ${Boolean(gel)}`
+    material.customProgramCacheKey = () => `${Boolean(hazard)} ${belt?.length} ${belt?.halfWidth} ${belt?.waves} ${Boolean(gel)}`
   }
 
   private decal(center: Vector3, inner: number, outer: number, color: string) {
