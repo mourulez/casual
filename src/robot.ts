@@ -16,6 +16,7 @@ export const BODY_HEIGHT = 0.29 * SIZE
 const SLEEP_HEIGHT = 0.2 * SIZE
 /** Hueco mínimo entre el centro del cuerpo y cualquier pared. */
 export const BODY_CLEARANCE = 0.25 * SIZE
+const NUDGE_SPEED = 20
 const KNEE_CLEARANCE = 0.045 * SIZE
 const FOOT_RADIUS = 0.08
 const FOOT_REACH = 0.36 * SIZE
@@ -105,6 +106,8 @@ export class Robot {
   private readonly velocity = new Vector3()
   private readonly lastPosition = new Vector3()
   private height = BODY_HEIGHT
+  /** Lo que se aparta el cuerpo de las paredes cercanas. */
+  private readonly nudge = new Vector3()
   private time = 0
   private nextBlink = 2
   /** Lo que se nota el agua, de 0 a 1. */
@@ -187,6 +190,7 @@ export class Robot {
     this.up.copy(normal)
     this.heading.copy(facing).projectOnPlane(normal).normalize()
     this.height = BODY_HEIGHT
+    this.nudge.set(0, 0, 0)
     this.mood = 'normal'
     this.charge = 1
     this.doomed = false
@@ -374,8 +378,12 @@ export class Robot {
     if (this.mood === 'happy') bob += Math.abs(Math.sin(this.time * 7)) * 0.09
     this.float += (Number(this.wading && this.mood !== 'asleep') - this.float) * (1 - Math.exp(-3 * dt))
     bob += this.float * (0.03 + Math.sin(this.time * 1.9) * 0.025)
-    this.body.position.copy(this.position).addScaledVector(this.up, this.height + bob)
-    if (this.mood !== 'asleep') keepClear(this.surface, this.body.position, BODY_CLEARANCE)
+    const at = this.position.clone().addScaledVector(this.up, this.height + bob)
+    const clear = at.clone()
+    if (this.mood !== 'asleep') keepClear(this.surface, clear, BODY_CLEARANCE)
+    // En un rincón cerrado la salida cambia de lado de golpe: se suaviza para que el cuerpo no tiemble.
+    this.nudge.lerp(clear.sub(at), 1 - Math.exp(-NUDGE_SPEED * dt))
+    this.body.position.copy(at).add(this.nudge)
     const lean = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.min(speed, 1.5) * 0.1)
     this.body.quaternion.setFromRotationMatrix(this.frame()).multiply(lean).multiply(new Quaternion().setFromEuler(this.sway))
       .multiply(new Quaternion().setFromEuler(new Euler(Math.sin(this.time * 1.5) * 0.1 * this.float, 0, Math.sin(this.time * 1.1) * 0.13 * this.float)))

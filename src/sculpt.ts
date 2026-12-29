@@ -119,6 +119,11 @@ export function carve(softness: number, body: Field, ...holes: Field[]): Field {
   return invert(blend(softness, invert(body), ...holes))
 }
 
+/** Lo que tienen en común varios volúmenes, con los cantos redondeados. */
+export function common(softness: number, ...fields: Field[]): Field {
+  return invert(blend(softness, ...fields.map(invert)))
+}
+
 export function ball(center: Vector3, radius: number): Field {
   return (p, gradient) => away(gradient.copy(p).sub(center)) - radius
 }
@@ -126,6 +131,17 @@ export function ball(center: Vector3, radius: number): Field {
 /** Cilindro sin fin que pasa por el origen. */
 export function rod(axis: Vector3, radius: number): Field {
   return (p, gradient) => away(gradient.copy(p).addScaledVector(axis, -p.dot(axis))) - radius
+}
+
+/** Losa sin fin de medio grosor `half`, centrada en un punto y perpendicular a `axis`. */
+export function slab(center: Vector3, axis: Vector3, half: number): Field {
+  const middle = center.dot(axis)
+  return (p, gradient) => {
+    const height = p.dot(axis) - middle
+    gradient.copy(axis)
+    if (height < 0) gradient.negate()
+    return Math.abs(height) - half
+  }
 }
 
 /** Cáscara esférica centrada en el origen. */
