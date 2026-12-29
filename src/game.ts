@@ -1,6 +1,6 @@
 import { Vector3 } from 'three'
 import { Beam } from './beam.ts'
-import { BELT_PULL, onBelt } from './belt.ts'
+import { BELT_SPEED, onBelt } from './belt.ts'
 import type { Level } from './level.ts'
 import { PathFinder, pathLength, pointAlong } from './path.ts'
 import { join, Platform } from './platform.ts'
@@ -9,7 +9,7 @@ import { depthAt } from './water.ts'
 
 export type Phase = 'playing' | 'won' | 'lost' | 'dead' | 'shocked'
 
-export const SPEED = 1.15
+const SPEED = 1.15
 const ACCELERATION = 5
 /** Un toque a esta distancia de una estrella o de la bandera lleva justo a ella. */
 const SNAP = 0.6
@@ -28,8 +28,8 @@ const SETTLE = 0.35
 /** En el agua avanza a la mitad de velocidad y cada paso gasta el doble. */
 const WADING_SPEED = 0.5
 const WADING_COST = 2
-/** Lo rápido que se nota la cinta al entrar, al salir o al cambiar de rumbo. */
-const PACE_CHANGE = 4
+/** Lo rápido que el robot coge la velocidad de la cinta al entrar y la pierde al salir. */
+const BELT_GRIP = 6
 /** Batería por radián girado en el sitio: una vuelta entera gasta como caminar 0,1. */
 const TURN_COST = 0.1 / (Math.PI * 2)
 
@@ -60,8 +60,8 @@ export class Game {
   private readonly finder: PathFinder
   private readonly both?: Surface
   private speed = 0
-  /** Lo que avanza por cada unidad que camina: más de 1 a favor de la cinta y menos en contra. */
-  private pace = 1
+  /** Cuánto lo lleva ya la cinta, de 0 a 1. */
+  private grip = 0
   /** El camino pendiente acaba subiendo a la plataforma. */
   private boarding = false
   /** Tramo recto entre la forma y la plataforma, que mientras tanto espera. */
@@ -128,7 +128,7 @@ export class Game {
     this.path = []
     this.hazardAhead = Infinity
     this.speed = 0
-    this.pace = 1
+    this.grip = 0
     this.platform?.reset()
     this.beam?.reset()
     this.aboard = false
@@ -181,10 +181,13 @@ export class Game {
     this.carried.set(0, 0, 0)
     this.beam?.update(dt)
     if (this.phase === 'won') this.settleOnGoal(dt)
+    // Sin batería, la cinta lo sigue llevando, pero ya no recoge nada.
+    if (this.phase === 'lost' && !this.aboard) this.drift(dt)
     if (this.phase !== 'playing') return
     if (this.platform) this.updatePlatform(this.platform, dt)
     if (this.crossing) this.cross(dt)
     else if (!this.aboard && this.path.length) this.walk(dt)
+    else if (!this.aboard && this.drift(dt)) this.arrive()
     if (this.phase === 'playing' && this.beam?.on && this.inBeam(this.beam)) this.finish('shocked')
   }
 
@@ -235,22 +238,51 @@ export class Game {
     return ([0, 1] as const).some((dock) => platform.occupies(dock) && this.inTheWay(platform, dock, next))
   }
 
-  /** Avanza por el camino, de largo `total`, y gasta la batería de lo que caminan las patas. */
-  private advance(dt: number, total: number, pace = 1): number {
+  /** Avanza por el camino, de largo `total`, y gasta la batería de lo que caminan las patas. `push`: lo que además lo mueve la cinta. */
+  private advance(dt: number, total: number, push = 0): number {
     const effort = this.effort(this.position)
     const top = effort > 1 ? SPEED * WADING_SPEED : SPEED
     // Al entrar en el agua frena poco a poco.
     this.speed = this.speed > top ? Math.max(top, this.speed - ACCELERATION * dt) : Math.min(top, this.speed + ACCELERATION * dt)
-    const step = Math.min(this.speed * dt, total / pace, this.battery / effort)
+    const step = Math.min(this.speed * dt, Math.max(0, total - push), this.battery / effort)
     this.battery -= step * effort
-    return step * pace
+    // Al arrancar a contracorriente aguanta en el sitio.
+    return Math.min(total, Math.max(0, step + push))
   }
 
-  /** Avance por unidad caminada hacia `ahead`. De lado, la cinta ni suma ni resta. */
-  private paceTowards(ahead: Vector3): number {
+  /** Lo que la cinta lo mueve en la dirección `ahead`: negativo a contracorriente y nada de lado. */
+  private push(dt: number, ahead: Vector3): number {
     const { belt } = this.level
-    if (!belt || !onBelt(belt, this.position)) return 1
-    return 1 + BELT_PULL * belt.flow(this.position).dot(ahead)
+    if (!belt) return 0
+    const change = Number(onBelt(belt, this.position)) - this.grip
+    this.grip += Math.sign(change) * Math.min(Math.abs(change), BELT_GRIP * dt)
+    return this.grip * BELT_SPEED * dt * belt.flow(this.position).dot(ahead)
+  }
+
+  /** Va sobre la cinta sin caminar. */
+  get drifting(): boolean {
+    const { belt } = this.level
+    return Boolean(belt) && !this.aboard && !this.path.length && onBelt(belt!, this.position)
+  }
+
+  /** La cinta lleva al robot parado, sin gastar batería. Devuelve si lo ha movido. */
+  private drift(dt: number): boolean {
+    if (!this.drifting) return false
+    const from = this.position.clone()
+    const flow = this.level.belt!.flow(from)
+    const { point } = this.level.surface.project(from.clone().addScaledVector(flow, this.push(dt, flow)))
+    if (this.isBlocked(point)) return false
+    this.position.copy(point)
+    this.carried.copy(point).sub(from)
+    return true
+  }
+
+  /** Lo que se encuentra al dejarse llevar: recoge, muere o gana. */
+  private arrive() {
+    this.collect()
+    const { hazard, goal, belt } = this.level
+    if (hazard && hazard(this.position.clone().addScaledVector(belt!.flow(this.position), FEET)) > 0) this.finish('dead')
+    else if (this.near(goal, this.position, REACH)) this.finish('won')
   }
 
   private cross(dt: number) {
@@ -298,11 +330,10 @@ export class Game {
       return
     }
     const ahead = pointAlong(this.path, Math.min(0.05, total)).sub(this.position).normalize()
-    const change = this.paceTowards(ahead) - this.pace
-    this.pace += Math.sign(change) * Math.min(Math.abs(change), PACE_CHANGE * dt)
-    const step = this.advance(dt, total, this.pace)
+    const push = this.push(dt, ahead)
+    const step = this.advance(dt, total, push)
     // Lo que pone la cinta no lo caminan las patas: los pies apoyados van con ella.
-    if (this.level.belt) this.carried.copy(ahead).multiplyScalar(step - step / this.pace)
+    if (push) this.carried.copy(ahead).multiplyScalar(push)
     this.position.copy(this.level.surface.project(pointAlong(this.path, step)).point)
     this.path = skip(this.path, step)
     this.hazardAhead -= step
@@ -328,7 +359,8 @@ export class Game {
 
   /** El robot ha girado sobre sí mismo. Caminando no cuenta aparte: ya lo cubre la distancia, y así el tramo en rojo es exacto. */
   turn(angle: number) {
-    if (this.phase !== 'playing' || this.ahead) return
+    // Sobre la cinta tampoco: gira porque la forma lo pasea, no porque lo pida nadie.
+    if (this.phase !== 'playing' || this.ahead || this.drifting) return
     this.battery = Math.max(0, this.battery - Math.abs(angle) * TURN_COST)
     if (this.battery <= 1e-6) this.finish('lost')
   }

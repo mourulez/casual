@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Vector3 } from 'three'
 import { BEAM_OFF } from '../src/beam.ts'
-import { BELT_PULL, onBelt } from '../src/belt.ts'
+import { BELT_SPEED, onBelt } from '../src/belt.ts'
 import { Game } from '../src/game.ts'
 import type { Level } from '../src/level.ts'
 import { levels } from '../src/level.ts'
@@ -17,8 +17,8 @@ const [level1, level2, level3, level4, level5, level6, level7, level8, level9] =
 const ribbon = level3.surface as Moebius
 const drop = level4.surface as TunnelDrop
 
-/** Subirse a la plataforma y dejarse llevar hasta la parada del otro lado, o esperar a que se apague el rayo. */
-type Stop = Vector3 | 'ride' | 'calm'
+/** Subirse a la plataforma y dejarse llevar hasta la parada del otro lado, esperar a que se apague el rayo o dejar que la cinta lo lleve hasta la altura de un punto. */
+type Stop = Vector3 | 'ride' | 'calm' | { drift: Vector3 }
 
 function follow(game: Game, stops: Stop[]) {
   for (const stop of stops) {
@@ -28,6 +28,10 @@ function follow(game: Game, stops: Stop[]) {
     }
     if (stop === 'calm') {
       waitForCalm(game)
+      continue
+    }
+    if ('drift' in stop) {
+      drift(game, stop.drift)
       continue
     }
     game.walkTo(stop)
@@ -40,6 +44,17 @@ function follow(game: Game, stops: Stop[]) {
 function waitForCalm(game: Game) {
   while (!game.beam!.on) game.update(1 / 60)
   while (game.beam!.on) game.update(1 / 60)
+}
+
+/** Se sube a la cinta por donde está y espera quieto. */
+function drift(game: Game, to: Vector3) {
+  const belt = game.level.belt!
+  const { x, y, z } = game.position
+  const edge = belt.halfWidth - 0.1
+  const middle = y - belt.across(game.position)
+  follow(game, [game.level.surface.project(new Vector3(x, middle + Math.sign(y - middle) * edge, z)).point])
+  const left = () => (belt.lap(to) - belt.lap(game.position) + 1) % 1
+  for (let i = 0; i < 3000 && left() > 0.02 && game.phase === 'playing'; i++) game.update(1 / 60)
 }
 
 function ride(game: Game) {
@@ -75,7 +90,7 @@ const dryEdge = level7.surface.project(new Vector3(-1.35, 0.7, 0.6)).point
 const [visible, behindBall, top] = level8.stars
 /** Junto a la cintura, por el lado al que se llega desde detrás: aquí se espera a que se apague el rayo. */
 const brink = level8.surface.project(new Vector3(-0.5, -0.25, 0.87)).point
-const [upstream, downstream, upper] = level9.stars
+const [onGel, lower, upper] = level9.stars
 const routes: { direct: Stop[]; perfect: Stop[] }[] = [
   { direct: [level1.goal], perfect: [...level1.stars, level1.goal] },
   { direct: [level2.goal], perfect: [front, under, mouth, spine, mouth, flank, level2.goal] },
@@ -88,7 +103,7 @@ const routes: { direct: Stop[]; perfect: Stop[] }[] = [
   { direct: [level6.goal], perfect: [far, sunken, near, level6.goal] },
   { direct: [level7.goal], perfect: [beforeGel, dryEdge, overGel, behindEdge, level7.goal] },
   { direct: [brink, 'calm', level8.goal], perfect: [behindBall, brink, 'calm', visible, top, level8.goal] },
-  { direct: [level9.goal], perfect: [downstream, upper, upstream, level9.goal] },
+  { direct: [level9.goal], perfect: [{ drift: lower }, lower, { drift: upper }, upper, { drift: level9.goal }, level9.goal] },
 ]
 
 levels.forEach((level, index) => {
@@ -658,10 +673,16 @@ test('en el nivel del rayo, subir primero no da las tres estrellas aunque se apu
   }
 })
 
-test('la cinta suma a favor lo mismo que resta en contra, y de lado no hace nada', () => {
-  const { surface } = level9
+const onEgg = (degrees: number, y = 0) => {
+  const angle = (degrees * Math.PI) / 180
+  return level9.surface.project(new Vector3(Math.sin(angle) * 1.5, y, Math.cos(angle) * 1.5)).point
+}
+/** El nivel de la cinta, empezando encima de ella y sin nada alrededor. */
+const conveyor: Level = { ...level9, start: onEgg(0), goal: onEgg(180, 1.9), stars: [], battery: 100 }
+
+test('la cinta suma su velocidad a la del robot, y las patas gastan siempre lo mismo', () => {
   const belt = level9.belt!
-  const measure = (target: Vector3, level: Level = level9) => {
+  const measure = (target: Vector3, level: Level = conveyor) => {
     const game = new Game(level)
     game.walkTo(target)
     for (let i = 0; i < 30; i++) game.update(1 / 60)
@@ -671,40 +692,64 @@ test('la cinta suma a favor lo mismo que resta en contra, y de lado no hace nada
       game.update(1 / 60)
       pushed.add(game.carried)
     }
-    return { walked: before.left - game.remaining, spent: before.battery - game.battery, push: pushed.dot(belt.flow(game.position)) }
+    const time = 15 / 60
+    return { speed: (before.left - game.remaining) / time, spent: before.battery - game.battery, push: pushed.dot(belt.flow(game.position)) / time }
   }
-  const still = measure(downstream, { ...level9, belt: undefined })
-  const along = measure(downstream)
-  const against = measure(upstream)
-  const across = measure(surface.project(new Vector3(0, 0.7, 1.5)).point)
-  for (const { spent } of [along, against, across]) assert.ok(Math.abs(spent - still.spent) < 1e-6, 'caminar cuesta lo mismo por segundo')
-  assert.ok(Math.abs(along.walked / still.walked - (1 + BELT_PULL)) < 0.02)
-  assert.ok(Math.abs(against.walked / still.walked - (1 - BELT_PULL)) < 0.02)
-  assert.ok(Math.abs(across.walked / still.walked - 1) < 0.02)
-  assert.ok(along.push > 0 && Math.abs(along.push - against.push) < 0.01, 'siempre empuja hacia el mismo lado')
+  const still = measure(onEgg(100), { ...conveyor, belt: undefined })
+  const along = measure(onEgg(100))
+  const against = measure(onEgg(-100))
+  const across = measure(onEgg(0, 1.4))
+  for (const { spent } of [along, against, across]) assert.ok(Math.abs(spent - still.spent) < 1e-6)
+  assert.ok(Math.abs(along.speed - still.speed - BELT_SPEED) < 0.01)
+  assert.ok(Math.abs(against.speed - still.speed + BELT_SPEED) < 0.01)
+  assert.ok(Math.abs(across.speed - still.speed) < 0.01)
+  for (const { push } of [along, against]) assert.ok(Math.abs(push - BELT_SPEED) < 0.01)
 })
 
-test('la cinta no mueve ni gasta batería a un robot quieto', () => {
-  const game = new Game(level9)
-  assert.ok(onBelt(level9.belt!, game.position))
-  for (let i = 0; i < 300; i++) game.update(1 / 60)
-  assert.ok(game.position.equals(level9.start))
+test('la cinta lleva al robot parado sin gastar batería, ni siquiera al girarse', () => {
+  const game = new Game(conveyor)
+  const { belt } = level9
+  for (let i = 0; i < 60; i++) game.update(1 / 60)
+  const from = belt!.lap(game.position)
+  for (let i = 0; i < 120; i++) {
+    game.update(1 / 60)
+    game.turn(0.05)
+  }
+  assert.ok(Math.abs((belt!.lap(game.position) - from) * belt!.length - BELT_SPEED * 2) < 0.02)
+  assert.ok(onBelt(belt!, game.position))
   assert.equal(game.charge, 1)
+  // Fuera de la cinta se queda donde está.
+  const beside = new Game(level9)
+  for (let i = 0; i < 60; i++) beside.update(1 / 60)
+  assert.ok(beside.position.equals(level9.start))
+})
+
+test('dejándose llevar recoge lo que hay en la cinta, y sin batería ya no', () => {
+  const game = new Game({ ...conveyor, stars: [onEgg(60)] })
+  for (let i = 0; i < 300; i++) game.update(1 / 60)
+  assert.equal(game.stars, 1)
+  const flat = new Game({ ...conveyor, start: onEgg(0), stars: [onEgg(60)] })
+  flat.battery = 0.02
+  flat.walkTo(onEgg(90))
+  for (let i = 0; i < 300; i++) flat.update(1 / 60)
+  assert.equal(flat.phase, 'lost')
+  assert.equal(flat.stars, 0)
+  assert.ok(flat.position.distanceTo(onEgg(0)) > 1, 'la cinta lo sigue llevando')
 })
 
 test('la vuelta de la cinta crece hacia donde empuja', () => {
   const belt = level9.belt!
-  for (const p of [level9.start, upstream, downstream]) {
+  for (const p of [onEgg(0), onEgg(120), onEgg(-65)]) {
     const next = p.clone().addScaledVector(belt.flow(p), 0.01)
     const step = belt.lap(next) - belt.lap(p)
     assert.ok(step > 0 && Math.abs(step * belt.length - 0.01) < 1e-3)
   }
 })
 
-test('en el nivel de la cinta solo dar la vuelta a favor da las tres estrellas, aunque se apure cada recogida', () => {
+test('en el nivel de la cinta, ir andando a todas las estrellas no llega aunque se apure cada recogida', () => {
   const orders = [
-    [upstream, downstream, upper], [upstream, upper, downstream], [downstream, upstream, upper],
-    [upper, upstream, downstream], [upper, downstream, upstream],
+    [onGel, lower, upper], [onGel, upper, lower], [lower, onGel, upper],
+    [lower, upper, onGel], [upper, onGel, lower], [upper, lower, onGel],
   ]
   for (const order of orders) {
     const game = new Game(level9)

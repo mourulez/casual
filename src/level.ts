@@ -25,7 +25,7 @@ export interface Level {
   water?: Water
   /** Rayo que se enciende y se apaga entre dos terminales y destruye al robot si lo toca. */
   beam?: BeamSetup
-  /** Cinta transportadora: suma avance al robot si va a favor y le resta lo mismo si va en contra. */
+  /** Cinta transportadora: suma su velocidad a la del robot, también cuando está parado. */
   belt?: Belt
   /** Giro inicial de la forma (inclinación y rumbo). */
   view: [number, number]
@@ -191,13 +191,13 @@ const onEgg = (degrees: number, y: number) => {
 
 const level9: Level = {
   surface: egg,
-  start: onEgg(0, egg.belly.y),
-  goal: onEgg(-85, -1.5),
-  // La primera es el cebo: es la única que se ve al empezar y está al lado, pero a contracorriente.
-  stars: [onEgg(-65, egg.belly.y), onEgg(130, egg.belly.y), onEgg(210, 1.1)],
-  // La mejor ruta con las tres estrellas da la vuelta a favor de la cinta y gasta 6,9; empezar por el cebo, o
-  // cambiar el orden, pasa de 8,8 aunque se apure cada recogida.
-  battery: 8.6,
+  start: onEgg(0, 1),
+  goal: onEgg(-60, -1.5),
+  // Una sobre la cinta y las otras dos a un paso, una a cada lado: se llega dejándose llevar.
+  stars: [onEgg(-65, egg.belly.y), onEgg(110, -1.15), onEgg(210, 1)],
+  // Subirse a la cinta, esperar y bajar solo a por cada estrella gasta unos 5,6. Ir andando a todas, aun en el mejor
+  // orden, pasa de 7,7 aunque se apure cada recogida.
+  battery: 7.3,
   belt: new RingBelt(egg.belly.y, egg.belly.radius, 0.6, 14),
   view: [0.25, 0],
 }
