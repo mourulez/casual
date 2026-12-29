@@ -620,3 +620,16 @@ export class Egg implements Surface {
     return { point: lift(point), normal: lift(normal) }
   }
 }
+
+/**
+ * Aparta un punto de la superficie si está más cerca que `distance`. En un pellizco hay pared a los dos lados: se
+ * repite hasta salir.
+ */
+export function keepClear(surface: Surface, p: Vector3, distance: number) {
+  for (let i = 0; i < 16; i++) {
+    const { point, normal } = surface.project(p)
+    const gap = p.clone().sub(point).dot(normal)
+    if (gap > distance - 1e-3) return
+    p.addScaledVector(normal, distance - gap)
+  }
+}

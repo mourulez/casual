@@ -74,9 +74,35 @@ export function either(...fields: Field[]): Field {
   }
 }
 
+/** Une dos volúmenes que siguen uno en el otro: solo suaviza donde forman rincón, sin engordar donde ya coinciden. */
+export function weld(softness: number, one: Field, two: Field): Field {
+  const other = new Vector3()
+  return (p, gradient) => {
+    const a = one(p, gradient)
+    const b = two(p, other)
+    // Las direcciones coinciden donde uno sigue al otro y se separan en los rincones.
+    const k = Math.max(1e-6, (softness * (1 - gradient.dot(other))) / 2)
+    const weight = 1 / (1 + Math.exp(Math.max(-700, Math.min(700, (b - a) / k))))
+    gradient.lerp(other, weight)
+    return Math.min(a, b) - k * Math.log1p(Math.exp(-Math.abs(a - b) / k))
+  }
+}
+
 /** Para `either`: un volumen que solo se mira cerca de un punto. Más allá tiene que coincidir con otro, que es el que cuenta. */
 export function around(center: Vector3, reach: number, field: Field): Field {
   return (p, gradient) => (p.distanceToSquared(center) < reach ** 2 ? field(p, gradient) : Infinity)
+}
+
+/** Repite en los ocho rincones lo que hay donde x, y, z son positivas. */
+export function everyCorner(field: Field): Field {
+  const folded = new Vector3()
+  return (p, gradient) => {
+    const distance = field(folded.set(Math.abs(p.x), Math.abs(p.y), Math.abs(p.z)), gradient)
+    if (p.x < 0) gradient.x *= -1
+    if (p.y < 0) gradient.y *= -1
+    if (p.z < 0) gradient.z *= -1
+    return distance
+  }
 }
 
 /** Lo de fuera pasa a ser lo de dentro. */
@@ -93,6 +119,11 @@ export function carve(softness: number, body: Field, ...holes: Field[]): Field {
   return invert(blend(softness, invert(body), ...holes))
 }
 
+/** Lo que tienen en común varios volúmenes, con los cantos redondeados. */
+export function common(softness: number, ...fields: Field[]): Field {
+  return invert(blend(softness, ...fields.map(invert)))
+}
+
 export function ball(center: Vector3, radius: number): Field {
   return (p, gradient) => away(gradient.copy(p).sub(center)) - radius
 }
@@ -100,6 +131,17 @@ export function ball(center: Vector3, radius: number): Field {
 /** Cilindro sin fin que pasa por el origen. */
 export function rod(axis: Vector3, radius: number): Field {
   return (p, gradient) => away(gradient.copy(p).addScaledVector(axis, -p.dot(axis))) - radius
+}
+
+/** Losa sin fin de medio grosor `half`, centrada en un punto y perpendicular a `axis`. */
+export function slab(center: Vector3, axis: Vector3, half: number): Field {
+  const middle = center.dot(axis)
+  return (p, gradient) => {
+    const height = p.dot(axis) - middle
+    gradient.copy(axis)
+    if (height < 0) gradient.negate()
+    return Math.abs(height) - half
+  }
 }
 
 /** Cáscara esférica centrada en el origen. */
@@ -281,6 +323,17 @@ export function star(tip: number, valley: number, halfThickness: number, edge: n
     const v = own.y * flip
     gradient.set((own.x * ct - v * st) * a, (own.x * st + v * ct) * a, p.z < 0 ? -b : b)
     return distance - edge
+  }
+}
+
+/** Pieza de torno: gira alrededor del eje y la silueta que tiene `outline` en z = 0, a la derecha del eje. */
+export function lathe(outline: Field): Field {
+  const flat = new Vector3()
+  return (p, gradient) => {
+    const reach = Math.hypot(p.x, p.z)
+    const distance = outline(flat.set(reach, p.y, 0), gradient)
+    const out = reach > 1e-9 ? gradient.x / reach : 0
+    return gradient.set(p.x * out, gradient.y, p.z * out), distance
   }
 }
 

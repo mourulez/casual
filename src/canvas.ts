@@ -1,6 +1,6 @@
 import { CatmullRomCurve3, Vector3 } from 'three'
 import type { Level } from './level.ts'
-import { around, ball, blend, block, carve, either, limb, prism, ring, rod, Sculpture, shell, star, tube } from './sculpt.ts'
+import { around, ball, blend, block, carve, common, either, everyCorner, lathe, limb, prism, ring, rod, Sculpture, shell, slab, star, tube, weld } from './sculpt.ts'
 import type { Field } from './sculpt.ts'
 
 /** De sobra para pasear sin pensar en ella: aquí la batería aún no cuenta. */
@@ -26,10 +26,12 @@ const torus = canvas(
 )
 
 /** Un cubo como el del primer nivel, vaciado de lado a lado: quedan barras de caras planas y grosor constante. */
+const hollowCube = (half: number, window: number, edge = 0.38) =>
+  carve(0.12, block(v(half, half, half), edge),
+    ...[v(Infinity, window, window), v(window, Infinity, window), v(window, window, Infinity)].map((hole) => block(hole, 0.35)))
 const frame = canvas(
   [2.2, 2.2, 2.2],
-  carve(0.12, block(v(1.85, 1.85, 1.85), 0.38),
-    ...[v(Infinity, 1, 1), v(1, Infinity, 1), v(1, 1, Infinity)].map((half) => block(half, 0.35))),
+  hollowCube(1.85, 1),
   [0.2, 1.8, 1.4], [-1.4, -1.8, -1.4], [[1.4, 0.2, 1.8], [-1, 0, 1.4], [0.3, 1, -1.4]], [0.5, -0.6],
 )
 
@@ -147,8 +149,79 @@ const pretzel = canvas(
   [0, -2.1, 1], [2.3, 1.4, -1], [[0, 0.4, 1], [-1.8, 2.5, 0], [1.9, -0.4, 0]], [0.15, -0.3],
 )
 
+/** Perro de globoflexia: globos alargados que solo se tocan por las puntas, con un pellizco marcado en cada nudo. */
+const balloon = (from: Spot, to: Spot, radius = 0.56) => limb(v(...from), v(...to), radius, radius)
+/** Dos globos pegados, con relleno en medio: en una rendija honda el cuerpo del robot no cabe, y el camino la atravesaría. */
+const pair = (from: Spot, to: Spot, radius = 0.56) =>
+  [1, 0, -1].map((side) => balloon([from[0], from[1], from[2] * side], [to[0], to[1], to[2] * side], side ? radius : radius * 0.5))
+const dog = canvas(
+  [3.7, 3.5, 1.4],
+  blend(0.07,
+    // Hocico, orejas y cuello.
+    balloon([-1.85, 1.1, 0], [-2.6, 0.95, 0]),
+    ...pair([-1, 1.65, 0.5], [-0.6, 2.5, 0.52], 0.52), balloon([-1.15, 0, 0], [-1.2, 0.5, 0]),
+    // Patas, cuerpo y rabo.
+    ...pair([-1.15, -1.3, 0.54], [-1.25, -2.4, 0.54]), balloon([-0.4, -0.65, 0], [1, -0.65, 0]), ...pair([1.75, -1.3, 0.54], [1.85, -2.4, 0.54]),
+    balloon([2.1, -0.08, 0], [2.5, 0.87, 0], 0.46),
+    // Los nudos, por dentro.
+    ball(v(-1.25, 1.15, 0), 0.42), ...[-1.1, 1.75].map((x) => balloon([x, -0.7, 0], [x, -1, 0], 0.46)),
+  ),
+  [0.3, 0, 0], [2.6, 1.6, 0], [[-2.4, 1.8, 0], [-0.55, 3.2, 0.6], [1.85, -3.2, -0.6]], [0.25, 0.5],
+)
+
+/**
+ * Medio corazón de globo, del centro de arriba a la punta: una curva pequeña, el lóbulo, una recta y otra curva pequeña.
+ * Empieza y acaba de través, para que siga sin costura en la otra mitad.
+ */
+function heartHalf(side: number): Field {
+  const [x, y, lobe, notch, tip, bottom] = [1.22, 0.65, 1.3, 0.25, 0.3, -2]
+  const quarter = Math.PI / 2
+  // Ángulos, vistos desde el lóbulo, en los que empalma con la curva de arriba y con la recta.
+  const join = Math.acos(-x / (lobe + notch))
+  const leave = Math.atan2(y - bottom, x) - Math.acos((tip - lobe) / Math.hypot(x, y - bottom))
+  const line = Math.sqrt(x ** 2 + (y - bottom) ** 2 - (lobe - tip) ** 2)
+  const lengths = [(join - quarter) * notch, (join - leave) * lobe, line, (leave + quarter) * tip]
+  const on = (centerX: number, centerY: number, radius: number, angle: number, out: Vector3) =>
+    out.set(side * (centerX + Math.cos(angle) * radius), centerY + Math.sin(angle) * radius, 0)
+  return tube((t, out) => {
+    const [first, second, third] = lengths
+    if (t < first) return on(0, y + Math.sin(join) * (lobe + notch), notch, -quarter + t / notch, out)
+    if (t < first + second) return on(x, y, lobe, join - (t - first) / lobe, out)
+    const down = t - first - second
+    if (down < third) return on(x + Math.sin(leave) * down, y - Math.cos(leave) * down, lobe, leave, out)
+    return on(0, bottom, tip, leave - (down - third) / tip, out)
+  }, 0.52, 0, lengths.reduce((sum, length) => sum + length), false)
+}
+/** Corazón de globoflexia: un solo globo que se cierra en una V arriba y en otra abajo. */
+const heart = canvas(
+  [3.2, 3, 0.7],
+  weld(0.16, heartHalf(1), heartHalf(-1)),
+  [-0.7, -1.4, 1], [1.2, 2.6, 0], [[-3.2, 0.7, 0], [1, -0.4, 0], [0.8, -1.4, -1]], [0.2, -0.45],
+)
+
+/** La peonza de «Origen»: púa abajo, panza ancha y un vástago que nace en curva. */
+const top = canvas(
+  [2.2, 2.8, 2.2],
+  lathe(blend(0.22,
+    limb(v(0, 0, 0), v(0, 2.1, 0), 0.36, 0.36), limb(v(0, -0.2, 0), v(1.5, -0.3, 0), 0.5, 0.36),
+    limb(v(1.4, -0.35, 0), v(0, -1.9, 0), 0.36, 0.36), limb(v(0, -0.6, 0), v(0, -1.6, 0), 0.6, 0.4), limb(v(0, -0.5, 0), v(0.8, -0.5, 0), 0.5, 0.4),
+  )),
+  [0.3, 0.3, 1.3], [0, 2.8, 0], [[-1.9, -0.3, -0.6], [0, -2.5, 0], [0.4, 1.2, -0.3]], [0.3, 0],
+)
+
+/** Barra de caras planas que va por la diagonal desde un cubo del teseracto hasta la esquina del otro. */
+const diagonal = common(0.08,
+  slab(v(1.75, 1.75, 1.75), v(1, 1, 1).normalize(), 1.15),
+  ...[v(1, -1, 0), v(0, 1, -1), v(1, 0, -1)].map((axis) => slab(v(0, 0, 0), axis.normalize(), 0.43)))
+/** Teseracto: el cubo de aristas de antes dentro de otro más grande, unidos por las esquinas. */
+const tesseract = canvas(
+  [3.3, 3.3, 3.3],
+  weld(0.27, either(hollowCube(3.1, 2.25, 0.5), hollowCube(1.5, 0.7)), everyCorner(diagonal)),
+  [0.2, 3.1, 2.7], [0, -1.5, 1.1], [[3.1, 0, 2.7], [-1.9, 1.9, 1.9], [1.1, 0, -1.5]], [0.5, -0.6],
+)
+
 /**
  * Figuras para pensar niveles: tienen robot, bandera y tres estrellas, pero ninguna mecánica. Van detrás de los
  * niveles de verdad y solo se abren con `#debug`. Cuando una se convierta en nivel, pasa a `levels`.
  */
-export const canvases = [torus, frame, trefoil, spring, moon, bigStar, cactus, molecule, lantern, cheese, saturn, pretzel]
+export const canvases = [torus, frame, trefoil, spring, moon, bigStar, cactus, molecule, lantern, cheese, saturn, pretzel, dog, heart, top, tesseract]
