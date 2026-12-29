@@ -1,6 +1,6 @@
 import { CatmullRomCurve3, Vector3 } from 'three'
 import type { Level } from './level.ts'
-import { around, ball, blend, block, carve, either, lathe, limb, plate, prism, ring, rod, Sculpture, shell, star, through, tube } from './sculpt.ts'
+import { around, ball, blend, block, carve, either, everyCorner, invert, lathe, limb, plate, prism, ring, rod, Sculpture, shell, star, through, tube } from './sculpt.ts'
 import type { Field } from './sculpt.ts'
 
 /** De sobra para pasear sin pensar en ella: aquí la batería aún no cuenta. */
@@ -26,10 +26,12 @@ const torus = canvas(
 )
 
 /** Un cubo como el del primer nivel, vaciado de lado a lado: quedan barras de caras planas y grosor constante. */
+const hollowCube = (half: number, window: number) =>
+  carve(0.12, block(v(half, half, half), 0.38),
+    ...[v(Infinity, window, window), v(window, Infinity, window), v(window, window, Infinity)].map((hole) => block(hole, 0.35)))
 const frame = canvas(
   [2.2, 2.2, 2.2],
-  carve(0.12, block(v(1.85, 1.85, 1.85), 0.38),
-    ...[v(Infinity, 1, 1), v(1, Infinity, 1), v(1, 1, Infinity)].map((half) => block(half, 0.35))),
+  hollowCube(1.85, 1),
   [0.2, 1.8, 1.4], [-1.4, -1.8, -1.4], [[1.4, 0.2, 1.8], [-1, 0, 1.4], [0.3, 1, -1.4]], [0.5, -0.6],
 )
 
@@ -188,7 +190,21 @@ const top = canvas(
 )
 
 /**
+ * Teseracto: un cubo de aristas dentro de otro, unidos por las esquinas. Las uniones van fundidas para que el robot
+ * quepa en los rincones, y lo que engordan por fuera se recorta: así las caras siguen planas.
+ */
+const corner = v(2.37, 2.37, 2.37)
+const tesseract = canvas(
+  [2.9, 2.9, 2.9],
+  carve(0.05, block(v(2.7, 2.7, 2.7), 0.42), invert(blend(0.12,
+    hollowCube(1.4, 0.72),
+    everyCorner(blend(0.34, ...[v(-1, 2.37, 2.37), v(2.37, -1, 2.37), v(2.37, 2.37, -1), v(1.05, 1.05, 1.05)].map((from) => limb(from, corner, 0.34, 0.34)))),
+  ))),
+  [0.2, 2.7, 2.3], [0, -1.5, 1], [[2.7, 0, 2.3], [-1.7, 1.7, 1.7], [1, 0, -1.5]], [0.45, -0.6],
+)
+
+/**
  * Figuras para pensar niveles: tienen robot, bandera y tres estrellas, pero ninguna mecánica. Van detrás de los
  * niveles de verdad y solo se abren con `#debug`. Cuando una se convierta en nivel, pasa a `levels`.
  */
-export const canvases = [torus, frame, trefoil, spring, moon, bigStar, cactus, molecule, lantern, cheese, saturn, pretzel, dog, heart, top]
+export const canvases = [torus, frame, trefoil, spring, moon, bigStar, cactus, molecule, lantern, cheese, saturn, pretzel, dog, heart, top, tesseract]

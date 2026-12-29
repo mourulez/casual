@@ -79,6 +79,18 @@ export function around(center: Vector3, reach: number, field: Field): Field {
   return (p, gradient) => (p.distanceToSquared(center) < reach ** 2 ? field(p, gradient) : Infinity)
 }
 
+/** Repite en los ocho rincones lo que hay donde x, y, z son positivas. */
+export function everyCorner(field: Field): Field {
+  const folded = new Vector3()
+  return (p, gradient) => {
+    const distance = field(folded.set(Math.abs(p.x), Math.abs(p.y), Math.abs(p.z)), gradient)
+    if (p.x < 0) gradient.x *= -1
+    if (p.y < 0) gradient.y *= -1
+    if (p.z < 0) gradient.z *= -1
+    return distance
+  }
+}
+
 /** Lo de fuera pasa a ser lo de dentro. */
 export function invert(field: Field): Field {
   return (p, gradient) => {
