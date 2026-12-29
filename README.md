@@ -8,7 +8,7 @@ Juego 3D de una sola pantalla para móvil. Un robot de cuatro patas camina por t
 - **Mueres** si tocas la lava, una gelatina espesa que cubre las zonas de muerte. El camino más corto no la esquiva: si la cruza, la lava se enciende, el camino avisa con otro color y da tiempo a cambiar de rumbo.
 - **Te electrocutas** si te toca un rayo encendido. Salta entre dos terminales a ritmo fijo: 1,6 segundos encendido y 2,4 apagado; justo antes de saltar, los terminales chisporrotean. Hay que esperar cerca y cruzar cuando se apaga. El camino no avisa en rojo, porque depende del momento.
 - **Te sumerges** en el agua, que es como gelatina: tiene sus propios límites, no se derrama y no cambia por dónde se pisa. Dentro, el robot avanza a la mitad de velocidad y cada paso gasta el doble de batería.
-- **La cinta verde** suma avance si caminas a favor de sus olas y resta lo mismo si vas en contra: con la misma batería, el robot llega más lejos o menos. De lado no hace nada, y quieto no te arrastra. El camino más corto no la tiene en cuenta.
+- **La cinta verde** lleva al robot hacia donde van sus olas: si está parado, viaja sin gastar batería; si camina, su velocidad se suma a favor y se resta en contra, así que cada tramo gasta menos o más. De lado no hace nada. El camino más corto no la tiene en cuenta.
 - **Te subes** a una plataforma tocándola. Espera un momento en cada parada; si el robot llega tarde, se queda en el borde y hay que volver a tocarla. Mientras te lleva no gasta batería. Si el robot camina por donde va a parar, uno espera al otro. Para bajar, toca un punto de la forma: el robot sale en la siguiente parada.
 
 ## Desarrollo

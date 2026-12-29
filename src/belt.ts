@@ -20,8 +20,8 @@ export function onBelt(belt: Belt, p: Vector3): boolean {
   return Math.abs(belt.across(p)) < belt.halfWidth
 }
 
-/** Parte de la velocidad del robot que la cinta suma a favor y resta en contra. */
-export const BELT_PULL = 0.5
+/** Velocidad de la cinta: se suma a la del robot, que camina a 1,15. Es la misma a la que se ve fluir. */
+export const BELT_SPEED = 0.35
 
 /** Cinta cerrada alrededor del eje y. A favor es de izquierda a derecha, vista de frente. */
 export class RingBelt implements Belt {
@@ -81,14 +81,14 @@ const FLOW = /* glsl */ `
   // Distancia a la orilla, que ondula y viaja con la cinta: positiva dentro.
   float beltShore(float lap, float across) {
     float side = across > 0.0 ? 1.0 : 0.0;
-    float sway = sin(lap * 6.2831853 * 7.0 + side * 2.4) * 0.65 + sin(lap * 6.2831853 * 12.0 + side * 4.1 + beltTime * 0.8) * 0.35;
+    float sway = sin(lap * 6.2831853 * 7.0 + side * 2.4) * 0.65 + sin(lap * 6.2831853 * 12.0 + side * 4.1 + beltTime * 0.5) * 0.35;
     return BELT_HALF - abs(across) + sway * 0.045 - 0.02;
   }
 
   // Altura de las olas, de 0 a 1.
   float beltSwell(float lap, float across) {
     float c = across / BELT_HALF;
-    float wobble = sin(across * 7.0 + lap * 6.2831853 * 5.0 + beltTime * 0.7) * 0.05 + sin(lap * 6.2831853 * 11.0 - across * 3.0) * 0.06;
+    float wobble = sin(across * 7.0 + lap * 6.2831853 * 5.0 + beltTime * 0.4) * 0.05 + sin(lap * 6.2831853 * 11.0 - across * 3.0) * 0.06;
     float f = fract(lap * BELT_WAVES + c * c * 0.95 + wobble);
     return f * f * (1.0 - smoothstep(0.74, 1.0, f)) * 1.6;
   }

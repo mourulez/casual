@@ -3,11 +3,10 @@ import {
   Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, RingGeometry, Vector3,
 } from 'three'
 import type { Beam } from './beam.ts'
-import { beltAttribute, BELT_PULL, paintBelt } from './belt.ts'
+import { beltAttribute, BELT_SPEED, paintBelt } from './belt.ts'
 import { Bolt } from './bolt.ts'
 import { Flag } from './flag.ts'
 import { lavaLift, Lava, paintGlow } from './lava.ts'
-import { SPEED } from './game.ts'
 import type { Level } from './level.ts'
 import { meshSurface } from './mesh.ts'
 import { pathLength, pointAlong } from './path.ts'
@@ -249,7 +248,7 @@ export class World {
     // Avanza justo lo que empuja al robot.
     if (this.belt) {
       const { travel, time } = this.beltClock
-      travel.value = (travel.value + (SPEED * BELT_PULL * dt) / this.belt.length) % 1
+      travel.value = (travel.value + (BELT_SPEED * dt) / this.belt.length) % 1
       time.value += dt
     }
     this.shine += ((this.celebrating ? 0.28 : 0) - this.shine) * ease * 0.5
