@@ -8,7 +8,9 @@ import { Game } from './game.ts'
 import type { Phase } from './game.ts'
 import { addGhost } from './ghost.ts'
 import { levels } from './level.ts'
+import { Menu } from './menu.ts'
 import { Portrait } from './portrait.ts'
+import { gateOf, groupOf, Progress } from './progress.ts'
 import { Robot } from './robot.ts'
 import { World } from './world.ts'
 import type { Target } from './world.ts'
@@ -46,6 +48,7 @@ scene.add(sun)
 const pivot = new Group()
 scene.add(pivot)
 
+const progress = new Progress(browserStorage())
 let levelIndex = levelFromAddress()
 let { game, world, robot } = build()
 
@@ -88,10 +91,22 @@ let shown: Phase = 'playing'
 let announced = false
 let paused = false
 
-/** El nivel va en la dirección (…/#2): así se puede recargar o compartir sin perderlo. */
+/**
+ * El nivel va en la dirección (…/#2): así se puede recargar o compartir sin perderlo, y probar cualquiera aunque
+ * siga bloqueado en el listado. Sin número, se sigue por donde se iba.
+ */
 function levelFromAddress() {
   const index = Number(location.hash.slice(1)) - 1
-  return levels[index] ? index : 0
+  return levels[index] ? index : progress.current(levels.length)
+}
+
+/** Con las cookies bloqueadas, hasta leer `localStorage` falla: se juega sin guardar. */
+function browserStorage() {
+  try {
+    return localStorage
+  } catch {
+    return undefined
+  }
 }
 
 function build() {
@@ -104,6 +119,7 @@ function build() {
 }
 
 function openLevel(index: number) {
+  closeMenu()
   levelIndex = index
   history.replaceState(null, '', `#${index + 1}`)
   world.dispose()
@@ -120,7 +136,8 @@ let panelTimers: number[] = []
 
 /** La misma caja sirve para la pausa, el éxito y los dos finales malos. */
 function openPanel(kind: PanelKind) {
-  closePanel()
+  // Si otra caja aún se estaba cerrando, su temporizador escondería esta.
+  clearPanelEffects()
   const panel = $('#panel')
   panel.dataset.kind = kind
   panel.classList.remove('closing')
@@ -132,23 +149,52 @@ function openPanel(kind: PanelKind) {
     shocked: 'El rayo va y viene. Espera cerca y cruza en cuanto se apague.',
   }
   const destroyed = kind === 'dead' || kind === 'shocked'
-  $('#panel p').textContent = destroyed ? advice[kind] : ''
-  $('#panel p').hidden = !destroyed
+  const ahead = levelIndex + 1
+  const nextOpen = Boolean(levels[ahead]) && progress.unlocked(ahead)
+  const note = destroyed ? advice[kind] : won && !nextOpen ? whyClosed(ahead) : ''
+  $('#panel p').textContent = note
+  $('#panel p').hidden = !note
+  const canRecharge = kind === 'lost' && !game.recharged
   $('#continue').hidden = kind !== 'pause'
-  $('#next').hidden = !won
-  $('#next').textContent = levelIndex === levels.length - 1 ? 'Volver al primer nivel' : 'Siguiente nivel'
-  $('#recharge').hidden = kind !== 'lost' || game.recharged
-  $('#retry').className = destroyed || (kind === 'lost' && game.recharged) ? 'main' : ''
+  $('#recharge').hidden = !canRecharge
+  // Sale en todas las cajas, también al perder repitiendo un nivel ya superado.
+  $('#next').hidden = !nextOpen
+  // Un solo botón destacado, que va el primero.
+  const main = kind === 'pause' ? 'continue' : canRecharge ? 'recharge' : won && nextOpen ? 'next' : 'retry'
+  for (const button of document.querySelectorAll('.body button')) button.classList.toggle('main', button.id === main)
   if (kind !== 'won') portrait.show(kind)
   panel.hidden = false
   if (won) countStars()
   panel.focus({ preventScroll: true })
 }
 
-function closePanel() {
+/** Por qué no se puede seguir al nivel siguiente tras superar este. */
+function whyClosed(index: number) {
+  if (!levels[index]) return 'Muy pronto habrá más niveles.'
+  return `Reúne ${gateOf(groupOf(index))} estrellas para abrir el nivel\u00a0${index + 1}. Tienes ${progress.total}.`
+}
+
+const menu = new Menu($('#menu'), progress, levels.length, openLevel)
+
+/** Se abre encima de la caja de pausa o de final, que sigue ahí al volver. */
+function openMenu() {
+  $('#panel').inert = true
+  menu.open(levelIndex)
+}
+
+function closeMenu() {
+  $('#panel').inert = false
+  menu.close()
+}
+
+function clearPanelEffects() {
   panelTimers.forEach(clearTimeout)
   panelTimers = []
   confetti.clear()
+}
+
+function closePanel() {
+  clearPanelEffects()
   const panel = $('#panel')
   if (panel.hidden) return
   panel.classList.add('closing')
@@ -209,7 +255,7 @@ function restart() {
   setPaused(false)
 }
 
-/** Aquí irá el anuncio en vídeo. Mientras no haya proveedor de anuncios, la recarga es gratis. */
+/** Aquí irá el anuncio en vídeo. Mientras no haya proveedor de anuncios, la recarga y las estrellas son gratis. */
 async function watchVideo() {}
 
 async function recharge() {
@@ -222,6 +268,13 @@ async function recharge() {
   $('#battery').classList.add('charging')
   setTimeout(() => $('#battery').classList.remove('charging'), 900)
   setPaused(false)
+}
+
+async function buyStar() {
+  await watchVideo()
+  progress.buyStar()
+  menu.refresh()
+  replay($('.total'), 'hit')
 }
 
 function updateBattery() {
@@ -244,8 +297,10 @@ function update(dt: number) {
     shown = game.phase
     robot.mood = shown === 'won' ? 'happy' : shown === 'lost' ? 'asleep' : shown === 'playing' ? 'normal' : shown
     if (shown === 'dead') world.burn()
-    if (shown === 'won') world.celebrate(game.position)
-    else document.body.classList.add('dark')
+    if (shown === 'won') {
+      progress.record(levelIndex, game.stars)
+      world.celebrate(game.position)
+    } else document.body.classList.add('dark')
     $('#pause').hidden = true
     announced = false
   }
@@ -294,7 +349,9 @@ $('#pause').addEventListener('click', () => setPaused(true))
 $('#continue').addEventListener('click', () => setPaused(false))
 $('#retry').addEventListener('click', restart)
 addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && game.phase === 'playing') setPaused(!paused)
+  if (e.key !== 'Escape') return
+  if (menu.isOpen) closeMenu()
+  else if (game.phase === 'playing') setPaused(!paused)
 })
 
 const fullscreen = $('#fullscreen')
@@ -308,7 +365,10 @@ document.addEventListener('fullscreenchange', () => {
   fullscreen.ariaPressed = String(document.fullscreenElement !== null)
 })
 $('#recharge').addEventListener('click', recharge)
-$('#next').addEventListener('click', () => openLevel((levelIndex + 1) % levels.length))
+$('#next').addEventListener('click', () => openLevel(levelIndex + 1))
+$('#levels').addEventListener('click', openMenu)
+$('#back').addEventListener('click', closeMenu)
+$('#buy').addEventListener('click', buyStar)
 addEventListener('hashchange', () => openLevel(levelFromAddress()))
 resize()
 restart()
@@ -317,7 +377,8 @@ let last = performance.now()
 renderer.setAnimationLoop((now) => {
   const dt = Math.min(0.05, (now - last) / 1000)
   last = now
-  if (dt <= 0) return
+  // El listado tapa la escena entera.
+  if (dt <= 0 || menu.isOpen) return
   if (!paused) update(dt)
   if (!$('#panel').hidden && $('#panel').dataset.kind !== 'won') portrait.update(dt)
   renderer.render(scene, camera)
