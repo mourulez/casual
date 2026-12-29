@@ -1,4 +1,3 @@
-import type { WebGLProgramParametersWithUniforms } from 'three'
 import {
   Box3, BufferGeometry, CircleGeometry, Color, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, Matrix4,
   Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, RingGeometry, Vector3,
@@ -6,6 +5,7 @@ import {
 import type { Beam } from './beam.ts'
 import { Bolt } from './bolt.ts'
 import { Flag } from './flag.ts'
+import { lavaLift, Lava, paintGlow } from './lava.ts'
 import type { Level } from './level.ts'
 import { meshSurface } from './mesh.ts'
 import { pathLength, pointAlong } from './path.ts'
@@ -27,6 +27,8 @@ export const MESH_CELL = 0.085
 export const PLATFORM_CELL = 0.04
 /** Rojo de lo que acaba con el robot: zonas de muerte y tramos sin batería. */
 const DEADLY = '#e0344a'
+/** El mismo aviso encima de la lava, donde el rojo no se lee. */
+const DEADLY_ON_LAVA = '#4a0418'
 // Un color por cara ayuda a orientarse al girar la forma.
 const FACES: [Vector3, Color][] = [
   [new Vector3(0, 1, 0), new Color('#9fd8c4')],
@@ -50,7 +52,9 @@ export class World {
   readonly radius: number
 
   private readonly surface: Surface
+  private readonly hazard: Level['hazard']
   private readonly gel?: Gel
+  private readonly lava?: Lava
   private readonly bolt?: Bolt
   private readonly stars: Star[]
   /** Las que flotan en el aire. */
@@ -61,7 +65,7 @@ export class World {
   private readonly dots = new InstancedMesh(new CircleGeometry(0.026, 16), new MeshBasicMaterial(), MAX_DOTS)
   private time = 0
   private shine = 0
-  /** Brillo de las zonas de muerte; lo lee el sombreador. */
+  /** Brillo de la lava; lo leen su sombreador y el de la forma. */
   private readonly alarm = { value: 0 }
   /** El camino marcado acaba en una zona de muerte. */
   private warning = false
@@ -69,6 +73,7 @@ export class World {
 
   constructor(level: Level) {
     const surface = (this.surface = level.surface)
+    this.hazard = level.hazard
     this.shape = new Mesh(
       shapeGeometry(level),
       shapeMaterial(),
@@ -76,6 +81,10 @@ export class World {
     if (level.water) {
       this.gel = new Gel(level.water, surface, this.shape.geometry, MESH_CELL)
       this.object.add(this.gel.object)
+    }
+    if (level.hazard) {
+      this.lava = new Lava(level.hazard, this.shape.geometry, this.alarm)
+      this.object.add(this.lava.object)
     }
     this.paint(level)
     this.shape.castShadow = true
@@ -133,6 +142,7 @@ export class World {
 
   dispose() {
     this.gel?.dispose()
+    this.lava?.dispose()
     this.object.removeFromParent()
     this.object.traverse((child) => {
       if (!(child instanceof Mesh)) return
@@ -157,6 +167,11 @@ export class World {
     this.flag.celebrate(robot)
   }
 
+  /** El robot muere al tocar la lava. */
+  burn() {
+    this.lava?.burn()
+  }
+
   /** Un dedo toca la bandera. `direction`: hacia dónde empuja. */
   nudgeFlag(direction: Vector3) {
     this.flag.hit(direction.clone().setLength(3))
@@ -166,6 +181,7 @@ export class World {
   reset() {
     this.celebrating = false
     this.flag.reset()
+    this.lava?.reset()
     for (const star of this.stars) star.reset()
   }
 
@@ -179,7 +195,7 @@ export class World {
     this.warning = hazardAhead < Infinity
     this.marker.geometry.dispose()
     this.marker.geometry = this.ringGeometry(path[path.length - 1], 0.22, 0.28, 0.018)
-    this.marker.material.color.set(this.warning ? DEADLY : '#ffffff')
+    this.marker.material.color.set(this.warning ? this.deadly(path[path.length - 1]) : '#ffffff')
     this.marker.visible = true
     this.dots.count = Math.min(MAX_DOTS, Math.max(0, Math.floor((total - 0.2) / DOT_SPACING)))
     const color = new Color()
@@ -188,8 +204,8 @@ export class World {
       const distance = total - 0.2 - i * DOT_SPACING
       const { point, normal } = this.surface.project(pointAlong(path, distance))
       const turn = new Quaternion().setFromUnitVectors(Z, normal)
-      this.dots.setMatrixAt(i, new Matrix4().makeRotationFromQuaternion(turn).setPosition(point.addScaledVector(normal, 0.018)))
-      this.dots.setColorAt(i, color.set(distance > hazardAhead ? DEADLY : '#ffffff'))
+      this.dots.setColorAt(i, color.set(distance > hazardAhead ? this.deadly(point) : '#ffffff'))
+      this.dots.setMatrixAt(i, new Matrix4().makeRotationFromQuaternion(turn).setPosition(point.addScaledVector(normal, 0.018 + this.lift(point))))
     }
     this.dots.instanceMatrix.needsUpdate = true
     if (this.dots.instanceColor) this.dots.instanceColor.needsUpdate = true
@@ -222,6 +238,7 @@ export class World {
     for (const star of this.stars) star.update(dt, point, normal)
     this.flag.update(dt)
     this.gel?.update(dt, robot)
+    this.lava?.update(dt, point)
     const alarm = this.warning ? 0.75 + Math.sin(this.time * 14) * 0.25 : 0.12 + Math.sin(this.time * 2.4) * 0.08
     this.alarm.value += (alarm - this.alarm.value) * (1 - Math.exp(-14 * dt))
     this.shine += ((this.celebrating ? 0.28 : 0) - this.shine) * ease * 0.5
@@ -229,7 +246,7 @@ export class World {
     if (this.platform) this.platform.material.emissiveIntensity = this.shine
   }
 
-  /** Añade al sombreador de la forma lo que tenga el nivel: zonas de muerte y partes bajo el agua. */
+  /** Añade al sombreador de la forma lo que tenga el nivel: el resplandor de la lava y partes bajo el agua. */
   private paint({ hazard }: Level) {
     const { gel, alarm } = this
     if (!hazard && !gel) return
@@ -242,11 +259,20 @@ export class World {
           vPlace = position;`)
       shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
         varying vec3 vPlace;`)
-      if (hazard) paintHazard(shader, alarm)
+      if (hazard) paintGlow(shader, alarm)
       if (gel) paintWet(shader, gel.time)
     }
     // Sin esto, three.js reutilizaría el mismo programa para niveles con añadidos distintos.
     material.customProgramCacheKey = () => `${Boolean(hazard)} ${Boolean(gel)}`
+  }
+
+  /** Lo que hay que subir un dibujo pegado a la forma para que la lava no lo tape. */
+  private lift(point: Vector3) {
+    return this.hazard ? lavaLift(this.hazard(point)) : 0
+  }
+
+  private deadly(point: Vector3) {
+    return this.lift(point) > 0 ? DEADLY_ON_LAVA : DEADLY
   }
 
   private decal(center: Vector3, inner: number, outer: number, color: string) {
@@ -262,38 +288,12 @@ export class World {
     for (let i = 0; i < position.count; i++) {
       const p = new Vector3().fromBufferAttribute(position, i).applyQuaternion(turn).add(point)
       const on = this.surface.project(p)
-      on.point.addScaledVector(on.normal, height)
+      on.point.addScaledVector(on.normal, height + this.lift(on.point))
       position.setXYZ(i, on.point.x, on.point.y, on.point.z)
     }
     geometry.computeBoundingSphere()
     return geometry
   }
-}
-
-/** Pinta las zonas de muerte en el sombreador: así el límite sale nítido aunque la malla sea gruesa. */
-function paintHazard(shader: WebGLProgramParametersWithUniforms, alarm: { value: number }) {
-  shader.uniforms.alarm = alarm
-  shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', `#include <common>
-      attribute float hazard;
-      varying float vHazard;`)
-    .replace('#include <begin_vertex>', `#include <begin_vertex>
-      vHazard = hazard;`)
-  shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', `#include <common>
-      uniform float alarm;
-      varying float vHazard;`)
-    .replace('#include <color_fragment>', `#include <color_fragment>
-      // Donde la distancia es constante fwidth da 0 y smoothstep queda indefinido.
-      float blur = max(fwidth(vHazard), 1e-4);
-      float deadly = smoothstep(-blur, blur, vHazard);
-      float wave = sin((vPlace.x + vPlace.y + vPlace.z) * 16.0);
-      float soft = max(fwidth(wave), 1e-4);
-      float stripe = smoothstep(-soft, soft, wave);
-      vec3 deadlyColor = mix(vec3(0.62, 0.02, 0.06), vec3(0.09, 0.01, 0.04), stripe);
-      diffuseColor.rgb = mix(diffuseColor.rgb, deadlyColor, deadly);`)
-    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      totalEmissiveRadiance += vec3(1.0, 0.05, 0.08) * alarm * deadly * (1.0 - stripe * 0.7);`)
 }
 
 function points({ attributes: { position } }: BufferGeometry): Vector3[] {
