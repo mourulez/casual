@@ -13,7 +13,7 @@ Juego 3D de una sola pantalla para móvil. Un robot de cuatro patas camina por t
 
 ## Niveles y estrellas
 
-El listado se abre desde la pausa y desde cualquier final. Son 50 casillas; las de los niveles que aún no existen llevan un cerrojo.
+El listado se abre desde la pausa y desde cualquier final. Son 50 casillas; las de los niveles que aún no existen llevan un cerrojo. Cada cinco niveles cambia el color, que es también el del fondo al jugarlos (`colorOf` en `src/progress.ts`).
 
 - «Ver niveles» está en todas las cajas. «Siguiente nivel» sale siempre que el siguiente esté abierto, también en pausa o al perder repitiendo un nivel ya superado.
 - Un nivel se abre al superar el anterior. Se puede repetir cuanto se quiera y cuenta el mejor resultado.
@@ -38,7 +38,11 @@ Cada subida a `main` se publica en GitHub Pages con `.github/workflows/deploy.ym
 
 Para abrir un nivel concreto, añade su número a la dirección: `#2`. Funciona aunque esté bloqueado en el listado.
 
+Con `#debug` se abre el listado con todos los niveles desbloqueados, y detrás de ellos las figuras de prueba de `src/canvas.ts`: tienen robot, bandera y tres estrellas, pero ninguna mecánica, y ganar en ellas no cuenta para el progreso. `#debug/12` abre una directamente.
+
 - `src/level.ts`: los niveles (forma, inicio, meta, estrellas, batería y, si las hay, zonas de muerte, plataforma, agua, rayo y cinta).
+- `src/canvas.ts`: las figuras para pensar niveles, que solo se ven con `#debug`.
+- `src/sculpt.ts`: formas libres, hechas de piezas sencillas (bolas, tubos, huecos…) que se funden entre sí.
 - `src/progress.ts` y `src/menu.ts`: el progreso, las reglas que abren los niveles y el listado.
 - `src/platform.ts`: la plataforma deslizante, su recorrido y sus esperas.
 - `src/beam.ts` y `src/bolt.ts`: el rayo, su ritmo y su dibujo. Sirve cualquier recorrido entre dos terminales, que el robot rodea al caminar.

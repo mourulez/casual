@@ -10,10 +10,13 @@ export interface Surface {
   /** Mitad de la caja centrada en el origen que envuelve la forma. */
   readonly half: Vector3
   project(p: Vector3): SurfacePoint
+  /** Distancia con signo, si se puede saber sin proyectar. Fuera de la superficie puede ser aproximada. */
+  distance?(p: Vector3): number
 }
 
 /** Distancia con signo a una forma: negativa por dentro. */
 export function signedDistance(surface: Surface, p: Vector3): number {
+  if (surface.distance) return surface.distance(p)
   const { point, normal } = surface.project(p)
   return p.clone().sub(point).dot(normal)
 }

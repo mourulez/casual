@@ -1,4 +1,5 @@
 import { Vector3 } from 'three'
+import { signedDistance } from './surface.ts'
 import type { Surface, SurfacePoint } from './surface.ts'
 
 export interface SurfaceMesh {
@@ -22,9 +23,7 @@ export function meshSurface(surface: Surface, cell: number): SurfaceMesh {
   for (let z = 0, i = 0; z < sz; z++) {
     for (let y = 0; y < sy; y++) {
       for (let x = 0; x < sx; x++, i++) {
-        const p = corner(x, y, z)
-        const { point, normal } = surface.project(p)
-        distance[i] = p.sub(point).dot(normal)
+        distance[i] = signedDistance(surface, corner(x, y, z))
       }
     }
   }

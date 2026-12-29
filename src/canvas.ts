@@ -1,0 +1,105 @@
+import { Vector3 } from 'three'
+import type { Level } from './level.ts'
+import { ball, blend, carve, cubeFrame, gyroid, invert, limb, rod, Sculpture, shell, tube } from './sculpt.ts'
+import type { Field } from './sculpt.ts'
+
+/** De sobra para pasear sin pensar en ella: aquí la batería aún no cuenta. */
+const ENDLESS = 1000
+
+const v = (x: number, y: number, z: number) => new Vector3(x, y, z)
+
+type Spot = [number, number, number]
+
+/** Figura con el robot, la bandera y tres estrellas en los puntos de la superficie más cercanos a los indicados. */
+function canvas(half: Spot, field: Field, start: Spot, goal: Spot, stars: Spot[], view: [number, number]): Level {
+  const surface = new Sculpture(v(...half), field)
+  const on = (spot: Spot) => surface.project(v(...spot)).point
+  return { surface, start: on(start), goal: on(goal), stars: stars.map(on), battery: ENDLESS, view }
+}
+
+const TURN = Math.PI * 2
+
+const torus = canvas(
+  [2.4, 2.4, 0.8],
+  tube((t, out) => out.set(Math.cos(t) * 1.6, Math.sin(t) * 1.6, 0), 0.72, 0, TURN, true),
+  [0, -1.5, 1], [1.6, -0.3, -1], [[0.9, 0, 0], [-2, -0.6, -0.6], [1.2, 2, 0.4]], [0.35, -0.5],
+)
+
+const frame = canvas(
+  [2.2, 2.2, 2.2],
+  cubeFrame(1.45, 0.36, 0.2),
+  [0.2, 1.8, 1.4], [-1.4, -1.8, -1.4], [[1.4, 0.2, 1.8], [-1, 0, 1.4], [0.3, 1, -1.4]], [0.5, -0.6],
+)
+
+/** Nudo de trébol con las hebras lo más separadas posible, para que el robot quepa entre ellas. */
+const trefoil = canvas(
+  [3, 3, 1.5],
+  tube((t, out) => {
+    const reach = 1.76 + 0.81 * Math.cos(3 * t) - 0.02 * Math.cos(6 * t)
+    const angle = 2 * t + 0.162 * Math.sin(3 * t) - 0.038 * Math.sin(6 * t)
+    out.set(Math.cos(angle) * reach, Math.sin(angle) * reach, 1.03 * Math.sin(3 * t) + 0.12 * Math.sin(9 * t))
+  }, 0.38, 0, TURN, true),
+  [2.5, 0, 0.5], [-1.2, -2.1, -0.4], [[-1.2, 2.1, -0.4], [0.9, 0, 1.2], [0.5, 0.8, -1.2]], [0.2, -0.3],
+)
+
+/** Muelle de pie, con dos vueltas y media. */
+const COIL = 2.5 * TURN
+const spring = canvas(
+  [1.9, 2.5, 1.9],
+  tube((t, out) => out.set(Math.sin(t) * 1.4, (t / COIL - 0.5) * 4, Math.cos(t) * 1.4), 0.42, 0, COIL, false),
+  [0.4, -1.5, 1.4], [0, 2.4, -1.4], [[1.4, -1, 0], [-1, 0, 0], [0, 0.6, 1.4]], [0.3, -0.4],
+)
+
+const moon = canvas(
+  [2.2, 2.2, 2.2],
+  carve(0.1, ball(v(0, 0, 0), 1.95),
+    ...([[0.5, 0.35, 1, 0.8], [-0.9, 0.2, 0.55, 0.6], [0.1, -1, 0.5, 0.85], [0.9, -0.3, -0.3, 0.75], [-0.35, 0.95, -0.1, 0.75], [-0.4, -0.2, -1, 0.95], [0.6, 0.7, -0.75, 0.55]] as const)
+      .map(([x, y, z, radius]) => ball(v(x, y, z).setLength(1.95 + radius * 0.35), radius))),
+  [-0.3, -0.2, 2], [0.6, 0.7, -0.75], [[0.5, 0.35, 1], [0.1, -1, 0.5], [-0.4, -0.2, -1]], [0.2, 0],
+)
+
+const starfish = canvas(
+  [2.7, 2.7, 1.1],
+  blend(0.24, ...Array.from({ length: 5 }, (_, i) => {
+    const angle = TURN * (0.25 + i / 5)
+    const at = (r: number, z: number) => v(Math.cos(angle) * r, Math.sin(angle) * r, z)
+    return blend(0.06, limb(at(0, 0), at(1.4, -0.1), 0.42, 0.42), limb(at(1.4, -0.1), at(2.2, 0.3), 0.42, 0.32))
+  })),
+  [0, 0, 1], [0, 0, -1], [[0, 2.2, 0.5], [-1.4, -1.6, -0.3], [2, 0.6, -0.4]], [-0.5, -0.3],
+)
+
+const cactus = canvas(
+  [2.6, 2.6, 1],
+  blend(0.22,
+    limb(v(0, -1.75, 0), v(0, 1.75, 0), 0.62, 0.5),
+    limb(v(0, -0.8, 0), v(-1.95, -0.8, 0), 0.4, 0.4), limb(v(-1.95, -0.8, 0), v(-1.95, 0.5, 0), 0.38, 0.38),
+    limb(v(0, 0, 0), v(1.9, 0, 0), 0.38, 0.38), limb(v(1.9, 0, 0), v(1.9, 1.2, 0), 0.38, 0.38)),
+  [0, -1.4, 1], [0, 2.4, 0], [[-1.95, 1, 0], [1.9, 0.8, -0.4], [0, -2.4, 0]], [0.2, -0.4],
+)
+
+const atoms = [v(1, 1, 1), v(-1, -1, 1), v(-1, 1, -1), v(1, -1, -1)].map((at) => at.setLength(2.1))
+const molecule = canvas(
+  [2.3, 2.3, 2.3],
+  blend(0.16, ball(v(0, 0, 0), 0.7), ...atoms.flatMap((at, i) => [ball(at, 0.62 + 0.06 * (i % 2)), limb(v(0, 0, 0), at, 0.34, 0.34)])),
+  [0, 0, 0.8], [1.6, -1.6, -1.6], [[1.6, 1.6, 1.6], [-1.7, -1.5, 1.2], [-1.5, 1.5, -1.8]], [0.3, -0.3],
+)
+
+/** Esfera hueca con una ventana redonda hacia cada lado: se puede caminar por dentro. */
+const lantern = canvas(
+  [2.4, 2.4, 2.4],
+  carve(0.18, shell(1.95, 0.36), ...[v(1, 0, 0), v(0, 1, 0), v(0, 0, 1)].map((axis) => rod(axis, 0.76))),
+  [1.2, 1.2, 1.2], [-1, -1, -1], [[-1.3, 1.3, 1.3], [1, -1, 1], [1.3, 1.3, -1.3]], [0.35, -0.35],
+)
+
+/** Una bola de coral: por dentro es un laberinto de pasadizos. */
+const coral = canvas(
+  [2.7, 2.7, 2.7],
+  invert(blend(0.12, invert(gyroid(3.4, v(0.42, 0.42, 0.42), -0.06)), invert(ball(v(0, 0, 0), 2.55)))),
+  [0, 0, 2.4], [0, 0.9, -2.4], [[2.3, 0, 0], [0, 0, 0], [0, -2.3, 0]], [0.3, -0.4],
+)
+
+/**
+ * Figuras para pensar niveles: tienen robot, bandera y tres estrellas, pero ninguna mecánica. Van detrás de los
+ * niveles de verdad y solo se abren con `#debug`. Cuando una se convierta en nivel, pasa a `levels`.
+ */
+export const canvases = [torus, frame, trefoil, spring, moon, starfish, cactus, molecule, lantern, coral]

@@ -1,8 +1,11 @@
-import { gateOf, GROUP_SIZE, groupOf, TOTAL_LEVELS } from './progress.ts'
+import { colorOf, gateOf, GROUP_SIZE, groupOf, TOTAL_LEVELS } from './progress.ts'
 import type { Progress } from './progress.ts'
 
-/** Color de las casillas de cada grupo de cinco niveles. */
-const COLORS = ['#9fd8c4', '#f7a88f', '#8fc3ea', '#f5cf86', '#b9a8ea', '#f29db6', '#c3dc86', '#7fd3d8', '#f6b26b', '#a3b0f0']
+/** Qué niveles hay (el resto sale con cerrojo) y a cuáles se puede entrar. */
+export interface Access {
+  exists(index: number): boolean
+  open(index: number): boolean
+}
 
 const icon = (name: string, style = '') => `<svg class="${style}" viewBox="0 0 48 48" aria-hidden="true"><use href="#${name}" /></svg>`
 
@@ -10,13 +13,12 @@ const icon = (name: string, style = '') => `<svg class="${style}" viewBox="0 0 4
 export class Menu {
   private readonly element: HTMLElement
   private readonly progress: Progress
-  /** Niveles que existen; el resto sale con cerrojo. */
-  private readonly count: number
+  private readonly access: Access
 
-  constructor(element: HTMLElement, progress: Progress, count: number, play: (index: number) => void) {
+  constructor(element: HTMLElement, progress: Progress, access: Access, play: (index: number) => void) {
     this.element = element
     this.progress = progress
-    this.count = count
+    this.access = access
     this.find('.grid').addEventListener('click', (e) => {
       const tile = (e.target as Element).closest<HTMLButtonElement>('.tile')
       if (tile && !tile.disabled) play(Number(tile.dataset.level))
@@ -59,16 +61,16 @@ export class Menu {
 
   private tile(index: number) {
     const { progress } = this
-    const exists = index < this.count
-    const unlocked = exists && progress.unlocked(index)
+    const exists = this.access.exists(index)
+    const open = this.access.open(index)
     const stars = progress.stars(index)
-    const state = !exists ? 'missing' : !unlocked ? 'locked' : progress.passed(index) ? 'passed' : 'fresh'
+    const state = !exists ? 'missing' : !open ? 'locked' : progress.passed(index) ? 'passed' : progress.unlocked(index) ? 'fresh' : 'trial'
     const label = {
-      missing: 'aún no disponible', locked: 'bloqueado', fresh: 'sin superar', passed: `${stars} de 3 estrellas`,
+      missing: 'aún no disponible', locked: 'bloqueado', fresh: 'sin superar', trial: 'abierto para pruebas', passed: `${stars} de 3 estrellas`,
     }[state]
     const row = [0, 1, 2].map((i) => icon('star', i < stars ? 'gold' : '')).join('')
-    return `<button class="tile ${state}" type="button" data-level="${index}" style="--tile: ${COLORS[groupOf(index)]}"
-      aria-label="Nivel ${index + 1}, ${label}" ${unlocked ? '' : 'disabled'}>
+    return `<button class="tile ${state}" type="button" data-level="${index}" style="--tile: ${colorOf(index)}"
+      aria-label="Nivel ${index + 1}, ${label}" ${open ? '' : 'disabled'}>
       <b>${index + 1}</b>${exists ? `<span>${row}</span>` : icon('lock')}</button>`
   }
 
