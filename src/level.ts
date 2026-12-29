@@ -27,8 +27,6 @@ export interface Level {
   beam?: BeamSetup
   /** Cinta transportadora: suma su velocidad a la del robot, también cuando está parado. */
   belt?: Belt
-  /** Brilla como un globo. */
-  glossy?: boolean
   /** Giro inicial de la forma (inclinación y rumbo). */
   view: [number, number]
 }

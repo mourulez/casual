@@ -154,23 +154,20 @@ const balloon = (from: Spot, to: Spot, radius = 0.56) => limb(v(...from), v(...t
 /** Dos globos pegados, con relleno en medio: en una rendija honda el cuerpo del robot no cabe, y el camino la atravesaría. */
 const pair = (from: Spot, to: Spot, radius = 0.56) =>
   [1, 0, -1].map((side) => balloon([from[0], from[1], from[2] * side], [to[0], to[1], to[2] * side], side ? radius : radius * 0.5))
-const dog: Level = {
-  ...canvas(
-    [3.7, 3.5, 1.4],
-    blend(0.07,
-      // Hocico, orejas y cuello.
-      balloon([-1.85, 1.1, 0], [-2.6, 0.95, 0]),
-      ...pair([-1, 1.65, 0.5], [-0.6, 2.5, 0.52], 0.52), balloon([-1.15, 0, 0], [-1.2, 0.5, 0]),
-      // Patas, cuerpo y rabo.
-      ...pair([-1.15, -1.3, 0.54], [-1.25, -2.4, 0.54]), balloon([-0.4, -0.65, 0], [1, -0.65, 0]), ...pair([1.75, -1.3, 0.54], [1.85, -2.4, 0.54]),
-      balloon([2.1, -0.08, 0], [2.5, 0.87, 0], 0.46),
-      // Los nudos, por dentro.
-      ball(v(-1.25, 1.15, 0), 0.42), ...[-1.1, 1.75].map((x) => balloon([x, -0.7, 0], [x, -1, 0], 0.46)),
-    ),
-    [0.3, 0, 0], [2.6, 1.6, 0], [[-2.4, 1.8, 0], [-0.55, 3.2, 0.6], [1.85, -3.2, -0.6]], [0.25, 0.5],
+const dog = canvas(
+  [3.7, 3.5, 1.4],
+  blend(0.07,
+    // Hocico, orejas y cuello.
+    balloon([-1.85, 1.1, 0], [-2.6, 0.95, 0]),
+    ...pair([-1, 1.65, 0.5], [-0.6, 2.5, 0.52], 0.52), balloon([-1.15, 0, 0], [-1.2, 0.5, 0]),
+    // Patas, cuerpo y rabo.
+    ...pair([-1.15, -1.3, 0.54], [-1.25, -2.4, 0.54]), balloon([-0.4, -0.65, 0], [1, -0.65, 0]), ...pair([1.75, -1.3, 0.54], [1.85, -2.4, 0.54]),
+    balloon([2.1, -0.08, 0], [2.5, 0.87, 0], 0.46),
+    // Los nudos, por dentro.
+    ball(v(-1.25, 1.15, 0), 0.42), ...[-1.1, 1.75].map((x) => balloon([x, -0.7, 0], [x, -1, 0], 0.46)),
   ),
-  glossy: true,
-}
+  [0.3, 0, 0], [2.6, 1.6, 0], [[-2.4, 1.8, 0], [-0.55, 3.2, 0.6], [1.85, -3.2, -0.6]], [0.25, 0.5],
+)
 
 /**
  * Medio corazón de globo, del centro de arriba a la punta: una curva pequeña, el lóbulo, una recta y otra curva pequeña.
@@ -196,14 +193,11 @@ function heartHalf(side: number): Field {
   }, 0.52, 0, lengths.reduce((sum, length) => sum + length), false)
 }
 /** Corazón de globoflexia: un solo globo que se cierra en una V arriba y en otra abajo. */
-const heart: Level = {
-  ...canvas(
-    [3.2, 3, 0.7],
-    weld(0.16, heartHalf(1), heartHalf(-1)),
-    [-0.7, -1.4, 1], [1.2, 2.6, 0], [[-3.2, 0.7, 0], [1, -0.4, 0], [0.8, -1.4, -1]], [0.2, -0.45],
-  ),
-  glossy: true,
-}
+const heart = canvas(
+  [3.2, 3, 0.7],
+  weld(0.16, heartHalf(1), heartHalf(-1)),
+  [-0.7, -1.4, 1], [1.2, 2.6, 0], [[-3.2, 0.7, 0], [1, -0.4, 0], [0.8, -1.4, -1]], [0.2, -0.45],
+)
 
 /** La peonza de «Origen»: púa abajo, panza ancha y un vástago que nace en curva. */
 const top = canvas(
