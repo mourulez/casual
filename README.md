@@ -50,6 +50,7 @@ Con `#reset` se borra el progreso guardado en ese navegador y se empieza por el 
 - `src/beam.ts` y `src/bolt.ts`: el rayo, su ritmo y su dibujo. Sirve cualquier recorrido entre dos terminales, que el robot rodea al caminar.
 - `src/belt.ts`: la cinta transportadora, una capa de gelatina que fluye sobre la forma; dice dónde está, hacia dónde va y cómo se dibuja.
 - `src/water.ts`: el agua. Vale cualquier forma cerrada de `src/surface.ts`; refracta una copia de lo ya dibujado, sin dibujar la escena dos veces.
+- `src/beach-ball.ts`: la pelota de playa que flota en el agua (`ball` en el nivel). Es un adorno: reacciona al robot, al dedo y a los giros, pero las reglas no la conocen.
 - `src/lava.ts`: la lava de las zonas de muerte. Cubre lo que marque `hazard` en cualquier forma, sin salirse nunca de ese límite.
 - `src/surface.ts`, `src/mesh.ts` y `src/path.ts`: las formas, su malla y el camino más corto sobre ellas.
 - `src/game.ts`: las reglas, sin dibujo.

@@ -2,6 +2,7 @@ import {
   Box3, BufferGeometry, CircleGeometry, Color, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, Matrix4,
   Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, RingGeometry, Vector3,
 } from 'three'
+import { BeachBall } from './beach-ball.ts'
 import type { Beam } from './beam.ts'
 import { beltAttribute, BELT_SPEED, paintBelt } from './belt.ts'
 import { Bolt } from './bolt.ts'
@@ -55,6 +56,7 @@ export class World {
   private readonly surface: Surface
   private readonly hazard: Level['hazard']
   private readonly gel?: Gel
+  readonly ball?: BeachBall
   private readonly lava?: Lava
   private readonly bolt?: Bolt
   private readonly stars: Star[]
@@ -84,6 +86,10 @@ export class World {
     if (level.water) {
       this.gel = new Gel(level.water, surface, this.shape.geometry, MESH_CELL)
       this.object.add(this.gel.object)
+      if (level.ball) {
+        this.ball = new BeachBall(level.ball, level.water, surface)
+        this.object.add(this.ball.mesh)
+      }
     }
     if (level.hazard) {
       this.lava = new Lava(level.hazard, this.shape.geometry, this.alarm)
@@ -187,6 +193,7 @@ export class World {
     this.celebrating = false
     this.flag.reset()
     this.lava?.reset()
+    this.ball?.reset()
     for (const star of this.stars) star.reset()
   }
 
@@ -242,7 +249,8 @@ export class World {
     const { point, normal } = robot
     for (const star of this.stars) star.update(dt, point, normal)
     this.flag.update(dt)
-    this.gel?.update(dt, robot)
+    this.ball?.update(dt, point, normal)
+    this.gel?.update(dt, robot, this.ball?.mesh.position)
     this.lava?.update(dt, point)
     const alarm = this.warning ? 0.75 + Math.sin(this.time * 14) * 0.25 : 0.12 + Math.sin(this.time * 2.4) * 0.08
     this.alarm.value += (alarm - this.alarm.value) * (1 - Math.exp(-14 * dt))
