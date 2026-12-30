@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Vector3 } from 'three'
-import { canvases } from '../src/canvas.ts'
 import { Game } from '../src/game.ts'
 import { levels } from '../src/level.ts'
 import { meshSurface } from '../src/mesh.ts'
@@ -10,14 +9,14 @@ import { BODY_CLEARANCE, BODY_HEIGHT } from '../src/robot.ts'
 import { keepClear, signedDistance } from '../src/surface.ts'
 import { MESH_CELL } from '../src/world.ts'
 
-test('las figuras caben en el listado y cada cinco niveles cambia el color', () => {
-  assert.ok(levels.length + canvases.length <= TOTAL_LEVELS)
+test('hay un nivel por casilla y cada cinco niveles cambia el color', () => {
+  assert.ok(levels.length === TOTAL_LEVELS)
   const colors = Array.from({ length: TOTAL_LEVELS }, (_, i) => colorOf(i))
   assert.equal(new Set(colors).size, 10)
   colors.forEach((color, i) => assert.equal(color, colors[i - (i % 5)]))
 })
 
-const saturn = canvases[10]
+const saturn = levels[19]
 
 test('tocar el planeta de Saturno no mueve al robot ni le cambia el rumbo', () => {
   const game = new Game(saturn)
@@ -30,9 +29,18 @@ test('tocar el planeta de Saturno no mueve al robot ni le cambia el rumbo', () =
   assert.equal(game.path, path)
 })
 
-canvases.forEach((level, index) => {
-  const name = `figura ${levels.length + index + 1}`
-  const { surface, start, goal, stars } = level
+const ORDERS = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]
+
+function walk(game: Game, to: Vector3) {
+  game.walkTo(to)
+  for (let i = 0; i < 3000 && game.path.length; i++) game.update(1 / 60)
+}
+
+/** Del 10 en adelante, los niveles son solo su figura, sin mecánicas. */
+levels.slice(9).forEach((level, index) => {
+  const name = `nivel ${index + 10}`
+  const { surface, start, goal, stars, battery } = level
+  const game = new Game(level)
 
   test(`${name}: se alcanza entera, es cerrada, y cabe en su caja`, () => {
     const { vertices, quads } = meshSurface(surface, MESH_CELL)
@@ -82,15 +90,29 @@ canvases.forEach((level, index) => {
     }
   })
 
-  test(`${name}: se cogen las tres estrellas y después la bandera`, () => {
-    const game = new Game(level)
-    for (const stop of [...stars, goal]) {
-      assert.equal(game.phase, 'playing')
-      game.walkTo(stop)
-      for (let i = 0; i < 3000 && game.path.length; i++) game.update(1 / 60)
-    }
+  test(`${name}: la batería da para la mejor ruta con las tres estrellas, con un margen justo`, () => {
+    const spare = Math.max(...ORDERS.map((order) => {
+      game.reset()
+      // Las que coge de paso ya no hay que ir a buscarlas.
+      for (const i of order) if (!game.taken[i]) walk(game, stars[i])
+      walk(game, goal)
+      return game.phase === 'won' && game.stars === 3 ? game.battery : -Infinity
+    }))
+    assert.ok(spare > 1.5 && spare < Math.max(1.8, battery * 0.15), `sobran ${spare}`)
+  })
+
+  test(`${name}: se puede ganar yendo directo a la bandera, y el robot se centra en ella`, () => {
+    game.reset()
+    walk(game, goal)
     assert.equal(game.phase, 'won')
-    assert.equal(game.stars, 3)
-    assert.ok(game.charge > 0.9)
+    const { normal } = surface.project(goal)
+    const side = new Vector3(1, 0.3, 0.2).cross(normal).normalize()
+    for (let i = 0; i < 12; i++) {
+      const from = goal.clone().addScaledVector(side.clone().applyAxisAngle(normal, (i * Math.PI) / 6), 0.45)
+      game.position.copy(surface.project(from).point)
+      let time = 0
+      for (; !game.centered && time < 3; time += 1 / 60) game.update(1 / 60)
+      assert.ok(time < 1, `tarda ${time.toFixed(2)} s`)
+    }
   })
 })

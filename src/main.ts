@@ -2,14 +2,12 @@ import {
   DirectionalLight, Group, HemisphereLight, MathUtils, Mesh, PerspectiveCamera, Quaternion, Raycaster, Scene, Vector2, Vector3,
   WebGLRenderer,
 } from 'three'
-import { canvases } from './canvas.ts'
 import { Confetti } from './confetti.ts'
 import { Controls } from './controls.ts'
 import { Game } from './game.ts'
 import type { Phase } from './game.ts'
 import { Ghost } from './ghost.ts'
 import { levels } from './level.ts'
-import type { Level } from './level.ts'
 import { Menu } from './menu.ts'
 import { Portrait } from './portrait.ts'
 import { colorOf, gateOf, groupOf, Progress } from './progress.ts'
@@ -49,7 +47,7 @@ const pivot = new Group()
 scene.add(pivot)
 
 const progress = new Progress(browserStorage())
-/** Con `#debug` se puede entrar a todos los niveles desde el listado, también a las figuras que aún no tienen mecánicas. */
+/** Con `#debug` se puede entrar a todos los niveles desde el listado. Lo demás funciona como siempre. */
 let debug = false
 let levelIndex = levelFromAddress()
 let { game, world, robot, ghost } = build()
@@ -101,14 +99,10 @@ function levelFromAddress() {
   const [, flag, number] = /^#(debug)?\/?(\d*)$/.exec(location.hash) ?? []
   debug = Boolean(flag)
   const index = Number(number) - 1
-  return levelAt(index) ? index : progress.current(levels.length)
+  return levels[index] ? index : progress.current(levels.length)
 }
 
-function levelAt(index: number): Level | undefined {
-  return levels[index] ?? (debug ? canvases[index - levels.length] : undefined)
-}
-
-const canOpen = (index: number) => Boolean(levelAt(index)) && (debug || progress.unlocked(index))
+const canOpen = (index: number) => Boolean(levels[index]) && (debug || progress.unlocked(index))
 
 /** Con las cookies bloqueadas, hasta leer `localStorage` falla: se juega sin guardar. */
 function browserStorage() {
@@ -125,7 +119,7 @@ function solidsOf({ shape, platform }: World): Mesh[] {
 }
 
 function build() {
-  const level = levelAt(levelIndex)!
+  const level = levels[levelIndex]
   document.body.style.setProperty('--sky', colorOf(levelIndex))
   const [game, world, robot] = [new Game(level), new World(level), new Robot(level)]
   const ghost = new Ghost(robot.object, solidsOf(world))
@@ -188,11 +182,11 @@ function openPanel(kind: PanelKind) {
 
 /** Por qué no se puede seguir al nivel siguiente tras superar este. */
 function whyClosed(index: number) {
-  if (!levelAt(index)) return 'Muy pronto habrá más niveles.'
+  if (!levels[index]) return 'Muy pronto habrá más niveles.'
   return `Reúne ${gateOf(groupOf(index))} estrellas para abrir el nivel\u00a0${index + 1}. Tienes ${progress.total}.`
 }
 
-const menu = new Menu($('#menu'), progress, { exists: (index) => Boolean(levelAt(index)), open: canOpen }, openLevel)
+const menu = new Menu($('#menu'), progress, { exists: (index) => Boolean(levels[index]), open: canOpen }, openLevel)
 
 /** Se abre encima de la caja de pausa o de final, que sigue ahí al volver. */
 function openMenu() {
@@ -316,8 +310,7 @@ function update(dt: number) {
     robot.mood = shown === 'won' ? 'happy' : shown === 'lost' ? 'asleep' : shown === 'playing' ? 'normal' : shown
     if (shown === 'dead') world.burn()
     if (shown === 'won') {
-      // Lo conseguido en una figura de pruebas no cuenta.
-      if (levels[levelIndex]) progress.record(levelIndex, game.stars)
+      progress.record(levelIndex, game.stars)
       world.celebrate(game.position)
     } else document.body.classList.add('dark')
     $('#pause').hidden = true

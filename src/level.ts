@@ -2,6 +2,8 @@ import { Vector3 } from 'three'
 import type { BeamSetup } from './beam.ts'
 import { RingBelt } from './belt.ts'
 import type { Belt } from './belt.ts'
+import { figures10to25 } from './figures-10-25.ts'
+import { figures26to50 } from './figures-26-50.ts'
 import { PLATFORM_SIZE, summit } from './platform.ts'
 import type { PlatformRoute } from './platform.ts'
 import { Egg, Gourd, Horseshoe, Moebius, Pebble, RoundedBox, stairs, TunnelDrop } from './surface.ts'
@@ -202,4 +204,7 @@ const level9: Level = {
   view: [0.25, 0],
 }
 
-export const levels = [level1, level2, level3, level4, level5, level6, level7, level8, level9]
+/** El progreso se guarda por número de nivel: cambiar el orden descoloca lo que cada jugador ya tiene. */
+export const levels: Level[] = [
+  level1, level2, level3, level4, level5, level6, level7, level8, level9, ...figures10to25, ...figures26to50,
+]
