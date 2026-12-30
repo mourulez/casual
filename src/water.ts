@@ -3,6 +3,7 @@ import {
   NoBlending, Quaternion, ShaderMaterial, SphereGeometry, Vector2, Vector3,
 } from 'three'
 import type { WebGLProgramParametersWithUniforms, WebGLRenderer } from 'three'
+import { BALL_RADIUS } from './beach-ball.ts'
 import { meshSurface } from './mesh.ts'
 import type { SurfaceMesh } from './mesh.ts'
 import { signedDistance } from './surface.ts'
@@ -88,6 +89,7 @@ export class Gel {
         resolution: { value: new Vector2(1, 1) },
         center: { value: water.center },
         robot: { value: new Vector3(0, 99, 0) },
+        ball: { value: new Vector3(0, 99, 0) },
         slosh: { value: this.slosh },
         jolt: { value: 0 },
         stir: { value: 0 },
@@ -119,13 +121,14 @@ export class Gel {
     this.spheres.dispose()
   }
 
-  /** `robot`: punto que pisa. */
-  update(dt: number, { point, normal }: SurfacePoint) {
+  /** `robot`: punto que pisa. `ball`: centro de la pelota, si la hay. */
+  update(dt: number, { point, normal }: SurfacePoint, ball?: Vector3) {
     if (dt <= 0) return
     this.time.value += dt
     const { uniforms } = this.material
     const body = point.clone().addScaledVector(normal, BODY_HEIGHT)
     uniforms.robot.value.copy(body)
+    if (ball) uniforms.ball.value.copy(ball)
 
     // Al girar la forma, la gelatina se queda un poco atrás.
     this.object.updateWorldMatrix(true, false)
@@ -285,6 +288,7 @@ const WAVES = /* glsl */ `
   uniform float time;
   uniform vec3 center;
   uniform vec3 robot;
+  uniform vec3 ball;
   uniform vec3 slosh;
   uniform float jolt;
   uniform float stir;
@@ -386,6 +390,8 @@ const FRAGMENT = /* glsl */ `
     float edge = 1.0 - smoothstep(0.02, 0.05, vShore);
     float ring = abs(distance(vPlace, robot) - ${BODY_SIZE.toFixed(2)});
     edge = max(edge, 1.0 - smoothstep(0.012, 0.035, ring));
+    // Y alrededor de la pelota.
+    edge = max(edge, 1.0 - smoothstep(0.01, 0.03, abs(distance(vPlace, ball) - ${BALL_RADIUS.toFixed(2)})));
     float light = max(shine * 0.6, edge * 0.55);
     color = mix(color, vec3(0.92, 1.0, 1.0), light);
     alpha = mix(alpha, 1.0, light);

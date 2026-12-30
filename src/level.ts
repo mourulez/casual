@@ -24,6 +24,8 @@ export interface Level {
   platform?: PlatformRoute
   /** Agua gelatinosa: el robot se sumerge en ella, avanza más despacio y gasta más batería. */
   water?: Water
+  /** Dónde empieza una pelota de playa que flota en el agua. Es solo un adorno: las reglas no la tienen en cuenta. */
+  ball?: Vector3
   /** Rayo que se enciende y se apaga entre dos terminales y destruye al robot si lo toca. */
   beam?: BeamSetup
   /** Cinta transportadora: suma su velocidad a la del robot, también cuando está parado. */
@@ -74,6 +76,8 @@ const level2: Level = {
   // Salir a la orilla por el lado y rodear gasta 8,8. Seguir por el agua pasa de 10 aunque se apure cada recogida.
   // Sobresale del vaso por los lados, pero ahí queda enterrada: solo se ve la superficie, de borde a borde.
   water: { shape: jellyPool, center: basin.clone().setZ(DECK - 0.6) },
+  // En el eje: quien cruza por el agua se la lleva por delante.
+  ball: new Vector3(0, -0.4, DECK + 0.1),
   view: [-0.3, 0],
 }
 

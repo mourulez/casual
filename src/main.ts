@@ -56,6 +56,13 @@ const raycaster = new Raycaster()
 const controls = new Controls(renderer.domElement, pivot, (x, y) => {
   raycaster.setFromCamera(new Vector2((x / innerWidth) * 2 - 1, 1 - (y / innerHeight) * 2), camera)
   const hit = raycaster.intersectObjects(solids(), false)[0]
+  if (world.ball) {
+    const [touch] = raycaster.intersectObject(world.ball.mesh, false)
+    if (touch && !(hit && hit.distance < touch.distance)) {
+      world.ball.tap(world.object.worldToLocal(touch.point))
+      return
+    }
+  }
   const touched = hit && (hit.object === world.platform ? 'platform' : world.object.worldToLocal(hit.point))
   const target = pickPending(x, y, hit ? FINGER_ON_SHAPE : FINGER_OUTSIDE) ?? touched
   if (!target || game.phase !== 'playing') return
