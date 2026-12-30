@@ -1,5 +1,5 @@
 import {
-  DirectionalLight, Group, HemisphereLight, MathUtils, PerspectiveCamera, Quaternion, Raycaster, Scene, Vector2, Vector3,
+  DirectionalLight, Group, HemisphereLight, MathUtils, Mesh, PerspectiveCamera, Quaternion, Raycaster, Scene, Vector2, Vector3,
   WebGLRenderer,
 } from 'three'
 import { canvases } from './canvas.ts'
@@ -7,7 +7,7 @@ import { Confetti } from './confetti.ts'
 import { Controls } from './controls.ts'
 import { Game } from './game.ts'
 import type { Phase } from './game.ts'
-import { addGhost } from './ghost.ts'
+import { Ghost } from './ghost.ts'
 import { levels } from './level.ts'
 import type { Level } from './level.ts'
 import { Menu } from './menu.ts'
@@ -31,7 +31,7 @@ const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>
 
 const scene = new Scene()
 const camera = new PerspectiveCamera(30, 1, 0.1, 50)
-const renderer = new WebGLRenderer({ canvas: $<HTMLCanvasElement>('#scene'), antialias: true, alpha: true, stencil: true })
+const renderer = new WebGLRenderer({ canvas: $<HTMLCanvasElement>('#scene'), antialias: true, alpha: true })
 renderer.shadowMap.enabled = true
 
 scene.add(new HemisphereLight('#fff4ea', '#b79ac0', 2.1))
@@ -52,7 +52,7 @@ const progress = new Progress(browserStorage())
 /** Con `#debug` se puede entrar a todos los niveles desde el listado, también a las figuras que aún no tienen mecánicas. */
 let debug = false
 let levelIndex = levelFromAddress()
-let { game, world, robot } = build()
+let { game, world, robot, ghost } = build()
 
 const raycaster = new Raycaster()
 const controls = new Controls(renderer.domElement, pivot, (x, y) => {
@@ -69,7 +69,7 @@ const controls = new Controls(renderer.domElement, pivot, (x, y) => {
   $('#hint').classList.add('off')
 })
 
-const solids = () => (world.platform ? [world.shape, world.platform] : [world.shape])
+const solids = () => solidsOf(world)
 
 /** La estrella o la bandera visible más cercana al dedo: sobresalen de la superficie, así que el toque puede caer detrás o fuera de la forma. */
 function pickPending(x: number, y: number, reach: number): Target | undefined {
@@ -119,11 +119,17 @@ function browserStorage() {
   }
 }
 
+/** Lo que se puede tocar y lo que puede tapar al robot. */
+function solidsOf({ shape, platform }: World): Mesh[] {
+  return platform ? [shape, platform] : [shape]
+}
+
 function build() {
   const level = levelAt(levelIndex)!
   document.body.style.setProperty('--sky', colorOf(levelIndex))
-  const parts = { game: new Game(level), world: new World(level), robot: new Robot(level) }
-  addGhost(parts.robot.object)
+  const [game, world, robot] = [new Game(level), new World(level), new Robot(level)]
+  const ghost = new Ghost(robot.object, solidsOf(world))
+  const parts = { game, world, robot, ghost }
   parts.world.object.add(parts.robot.object)
   pivot.add(parts.world.object)
   return parts
@@ -134,7 +140,8 @@ function openLevel(index: number) {
   levelIndex = index
   history.replaceState(null, '', `#${debug ? 'debug/' : ''}${index + 1}`)
   world.dispose()
-  ;({ game, world, robot } = build())
+  ghost.dispose()
+  ;({ game, world, robot, ghost } = build())
   resize()
   restart()
 }
@@ -408,10 +415,11 @@ renderer.setAnimationLoop((now) => {
   if (dt <= 0 || menu.isOpen) return
   if (!paused) update(dt)
   if (!$('#panel').hidden && $('#panel').dataset.kind !== 'won') portrait.update(dt)
+  ghost.prepare(renderer, camera)
   renderer.render(scene, camera)
 })
 
 // Acceso para pruebas manuales; no se incluye en la versión publicada.
 if (import.meta.env.DEV) {
-  Object.assign(window, { casual: { get game() { return game }, get robot() { return robot }, get world() { return world }, pivot, camera, renderer, scene, update, Vector3, Quaternion } })
+  Object.assign(window, { casual: { get game() { return game }, get robot() { return robot }, get world() { return world }, get ghost() { return ghost }, pivot, camera, renderer, scene, update, Vector3, Quaternion } })
 }
