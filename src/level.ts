@@ -2,11 +2,11 @@ import { Vector3 } from 'three'
 import type { BeamSetup } from './beam.ts'
 import { RingBelt } from './belt.ts'
 import type { Belt } from './belt.ts'
-import { figures10to25 } from './figures-10-25.ts'
+import { figures11to25 } from './figures-11-25.ts'
 import { figures26to50 } from './figures-26-50.ts'
 import { PLATFORM_SIZE, summit } from './platform.ts'
 import type { PlatformRoute } from './platform.ts'
-import { Egg, Gourd, Horseshoe, Moebius, Pebble, RoundedBox, stairs, TunnelDrop } from './surface.ts'
+import { Egg, Gourd, Horseshoe, Moebius, Pebble, RoundedBox, stairs, Torus, TunnelDrop } from './surface.ts'
 import type { Surface } from './surface.ts'
 import type { Water } from './water.ts'
 
@@ -204,7 +204,32 @@ const level9: Level = {
   view: [0.25, 0],
 }
 
+// Un dónut tumbado: la cinta da la vuelta por fuera y se aleja de la bandera, que está justo detrás del robot.
+const donut = new Torus(1.6, 0.72)
+
+/** Rayo que encierra un trozo del fondo del agujero: medio lazo por arriba y medio por abajo. */
+const lasso = (side: number) => Array.from({ length: 25 }, (_, i) => {
+  const angle = (Math.PI * i) / 24
+  return donut.at(285 + 55 * Math.cos(angle), 180 + side * 70 * Math.sin(angle), 0.27)
+})
+
+const level10: Level = {
+  surface: donut,
+  start: donut.at(10, 68),
+  goal: donut.at(-45, 85),
+  // Dos sobre la cinta, a un tercio y a dos tercios de la vuelta, más bien arriba: se cogen también yendo por ese borde.
+  // La otra, en el agujero, dentro del lazo.
+  stars: [donut.at(120, 14), donut.at(235, 14), donut.at(285, 180)],
+  // Dejarse llevar por las dos de la cinta y bajar a la altura del agujero gasta unos 3,7. Bajarse tras la primera deja
+  // al robot sin batería a un paso de la bandera, y andarlo todo pasa de 8,8. Quien se baja tarde se topa con la bandera
+  // antes que con el agujero y gana sin la tercera.
+  battery: 6.9,
+  belt: new RingBelt(0, donut.ring + donut.tube, 0.5, 18, donut.ring),
+  beam: { posts: [donut.at(340, 180), donut.at(230, 180)], arcs: [lasso(1), lasso(-1)] },
+  view: [0.75, 0],
+}
+
 /** El progreso se guarda por número de nivel: cambiar el orden descoloca lo que cada jugador ya tiene. */
 export const levels: Level[] = [
-  level1, level2, level3, level4, level5, level6, level7, level8, level9, ...figures10to25, ...figures26to50,
+  level1, level2, level3, level4, level5, level6, level7, level8, level9, level10, ...figures11to25, ...figures26to50,
 ]

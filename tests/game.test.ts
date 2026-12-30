@@ -8,12 +8,12 @@ import type { Level } from '../src/level.ts'
 import { levels } from '../src/level.ts'
 import { meshSurface } from '../src/mesh.ts'
 import { PathFinder, pathLength } from '../src/path.ts'
-import { Moebius, RoundedBox, signedDistance, TunnelDrop } from '../src/surface.ts'
+import { Moebius, RoundedBox, signedDistance, Torus, TunnelDrop } from '../src/surface.ts'
 import { depthAt } from '../src/water.ts'
 import { Block, PLATFORM_SIZE } from '../src/platform.ts'
 import { MESH_CELL, PLATFORM_CELL } from '../src/world.ts'
 
-const [level1, level2, level3, level4, level5, level6, level7, level8, level9] = levels
+const [level1, level2, level3, level4, level5, level6, level7, level8, level9, level10] = levels
 const ribbon = level3.surface as Moebius
 const drop = level4.surface as TunnelDrop
 
@@ -49,10 +49,15 @@ function waitForCalm(game: Game) {
 /** Se sube a la cinta por donde está y espera quieto. */
 function drift(game: Game, to: Vector3) {
   const belt = game.level.belt!
-  const { x, y, z } = game.position
-  const edge = belt.halfWidth - 0.1
-  const middle = y - belt.across(game.position)
-  follow(game, [game.level.surface.project(new Vector3(x, middle + Math.sign(y - middle) * edge, z)).point])
+  // Entra por el borde más cercano: desde donde está, baja o sube por la forma hasta pisar la cinta.
+  const inside = (p: Vector3) => belt.covers(p) && Math.abs(belt.across(p)) < belt.halfWidth - 0.1
+  const edge = game.position.clone()
+  while (!inside(edge)) {
+    const out = new Vector3(edge.x, 0, edge.z).setLength(0.02)
+    edge.add(out).y -= Math.sign(belt.across(edge)) * 0.02
+    edge.copy(game.level.surface.project(edge).point)
+  }
+  follow(game, [edge])
   const left = () => (belt.lap(to) - belt.lap(game.position) + 1) % 1
   for (let i = 0; i < 3000 && left() > 0.02 && game.phase === 'playing'; i++) game.update(1 / 60)
 }
@@ -91,6 +96,10 @@ const [visible, behindBall, top] = level8.stars
 /** Junto a la cintura, por el lado al que se llega desde detrás: aquí se espera a que se apague el rayo. */
 const brink = level8.surface.project(new Vector3(-0.5, -0.25, 0.87)).point
 const [onGel, lower, upper] = level9.stars
+const donut = level10.surface as Torus
+const [third, twoThirds, inHole] = level10.stars
+/** Junto al lazo del rayo, por el lado del que viene la cinta: aquí se espera a que se apague. */
+const lip = donut.at(250, 85)
 /** Los niveles con mecánicas, que son los primeros. Los demás se prueban en figures.test.ts. */
 const routes: { direct: Stop[]; perfect: Stop[] }[] = [
   { direct: [level1.goal], perfect: [...level1.stars, level1.goal] },
@@ -105,6 +114,7 @@ const routes: { direct: Stop[]; perfect: Stop[] }[] = [
   { direct: [level7.goal], perfect: [beforeGel, dryEdge, overGel, behindEdge, level7.goal] },
   { direct: [brink, 'calm', level8.goal], perfect: [behindBall, brink, 'calm', visible, top, level8.goal] },
   { direct: [level9.goal], perfect: [{ drift: lower }, lower, { drift: upper }, upper, { drift: level9.goal }, level9.goal] },
+  { direct: [level10.goal], perfect: [{ drift: twoThirds }, twoThirds, lip, 'calm', inHole, level10.goal] },
 ]
 
 routes.forEach((_, index) => {
@@ -112,9 +122,11 @@ routes.forEach((_, index) => {
   const name = `nivel ${index + 1}`
 
   test(`${name}: el camino queda sobre la superficie y rodea la forma`, () => {
-    const path = new PathFinder(level.surface).find(level.start, level.goal)
+    // En el dónut la bandera está al lado: se mira la estrella de detrás.
+    const far = level === level10 ? twoThirds : level.goal
+    const path = new PathFinder(level.surface).find(level.start, far)
     for (const p of path) assert.ok(p.distanceTo(level.surface.project(p).point) < 1e-6)
-    assert.ok(pathLength(path) > level.start.distanceTo(level.goal) * 1.05)
+    assert.ok(pathLength(path) > level.start.distanceTo(far) * 1.05)
   })
 
   test(`${name}: la malla es cerrada y mira hacia fuera`, () => {
@@ -775,4 +787,67 @@ test('el huevo se proyecta bien', () => {
       assert.ok(on.normal.distanceTo(normal) < 1e-6)
     }
   }
+})
+
+test('el dónut se proyecta bien, y la cinta solo va por fuera', () => {
+  for (const { point, normal } of meshSurface(donut, 0.15).vertices) {
+    for (const height of [-0.1, 0.2, 0.4]) {
+      const on = donut.project(point.clone().addScaledVector(normal, height))
+      assert.ok(on.point.distanceTo(point) < 1e-6)
+      assert.ok(on.normal.distanceTo(normal) < 1e-6)
+    }
+  }
+  for (const heading of [0, 100, 200, 300]) {
+    assert.ok(onBelt(level10.belt!, donut.at(heading, 0)))
+    for (const around of [90, 180, 270]) assert.ok(!onBelt(level10.belt!, donut.at(heading, around)))
+  }
+})
+
+test('en el dónut, a la estrella del agujero solo se llega cruzando el rayo, y dentro se espera a salvo', () => {
+  const { surface, beam } = level10
+  const finder = new PathFinder(surface, beam!.posts)
+  const bare = new Game(level10).beam!
+  for (const heading of [0, 60, 120, 180, 230, 285, 340]) {
+    for (const around of [0, 90, 270]) {
+      const path = finder.find(donut.at(heading, around), inHole)
+      assert.ok(path.some((p) => bare.touches(surface.project(p).point.addScaledVector(surface.project(p).normal, 0.39), 0.27)))
+    }
+  }
+  const game = play(level10, { drift: twoThirds }, twoThirds, lip, 'calm', inHole, 'calm')
+  for (let i = 0; i < 300; i++) game.update(1 / 60)
+  assert.equal(game.phase, 'playing')
+  assert.equal(game.stars, 3)
+})
+
+test('en el dónut, andarlo todo no da las tres estrellas aunque se apure cada recogida', () => {
+  for (const order of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]) {
+    const game = new Game({ ...level10, beam: undefined })
+    for (const i of order) {
+      game.walkTo(level10.stars[i])
+      while (game.path.length && !game.taken[i]) game.update(1 / 60)
+    }
+    follow(game, [level10.goal])
+    assert.ok(game.phase === 'lost' || game.stars < 3, `${order} deja ${game.battery}`)
+  }
+})
+
+test('en el dónut hay que bajarse de la cinta a tiempo', () => {
+  // Pronto: con las tres estrellas en la mano, se queda a un paso de la bandera.
+  const early = play(level10, { drift: third }, twoThirds, lip, 'calm', inHole, level10.goal)
+  assert.equal(early.phase, 'lost')
+  assert.equal(early.stars, 3)
+  assert.ok(early.position.distanceTo(level10.goal) < 1.5)
+  // Tarde: al ir hacia el agujero se topa antes con la bandera.
+  const late = play(level10, { drift: donut.at(310, 0) }, inHole)
+  assert.equal(late.phase, 'won')
+  assert.equal(late.stars, 2)
+})
+
+test('en el dónut, la cinta lleva hasta sus dos estrellas aunque se vaya por el borde de arriba', () => {
+  const start = donut.at(20, 43)
+  assert.ok(onBelt(level10.belt!, start))
+  const game = new Game({ ...level10, start })
+  for (let i = 0; i < 60 * 30; i++) game.update(1 / 60)
+  assert.deepEqual(game.taken, [true, true, false])
+  assert.equal(game.charge, 1)
 })

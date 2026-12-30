@@ -41,7 +41,7 @@ Para abrir un nivel concreto, añade su número a la dirección: `#2`. Funciona 
 Con `#debug` se abre el listado con todos los niveles desbloqueados. Es lo único que cambia: la batería se gasta y el progreso se guarda como siempre. `#debug/12` abre uno directamente.
 
 - `src/level.ts`: los niveles (forma, inicio, meta, estrellas, batería y, si las hay, zonas de muerte, plataforma, agua, rayo y cinta).
-- `src/figures-10-25.ts` y `src/figures-26-50.ts`: los niveles 10 a 50, cada uno con su figura y todavía sin mecánicas. `src/figure.ts` los monta y explica cómo se ajusta su batería.
+- `src/figures-11-25.ts` y `src/figures-26-50.ts`: los niveles 11 a 50, cada uno con su figura y todavía sin mecánicas. `src/figure.ts` los monta y explica cómo se ajusta su batería.
 - `src/sculpt.ts`: formas libres, hechas de piezas sencillas (bolas, tubos, huecos…) que se funden entre sí.
 - `src/progress.ts` y `src/menu.ts`: el progreso, las reglas que abren los niveles y el listado.
 - `src/platform.ts`: la plataforma deslizante, su recorrido y sus esperas.
