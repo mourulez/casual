@@ -44,22 +44,21 @@ const level1: Level = {
   view: [0.62, -0.5],
 }
 
-// Una losa alargada de pie, como la pantalla del móvil, con un lago de gelatina pegado a la derecha: la orilla seca de la
-// izquierda, la bandera y las tres estrellas se ven desde el principio, para poder comparar los dos caminos.
-const slab = new Pebble(new Vector3(1.75, 2.55, 0.55), 0.5)
+// Una losa alargada de pie, como la pantalla del móvil, con un lago de gelatina en medio y la misma orilla a cada lado.
+const slab = new Pebble(new Vector3(1.35, 2.9, 0.5), 0.45)
 /** Punto de la cara de delante. */
-const onSlab = (x: number, y: number) => on(slab, x, y, 0.55)
+const onSlab = (x: number, y: number) => on(slab, x, y, 0.5)
 
 const level2: Level = {
   surface: slab,
-  start: onSlab(0.41, -2.2),
-  goal: onSlab(0.95, 1.88),
-  // La primera obliga a mojarse; desde ella, la tercera queda justo al otro lado del agua: es el cebo. La segunda está en la orilla.
-  stars: [onSlab(0.24, -1.1), onSlab(-1.2, 0.11), onSlab(-0.12, 2.1)],
-  // De la primera a la tercera se gasta menos por la orilla, recogiendo la segunda, que en línea recta. La ruta buena
-  // gasta 7,8; cualquier otro orden, más de 10,5 aunque se apure cada recogida.
-  water: { shape: new Pebble(new Vector3(1.3, 1.65, 0.75), 0.5), center: new Vector3(0.58, 0, 0.75) },
-  view: [-0.25, 0.22],
+  start: onSlab(0, -2.68),
+  goal: onSlab(0, 2.66),
+  // La primera obliga a mojarse. Desde ella, las otras dos quedan al fondo, a los lados de la bandera: el cuerpo pide seguir
+  // recto por el agua y nada señala la orilla.
+  stars: [onSlab(0, -1.5), onSlab(-0.65, 2), onSlab(0.65, 2)],
+  // Salir a la orilla por el lado y rodear gasta 8,2. Seguir por el agua pasa de 10,2 aunque se apure cada recogida.
+  water: { shape: new Pebble(new Vector3(0.63, 2.05, 0.75), 0.4), center: new Vector3(0, -0.1, 0.7) },
+  view: [-0.25, 0],
 }
 
 // Los rincones en curva y el tamaño de los peldaños dejan sitio al cuerpo del robot.

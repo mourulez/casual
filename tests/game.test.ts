@@ -89,7 +89,9 @@ const [behind, below, beyond] = level4.stars
 const [lure, hidden, bottom] = level5.stars
 const [, backside, outside] = level6.stars
 const [sunken, near, far] = level7.stars
-const [inGel, onShore, overGel] = level2.stars
+const [inGel, topLeft, topRight] = level2.stars
+/** La orilla del lago, junto a la primera estrella: por aquí se sale del agua para rodearla. */
+const shore = level2.surface.project(new Vector3(-0.8, -1.1, 0.5)).point
 const [visible, behindBall, top] = level8.stars
 /** Junto a la cintura, por el lado al que se llega desde detrás: aquí se espera a que se apague el rayo. */
 const brink = level8.surface.project(new Vector3(-0.5, -0.25, 0.87)).point
@@ -103,7 +105,7 @@ const rim = donut.at(14, 18)
 /** Los niveles con mecánicas, que son los primeros. Los demás se prueban en figures.test.ts. */
 const routes: { direct: Stop[]; perfect: Stop[] }[] = [
   { direct: [level1.goal], perfect: [...level1.stars, level1.goal] },
-  { direct: [level2.goal], perfect: [inGel, onShore, overGel, level2.goal] },
+  { direct: [level2.goal], perfect: [inGel, shore, topLeft, topRight, level2.goal] },
   { direct: [level3.goal], perfect: [front, under, mouth, spine, mouth, flank, level3.goal] },
   {
     direct: [...around(0.25, 0.5), level4.goal],
@@ -516,45 +518,49 @@ test('el canto rodado se proyecta bien', () => {
   }
 })
 
-/** Batería que gasta yendo de estrella en estrella, con pila de sobra. */
-function spend(level: Level, from: Vector3, ...stops: Vector3[]) {
-  const game = new Game({ ...level, start: from }, 100)
-  follow(game, stops)
-  return 100 - game.battery
-}
-
-test('para la primera estrella del lago hay que mojarse, y las otras dos están en seco', () => {
+test('para la primera estrella del lago hay que mojarse, y todo lo demás está en seco', () => {
   const { surface, water, start, goal } = level2
-  for (const p of [start, goal, onShore, overGel]) assert.ok(depthAt(water!, p) < -0.1)
+  for (const p of [start, goal, shore, topLeft, topRight]) assert.ok(depthAt(water!, p) < -0.05)
   // Desde ningún punto seco se alcanza.
   const dry = meshSurface(surface, 0.05).vertices.filter(({ point }) => depthAt(water!, point) <= 0)
   const gap = Math.min(...dry.map(({ point }) => point.distanceTo(inGel)))
   assert.ok(gap > 0.47, `queda a ${gap}`)
 })
 
-test('rodear el lago gasta menos que cruzarlo, aunque se ande más', () => {
-  const straight = new PathFinder(level2.surface).find(inGel, overGel)
-  const [first, second] = [new PathFinder(level2.surface).find(inGel, onShore), new PathFinder(level2.surface).find(onShore, overGel)]
-  assert.ok(pathLength(first) + pathLength(second) > pathLength(straight) * 1.2)
-  assert.ok(spend(level2, inGel, onShore, overGel) < spend(level2, inGel, overGel) - 0.3)
-  // De la orilla a la tercera estrella ya no se vuelve a mojar.
-  assert.ok(second.every((p) => depthAt(level2.water!, p) < 0))
+test('de una estrella a otra, el camino marcado va por el agua: la orilla la tiene que elegir el jugador', () => {
+  const finder = new PathFinder(level2.surface)
+  const straight = finder.find(inGel, topLeft)
+  assert.ok(straight.filter((p) => depthAt(level2.water!, p) > 0).length > straight.length * 0.8)
+  const detour = [finder.find(inGel, shore), finder.find(shore, topLeft)]
+  assert.ok(detour[1].every((p) => depthAt(level2.water!, p) < 0))
+  assert.ok(pathLength(detour[0]) + pathLength(detour[1]) > pathLength(straight) + 0.4)
 })
 
-test('en el lago solo un orden da las tres estrellas, aunque se apure cada recogida', () => {
-  const orders = [
-    [inGel, overGel, onShore], [onShore, inGel, overGel], [onShore, overGel, inGel], [overGel, inGel, onShore], [overGel, onShore, inGel],
-  ]
+test('en el lago, ir de estrella en estrella no da las tres en ningún orden, aunque se apure cada recogida', () => {
+  const stars = [inGel, topLeft, topRight]
   for (const early of [true, false]) {
-    for (const order of orders) {
+    for (const [a, b, c] of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]) {
       const game = new Game(level2)
-      for (const star of order) {
-        const i = level2.stars.indexOf(star)
-        game.walkTo(star)
+      for (const i of [a, b, c]) {
+        if (game.taken[i]) continue
+        game.walkTo(stars[i])
         while (game.path.length && !(early && game.taken[i])) game.update(1 / 60)
       }
       follow(game, [level2.goal])
-      assert.ok(game.phase === 'lost' || game.stars < 3, `${order.map((star) => level2.stars.indexOf(star))} deja ${game.battery}`)
+      assert.ok(game.phase === 'lost' || game.stars < 3, `${[a, b, c]} deja ${game.battery}`)
+    }
+  }
+})
+
+test('por cualquiera de las dos orillas del lago se llega con las tres, y se puede salir pronto o tarde', () => {
+  for (const side of [-1, 1]) {
+    for (const y of [-1.5, -1.1, -0.7]) {
+      const exit = level2.surface.project(new Vector3(side * 0.85, y, 0.5)).point
+      const pair = side < 0 ? [topLeft, topRight] : [topRight, topLeft]
+      const game = play(level2, inGel, exit, ...pair, level2.goal)
+      assert.equal(game.phase, 'won')
+      assert.equal(game.stars, 3)
+      assert.ok(game.battery > 1, `sobran ${game.battery}`)
     }
   }
 })

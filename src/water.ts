@@ -214,7 +214,21 @@ function curvature(vertices: SurfacePoint[], quads: SurfaceMesh['quads'], cell: 
       curve[j] = Math.max(curve[j], Math.min(1, turn))
     }
   }
-  return curve
+  // La malla no reparte igual los giros: sin suavizarlos, los cantos salen a rayas y con triangulitos.
+  let smooth = curve
+  for (let pass = 0; pass < 6; pass++) {
+    const sum = smooth.map(() => 0)
+    const count = smooth.map(() => 0)
+    for (const quad of quads) {
+      const mean = quad.reduce((total, i) => total + smooth[i], 0) / 4
+      for (const i of quad) {
+        sum[i] += mean
+        count[i]++
+      }
+    }
+    smooth = sum.map((total, i) => total / Math.max(1, count[i]))
+  }
+  return smooth
 }
 
 /** Red de luz que se mueve, a partir de un punto `q`. */
