@@ -64,3 +64,14 @@ test('un guardado estropeado o un navegador que no deja guardar no rompen el jue
   full.record(0, 3)
   assert.equal(full.total, 3)
 })
+
+test('borrar el progreso lo deja como el primer día, también al volver a abrir', () => {
+  const storage = memory('{"best":[3,2,1],"bought":4}')
+  const progress = new Progress(storage)
+  progress.reset()
+  for (const now of [progress, new Progress(storage)]) {
+    assert.equal(now.total, 0)
+    assert.equal(now.current(50), 0)
+    assert.ok(!now.unlocked(1))
+  }
+})
