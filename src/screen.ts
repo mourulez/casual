@@ -111,7 +111,9 @@ const GLOW = /* glsl */ `
     float keep = 1.0 - smoothstep(0.25, 0.6, fwidth(row));
     float line = mix(0.6, smoothstep(0.08, 0.3, abs(fract(row) - 0.5)), keep);
     float inside = 1.0 - smoothstep(0.72, 0.97, vRim);
-    float halo = exp(-max(d, 0.0) * 13.0) * 0.16 + 0.011;
+    // Redondeado en el centro, donde se juntan los resplandores de los dos lados: sin esto se ve un pliegue.
+    float spread = max(d, drawing(vec2(sqrt(p.x * p.x + 0.01), p.y)));
+    float halo = exp(-max(spread, 0.0) * 13.0) * 0.16 + 0.011;
     vec3 light = led;
     if (face == 0) light += (led * 0.25 + 0.45) * (1.0 - smoothstep(-0.09, -0.02, d)) * 0.35;
     if (face == 3) {

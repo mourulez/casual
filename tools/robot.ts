@@ -54,13 +54,13 @@ const tilt = new Euler(FACE_TILT, 0, 0)
 const FILLET = 0.012
 /** Contorno del cristal, en radianes desde el centro de la cara. */
 const GLASS = { up: 0.02, center: -0.05, width: 0.86, height: 0.55, taper: -0.15, round: 0.22, arch: 0.16, gap: 0.045, dome: 0.018 }
-const GLASS_COLUMNS = 288
+const GLASS_COLUMNS = 336
 
 /** Trapecio de lados abombados, más ancho abajo: negativo por dentro. */
 function glassOutline(x: number, y: number) {
   const slope = GLASS.taper / GLASS.height
   const side = (Math.abs(x) - (GLASS.width + slope * y)) / Math.hypot(1, slope)
-  const cap = Math.abs(y) + GLASS.arch * (y > 0 ? 1 : 0.4) * x * x - GLASS.height
+  const cap = Math.abs(y) + GLASS.arch * lerp(0.4, 1, smoothstep(y, -0.1, 0.1)) * x * x - GLASS.height
   return smoothMax(side + 0.12 * y * y, cap, GLASS.round * 2)
 }
 
@@ -74,6 +74,33 @@ function glassEdge(x: number, y: number) {
   }
   return low
 }
+
+/**
+ * Ángulo de cada columna alrededor del cristal, desde el centro de abajo. Van algo más juntas donde el contorno gira más,
+ * y así las esquinas no hacen picos. El cristal, la carcasa y la junta comparten columnas para encajar sin ondas.
+ */
+const columnAngles = (() => {
+  const FINE = 7200
+  const angle = (i: number) => -Math.PI / 2 + (i / FINE) * Math.PI * 2
+  const spots = Array.from({ length: FINE + 2 }, (_, i) => {
+    const [x, y] = [Math.cos(angle(i)), Math.sin(angle(i))]
+    return new Vector2(x, y).multiplyScalar(glassEdge(x, y))
+  })
+  const total = [0]
+  for (let i = 0; i < FINE; i++) {
+    // Se mide el giro en un tramo largo para no recoger el ruido del cálculo.
+    const at = (k: number) => spots[(i + k + FINE) % FINE]
+    const [before, after] = [at(0).clone().sub(at(-60)), at(60).clone().sub(at(0))]
+    const turn = Math.abs(Math.atan2(before.cross(after), before.dot(after))) / 60
+    total.push(total[i] + spots[i].distanceTo(spots[i + 1]) + 0.35 * turn + (0.8 * Math.PI * 2) / FINE)
+  }
+  let i = 0
+  return Array.from({ length: GLASS_COLUMNS }, (_, column) => {
+    const goal = (total[FINE] * column) / GLASS_COLUMNS
+    while (total[i + 1] < goal) i++
+    return angle(i + (goal - total[i]) / (total[i + 1] - total[i]))
+  })
+})()
 
 const onFace = (x: number, y: number) => new Vector3(Math.sin(x) * Math.cos(y), Math.sin(y), Math.cos(x) * Math.cos(y))
 
@@ -94,7 +121,7 @@ function glass(): BufferGeometry {
   put(0, GLASS.center, 0)
   for (let j = 1; j <= ROWS; j++) {
     for (let i = 0; i < GLASS_COLUMNS; i++) {
-      const a = (i / GLASS_COLUMNS) * Math.PI * 2
+      const a = columnAngles[i]
       const t = 1 - (1 - j / ROWS) ** 1.8
       const reach = glassEdge(Math.cos(a), Math.sin(a)) * t
       put(Math.cos(a) * reach, GLASS.center + Math.sin(a) * reach, t)
@@ -108,34 +135,39 @@ function glass(): BufferGeometry {
   return shape
 }
 
-/** Carcasa blanca, en ejes del cuerpo, con el hueco del cristal. */
-function carcass(): BufferGeometry {
-  const BACK = 50
+/** Banda alrededor del cristal, en ejes del cuerpo. Cada fila da [radianes desde el contorno, altura sobre el cuerpo]; `phi` va del centro al contorno. */
+function around(rows: ((phi: number) => [number, number])[], flip: boolean): BufferGeometry {
   const center = onFace(0, GLASS.center + GLASS.up)
-  // Perfil del canto: [radianes desde el contorno, altura sobre el cuerpo].
-  const profile: [number, number][] = [[GLASS.gap, -0.03], [GLASS.gap, -0.02]]
-  for (let k = 0; k <= 10; k++) {
-    const a = (k / 10) * (Math.PI / 2)
-    profile.push([GLASS.gap + (FILLET * (1 - Math.cos(a))) / BODY_RADIUS, FILLET * (Math.sin(a) - 1)])
-  }
-  const last = profile[profile.length - 1][0]
-  const rows = profile.length + BACK
   const positions: number[] = []
-  for (let j = 0; j < rows; j++) {
-    for (let i = 0; i < GLASS_COLUMNS; i++) {
-      const a = (i / GLASS_COLUMNS) * Math.PI * 2
+  for (const row of rows) {
+    for (const a of columnAngles) {
       const reach = glassEdge(Math.cos(a), Math.sin(a))
       const edge = onFace(Math.cos(a) * reach, GLASS.center + Math.sin(a) * reach + GLASS.up)
       const phi = edge.angleTo(center)
       const side = edge.addScaledVector(center, -edge.dot(center)).normalize()
-      const back = (j - profile.length + 1) / BACK
-      const [off, up] = j < profile.length ? profile[j] : [last + (Math.PI - phi - last) * back, 0]
+      const [off, up] = row(phi)
       const d = center.clone().multiplyScalar(Math.cos(phi + off)).addScaledVector(side, Math.sin(phi + off)).applyEuler(tilt)
       positions.push(...d.multiplyScalar(bodyReach(d) + up))
     }
   }
-  return build(positions, rings(rows, GLASS_COLUMNS, true))
+  return build(positions, rings(rows.length, GLASS_COLUMNS, flip))
 }
+
+/** Carcasa blanca con el hueco del cristal. */
+function carcass(): BufferGeometry {
+  const BACK = 50
+  const rows: ((phi: number) => [number, number])[] = [() => [GLASS.gap, -0.03], () => [GLASS.gap, -0.02]]
+  for (let k = 0; k <= 10; k++) {
+    const a = (k / 10) * (Math.PI / 2)
+    rows.push(() => [GLASS.gap + (FILLET * (1 - Math.cos(a))) / BODY_RADIUS, FILLET * (Math.sin(a) - 1)])
+  }
+  const last = GLASS.gap + FILLET / BODY_RADIUS
+  for (let k = 1; k <= BACK; k++) rows.push((phi) => [last + (Math.PI - phi - last) * (k / BACK), 0])
+  return around(rows, true)
+}
+
+/** Fondo oscuro de la junta: sigue el contorno, para que su encuentro con la carcasa sea una línea limpia. */
+const seam = () => around([() => [-0.12, -0.022], () => [GLASS.gap + 0.01, -0.022]], true)
 
 // ── Caderas y enchufe, hundidos en la carcasa ────────────────────────────────────────────────────────────────
 
@@ -222,11 +254,11 @@ function cut(shape: BufferGeometry, field: (p: Vector3) => number): BufferGeomet
   const normals = [...normal.array]
   const point = (i: number) => new Vector3().fromArray(positions, i * 3)
   const values = Array.from({ length: position.count }, (_, i) => field(point(i)))
-  const seams = new Map<string, number>()
-  const seam = (a: number, b: number) => {
+  const borders = new Map<string, number>()
+  const border = (a: number, b: number) => {
     const [out, inside] = values[a] >= 0 ? [a, b] : [b, a]
     const key = `${out}/${inside}`
-    if (seams.has(key)) return seams.get(key)!
+    if (borders.has(key)) return borders.get(key)!
     let [low, high] = [0, 1]
     for (let k = 0; k < 20; k++) {
       const middle = (low + high) / 2
@@ -236,7 +268,7 @@ function cut(shape: BufferGeometry, field: (p: Vector3) => number): BufferGeomet
     const at = positions.length / 3
     positions.push(...point(out).lerp(point(inside), low))
     normals.push(...new Vector3().fromArray(normals, out * 3).lerp(new Vector3().fromArray(normals, inside * 3), low).normalize())
-    seams.set(key, at)
+    borders.set(key, at)
     return at
   }
   const index: number[] = []
@@ -246,7 +278,7 @@ function cut(shape: BufferGeometry, field: (p: Vector3) => number): BufferGeomet
     corners.forEach((a, k) => {
       const b = corners[(k + 1) % 3]
       if (values[a] >= 0) polygon.push(a)
-      if (values[a] >= 0 !== values[b] >= 0) polygon.push(seam(a, b))
+      if (values[a] >= 0 !== values[b] >= 0) polygon.push(border(a, b))
     })
     for (let k = 1; k < polygon.length - 1; k++) index.push(polygon[0], polygon[k], polygon[k + 1])
   }
@@ -585,8 +617,8 @@ await MeshoptSimplifier.ready
 const bones = { columns: LEG_COLUMNS, step: 2, tolerance: 0.0009, bend: 0.985 }
 const face = { columns: GLASS_COLUMNS, step: 3, tolerance: 0.0005, bend: 0.997, flip: true }
 const inside = fuse([
-  // El fondo oscuro que se ve por la junta del cristal.
-  { shape: new SphereGeometry(BODY_RADIUS * 0.9, 16, 10).scale(1, BODY_FLATNESS, 1), paint: 'gasket' },
+  // Relleno oscuro, por debajo de todo lo que se hunde en la carcasa.
+  { shape: new SphereGeometry(BODY_RADIUS * 0.85, 16, 10).scale(1, BODY_FLATNESS, 1), paint: 'gasket' },
   ...hips.flatMap((direction): Part[] => [
     { shape: hipLip(direction), paint: 'shell' },
     { shape: new SphereGeometry(HIP_BALL, 32, 24).translate(...direction.clone().multiplyScalar(HIP_DISTANCE).toArray()), paint: 'dark' },
@@ -595,7 +627,7 @@ const inside = fuse([
 ])
 const body = simplify(visible(inside), 0.0006)
 const paintOf = (shape: BufferGeometry, paint: Paint) => fuse([{ shape, paint }])
-const shell = paintOf(cut(thin(carcass(), face), hole), 'shell')
+const shell = fuse([{ shape: cut(thin(carcass(), face), hole), paint: 'shell' }, { shape: thin(seam(), face), paint: 'gasket' }])
 /** Junta mallas ya pintadas. */
 function join(a: BufferGeometry, b: BufferGeometry): BufferGeometry {
   const result = new BufferGeometry()
