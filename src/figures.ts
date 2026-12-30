@@ -289,17 +289,25 @@ const galaxy = canvas(
   [0.5, 0.8, 0.6], [0, -1, 0], [[1.6, 0, 2.6], [-1.6, 0, -2.6], [2, 0.2, -1.2]], [0.6, -0.2],
 )
 
+/** Pezuña de tres dedos: media esfera con tres surcos, uno hacia dentro. */
+const hoof = carve(0.06, ball(v(2, -1.9, 2), 0.72), slab(v(0, -3.1, 0), Y, 1.1),
+  ...[-1, 1, 3].map((third) => {
+    const [x, z] = [Math.cos(TURN / 8 + (third * TURN) / 6), Math.sin(TURN / 8 + (third * TURN) / 6)]
+    return bar([2 + x * 0.8, -2.05, 2 + z * 0.8], [2 + x * 0.45, -1.25, 2 + z * 0.45], 0.08)
+  }))
 /** El propio robot, enorme, de pie sobre sus cuatro patas. */
 const giant = canvas(
   [3, 3.2, 3],
   blend(0.08,
-    // El visor va hundido, con los dos ojos en relieve.
-    carve(0.05, egg(v(0, 0.35, 0), v(1.75, 1.6, 1.75)), egg(v(0, 0.75, 1.75), v(1.4, 0.95, 0.62))),
-    ...both((side) => egg(v(side * 0.5, 0.8, 1.15), v(0.24, 0.44, 0.34))),
-    everyCornerFlat(blend(0.1, tube(through3([0.9, -0.1, 0.9], [1.6, 0.35, 1.6], [2, -0.4, 2], [2, -1.6, 2]), 0.42, 0, 1, false, 32),
-      carve(0.08, ball(v(2, -1.9, 2), 0.7), slab(v(0, -3.1, 0), Y, 1.1)))),
-    ball(v(0, 2.25, 0), 0.62)),
-  [0.8, 1.8, 0.7], [0, 2.9, 0], [[2, -2.2, 2], [-1.7, 1, -1.7], [0, -1.3, 0]], [0.2, -0.3],
+    // El cristal va hundido y es más ancho abajo, con los dos ojos en relieve; detrás, la ranura de carga.
+    carve(0.05, egg(v(0, 0.35, 0), v(1.75, 1.6, 1.75)),
+      blend(0.12, egg(v(0, 0.55, 1.75), v(1.42, 0.62, 0.62)), egg(v(0, 1, 1.6), v(1.1, 0.62, 0.62))),
+      bar([-0.32, 1.1, -1.55], [0.32, 1.1, -1.55], 0.17)),
+    ...both((side) => bar([side * 0.48, 0.6, 1.2], [side * 0.48, 1.05, 1.02], 0.21)),
+    // Muslo y espinilla se ensanchan al llegar a la rodilla.
+    everyCornerFlat(blend(0.1,
+      horn(through3([0.9, -0.1, 0.9], [1.6, 0.35, 1.6], [2, -0.4, 2], [2, -1.6, 2]), sizes(0.34, 0.42, 0.47, 0.44, 0.38, 0.32), 32), hoof))),
+  [0.8, 1.8, 0.7], [0, 2, 0], [[2, -2.2, 2], [-1.7, 1, -1.7], [0, -1.3, 0]], [0.2, -0.3],
 )
 
 /** Como `everyCorner`, pero solo en planta: arriba y abajo son distintos. */

@@ -2,7 +2,7 @@ import {
   CircleGeometry, DirectionalLight, HemisphereLight, Mesh, PerspectiveCamera, Scene, ShadowMaterial, Vector3, WebGLRenderer,
 } from 'three'
 import { Robot } from './robot.ts'
-import type { Face } from './robot.ts'
+import type { Face } from './screen.ts'
 import type { Surface } from './surface.ts'
 
 export type PortraitKind = 'pause' | 'lost' | 'dead' | 'shocked'
@@ -28,8 +28,6 @@ export class Portrait {
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true })
     this.renderer.shadowMap.enabled = true
-    // Para las cortinas de la cara del robot.
-    this.renderer.localClippingEnabled = true
     this.camera = new PerspectiveCamera(24, canvas.width / canvas.height, 0.1, 20)
     const sun = new DirectionalLight('#fff0dc', 2.6)
     sun.position.set(-1.5, 4, 2.5)

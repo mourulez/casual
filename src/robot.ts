@@ -1,39 +1,54 @@
 import {
-  CapsuleGeometry, Color, CylinderGeometry, Euler, Group, MathUtils, Matrix4, Mesh, MeshStandardMaterial, Plane, Quaternion, SphereGeometry, Vector3,
+  BufferAttribute, BufferGeometry, Color, Euler, Group, MathUtils, Matrix4, Mesh, MeshStandardMaterial, Quaternion, Vector3,
 } from 'three'
 import type { Object3D } from 'three'
 import type { Level } from './level.ts'
+import { meshes } from './robot-mesh.ts'
+import { Screen } from './screen.ts'
+import type { Face } from './screen.ts'
 import { keepClear } from './surface.ts'
 import type { Surface } from './surface.ts'
 
-// Tamaño general del robot; el resto de medidas están a escala 1.
+// Tamaño general del robot; el resto de medidas están a escala 1. Las exportadas también dan forma a sus piezas,
+// que modela tools/robot.ts: tras cambiarlas hay que ejecutar `npm run robot`.
 const SIZE = 1.35
-const BODY_RADIUS = 0.22
-/** El visor es un poco más ancho que alto. */
-const VISOR_WIDTH = 1.12
-const VISOR_ROUGHNESS = 0.25
+export const BODY_RADIUS = 0.22
+export const BODY_FLATNESS = 0.92
+/** La cara mira un poco hacia arriba para que se vea desde la cámara. */
+export const FACE_TILT = -0.6
+export const FOOT_RADIUS = 0.08
+export const KNEE_RADIUS = 0.043
+/** Largo del muslo y de la espinilla. */
+export const BONE = 0.2
+/** Del centro del cuerpo a cada cadera. */
+export const HIP_DISTANCE = 0.204
+/** Dirección de una cadera en ejes del cuerpo: algo atrás y abajo, para dejar sitio al cristal. */
+export const hipDirection = ({ x, z }: Vector3) =>
+  new Vector3(Math.sign(x) * Math.cos(HIP_YAW), -0.284, Math.sign(z) * Math.sin(HIP_YAW)).normalize()
+const HIP_YAW = MathUtils.degToRad(28)
+/** Color y brillo de cada parte. */
+export const PAINT = {
+  shell: { color: '#fff6ea', roughness: 0.35 },
+  dark: { color: '#2b3350', roughness: 0.25 },
+  accent: { color: '#ff8f70', roughness: 0.4 },
+  gasket: { color: '#15181f', roughness: 0.9 },
+}
 export const BODY_HEIGHT = 0.29 * SIZE
 const SLEEP_HEIGHT = 0.2 * SIZE
 /** Hueco mínimo entre el centro del cuerpo y cualquier pared. */
 export const BODY_CLEARANCE = 0.25 * SIZE
 const NUDGE_SPEED = 20
 const KNEE_CLEARANCE = 0.045 * SIZE
-const FOOT_RADIUS = 0.08
 const FOOT_REACH = 0.36 * SIZE
-const THIGH = 0.2 * SIZE
-const SHIN = 0.2 * SIZE
+const THIGH = BONE * SIZE
+const SHIN = BONE * SIZE
 /** Segundos de camino que se anticipan; compensan el suavizado del giro. */
 const LOOK_AHEAD = 0.07
 const STEP_TIME = 0.15
 const STEP_TRIGGER = 0.12
 const STEP_LIFT = 0.13
 
-const Y = new Vector3(0, 1, 0)
-const FULL = new Color('#7df3ff')
-const LOW = new Color('#ff7a5c')
-/** Hasta dónde se abren las cortinas de los dibujos de la cara: los dejan ver enteros. */
-const LID_OPEN = 0.085
-/** Segundos que tardan en cerrarse o en abrirse. */
+/** Segundos que tardan en cerrarse o en abrirse las cortinas de los dibujos de la cara. */
 const LID_TIME = 0.11
 /** Al morir tiembla un momento y después sale despedido. */
 const SHOCK_TIME = 0.35
@@ -43,9 +58,6 @@ const JOLT_TIME = 0.5
 const BURST_TIME = 0.8
 
 export type Mood = 'normal' | 'asleep' | 'happy' | 'dead' | 'shocked'
-/** Lo que se ve en la pantalla de la cara. */
-export type Face = 'eyes' | 'crosses' | 'bars' | 'skulls'
-
 /** Trozo suelto cuando el rayo lo destruye. */
 interface Piece {
   part: Object3D
@@ -58,12 +70,16 @@ interface Piece {
 interface Leg {
   /** Dirección de la pata respecto al cuerpo (z = delante). */
   side: Vector3
+  /** Lo mismo para la cadera. */
+  hip: Vector3
   /** Las patas en diagonal comparten grupo y se mueven a la vez. */
   pair: number
   planted: Vector3
   from: Vector3
   /** Progreso del paso; 1 = pie apoyado. */
   step: number
+  /** Hacia dónde apunta el dedo de fuera: solo gira con el pie en el aire. */
+  toe: Vector3
   foot: Mesh
   knee: Mesh
   thigh: Mesh
@@ -93,13 +109,10 @@ export class Robot {
   surface: Surface
   private readonly hazard: Level['hazard']
   private readonly body = new Group()
-  private readonly eyes = new Group()
-  /** Dibujos que sustituyen a los ojos. */
-  private readonly symbols: Record<Exclude<Face, 'eyes'>, Group>
-  /** Cortinas de arriba y de abajo que recortan los dibujos al parpadear. */
-  private readonly lids = [new Plane(), new Plane()]
-  private lidOpen = 1
-  private readonly glow = screenMaterial(FULL)
+  private readonly screen = new Screen()
+  /** Lo abiertos que están los ojos y las cortinas de los demás dibujos. */
+  private squint = 1
+  private lids = 1
   private readonly legs: Leg[]
   private readonly up = new Vector3(0, 1, 0)
   private readonly heading = new Vector3(0, 0, 1)
@@ -120,66 +133,38 @@ export class Robot {
   constructor({ surface, hazard }: Pick<Level, 'surface' | 'hazard'>) {
     this.surface = surface
     this.hazard = hazard
-    const shell = new MeshStandardMaterial({ color: '#fff6ea', roughness: 0.35 })
-    const dark = new MeshStandardMaterial({ color: '#2b3350', roughness: VISOR_ROUGHNESS })
-    const accent = new MeshStandardMaterial({ color: '#ff8f70', roughness: 0.4 })
-    this.skin = [shell, dark, accent]
+    const paint = paintMaterial()
+    this.skin = [paint, this.screen.material]
     for (const material of this.skin) material.emissive.set('#8a6bff')
     this.shine(0)
-    const add = (parent: Object3D, geometry: SphereGeometry | CylinderGeometry | CapsuleGeometry, material: MeshStandardMaterial) => {
-      const mesh = new Mesh(geometry, material)
+    const add = (parent: Object3D, shape: keyof typeof shapes, material = paint) => {
+      const mesh = new Mesh(shapes[shape], material)
       mesh.castShadow = true
       parent.add(mesh)
       return mesh
     }
 
-    add(this.body, new SphereGeometry(BODY_RADIUS, 48, 32), shell).scale.y = 0.92
-    // Visor: un casquete oscuro inclinado hacia arriba para que la cara se vea desde la cámara.
-    const face = new Group()
-    face.rotation.x = -0.6
-    const visor = add(face, new SphereGeometry(BODY_RADIUS * 1.03, 40, 24, 0, Math.PI * 2, 0, 0.72), dark)
-    visor.rotation.x = Math.PI / 2
-    visor.scale.x = VISOR_WIDTH
-    for (const x of [-1, 1]) {
-      const eye = add(this.eyes, new SphereGeometry(0.043, 24, 16), this.glow)
-      eye.castShadow = false
-      eye.position.set(x * 0.078, 0, 0.203)
-      eye.rotation.y = x * 0.36
-      eye.scale.set(0.85, 1.35, 0.4)
-    }
-    this.symbols = { crosses: crosses(), bars: bars(), skulls: skulls() }
-    for (const symbol of Object.values(this.symbols)) {
-      symbol.traverse((child) => {
-        if (!(child instanceof Mesh)) return
-        child.material.clippingPlanes = this.lids
-        underGlass(child.material, face)
-      })
-    }
-    underGlass(this.glow, face)
-    face.add(this.eyes, ...Object.values(this.symbols))
-    this.body.add(face)
-    add(this.body, new CylinderGeometry(0.01, 0.01, 0.12, 8), dark).position.set(0, 0.25, -0.05)
-    add(this.body, new SphereGeometry(0.036, 20, 14), accent).position.set(0, 0.325, -0.05)
+    shapes ??= loadShapes()
+    add(this.body, 'body')
+    add(this.body, 'glass', this.screen.material).rotation.x = FACE_TILT
     this.body.scale.setScalar(SIZE)
     this.object.add(this.body)
-
-    // Esfera con la mitad de abajo aplastada: la planta queda cerrada y su contorno se puede dibujar entero.
-    const footShape = new SphereGeometry(FOOT_RADIUS * SIZE, 32, 32)
-    const { position } = footShape.attributes
-    for (let i = 0; i < position.count; i++) position.setY(i, Math.max(0, position.getY(i)))
-    const thighShape = new CylinderGeometry(0.032 * SIZE, 0.028 * SIZE, 1, 16)
-    const shinShape = new CylinderGeometry(0.028 * SIZE, 0.024 * SIZE, 1, 16)
-    this.legs = [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([x, z], i) => ({
-      side: new Vector3(x, 0, z).normalize(),
-      pair: i % 2,
-      planted: new Vector3(),
-      from: new Vector3(),
-      step: 1,
-      foot: add(this.object, footShape, accent),
-      knee: add(this.object, new SphereGeometry(0.042 * SIZE, 20, 14), shell),
-      thigh: add(this.object, thighShape, dark),
-      shin: add(this.object, shinShape, dark),
-    }))
+    this.legs = [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([x, z], i) => {
+      const side = new Vector3(x, 0, z).normalize()
+      return {
+        side,
+        hip: hipDirection(side).multiplyScalar(HIP_DISTANCE * SIZE),
+        pair: i % 2,
+        planted: new Vector3(),
+        from: new Vector3(),
+        step: 1,
+        toe: new Vector3(),
+        foot: add(this.object, 'foot'),
+        knee: add(this.object, 'knee'),
+        thigh: add(this.object, 'thigh'),
+        shin: add(this.object, 'shin'),
+      }
+    })
   }
 
   place(at: Vector3, facing: Vector3) {
@@ -200,13 +185,15 @@ export class Robot {
     for (const { part, size } of this.pieces) part.scale.copy(size)
     this.pieces = []
     this.shine(0)
-    this.lidOpen = 1
+    this.squint = 1
+    this.lids = 1
     this.object.position.set(0, 0, 0)
     this.object.quaternion.identity()
     this.object.scale.setScalar(1)
     for (const leg of this.legs) {
       leg.planted.copy(this.home(leg))
       leg.step = 1
+      leg.toe.copy(leg.side).applyMatrix4(this.frame())
     }
   }
 
@@ -223,11 +210,11 @@ export class Robot {
   update(dt: number, look: Vector3) {
     this.time += dt
     this.turned = 0
-    this.showFace(this.face ?? (this.mood === 'asleep' ? 'crosses' : this.isDestroyed ? 'skulls' : 'eyes'))
     if (this.isDestroyed) {
       if (this.mood === 'dead') this.die(dt)
       else this.burst(dt)
-      this.placeLids()
+      this.lids = 1
+      this.showFace()
       return
     }
     const velocity = this.position.clone().sub(this.lastPosition).divideScalar(dt)
@@ -242,22 +229,15 @@ export class Robot {
     this.poseBody(dt)
     this.poseFace(dt)
     for (const leg of this.legs) this.poseLeg(leg)
-    this.placeLids()
   }
 
-  /** Los planos de recorte van en coordenadas del mundo, así que siguen a la cara en cada fotograma. */
-  private placeLids() {
-    if (this.eyes.visible) return
-    const face = this.eyes.parent!
-    face.updateWorldMatrix(true, false)
-    const height = this.isDestroyed ? LID_OPEN : LID_OPEN * this.lidOpen
-    this.lids[0].set(new Vector3(0, -1, 0), height).applyMatrix4(face.matrixWorld)
-    this.lids[1].set(new Vector3(0, 1, 0), height).applyMatrix4(face.matrixWorld)
+  /** Lo que toca ver en la pantalla. */
+  private get shown(): Face {
+    return this.face ?? (this.mood === 'asleep' ? 'crosses' : this.isDestroyed ? 'skulls' : 'eyes')
   }
 
-  private showFace(face: Face) {
-    this.eyes.visible = face === 'eyes'
-    for (const [name, symbol] of Object.entries(this.symbols)) symbol.visible = name === face
+  private showFace() {
+    this.screen.show(this.shown, { charge: this.charge, squint: this.squint, lids: this.lids })
   }
 
   /** Mueve el robot entero, con la postura que tenía, alrededor del centro del cuerpo. */
@@ -355,7 +335,9 @@ export class Robot {
 
   private updateSteps(dt: number) {
     for (const leg of this.legs) {
-      if (leg.step < 1) leg.step = Math.min(1, leg.step + dt / STEP_TIME)
+      if (leg.step >= 1) continue
+      leg.step = Math.min(1, leg.step + dt / STEP_TIME)
+      leg.toe.lerp(leg.side.clone().applyMatrix4(this.frame()), 1 - Math.exp(-17 * dt))
     }
     // Solo una diagonal en el aire cada vez; empieza la que más lejos está de su sitio.
     if (this.legs.some((leg) => leg.step < 1)) return
@@ -391,13 +373,11 @@ export class Robot {
 
   private poseFace(dt: number) {
     this.nextBlink -= dt
-    if (this.nextBlink < (this.eyes.visible ? -0.12 : -0.17)) this.nextBlink = 1.5 + Math.random() * 3
-    const open = this.mood === 'asleep' ? 0.12 : this.mood === 'happy' ? 0.45 : this.nextBlink < 0 ? 0.1 : 1
-    this.eyes.scale.y += (open - this.eyes.scale.y) * (1 - Math.exp(-30 * dt))
-    const lid = this.nextBlink < 0 ? -dt / LID_TIME : dt / LID_TIME
-    this.lidOpen = MathUtils.clamp(this.lidOpen + lid, 0, 1)
-    this.glow.emissive.lerpColors(LOW, FULL, MathUtils.smoothstep(this.charge, 0.1, 0.5))
-    this.glow.emissiveIntensity = this.mood === 'asleep' ? 0.35 : 1
+    if (this.nextBlink < (this.shown === 'eyes' ? -0.12 : -0.17)) this.nextBlink = 1.5 + Math.random() * 3
+    const open = this.mood === 'happy' ? 0.45 : this.nextBlink < 0 ? 0.1 : 1
+    this.squint += (open - this.squint) * (1 - Math.exp(-30 * dt))
+    this.lids = MathUtils.clamp(this.lids + (this.nextBlink < 0 ? -dt : dt) / LID_TIME, 0, 1)
+    this.showFace()
   }
 
   private poseLeg(leg: Leg) {
@@ -408,16 +388,19 @@ export class Robot {
     const ground = this.surface.project(leg.planted)
     const lift = leg.step < 1 ? Math.sin(leg.step * Math.PI) * STEP_LIFT : 0
     leg.foot.position.copy(ground.point).addScaledVector(ground.normal, lift)
-    leg.foot.quaternion.setFromUnitVectors(Y, ground.normal)
+    leg.foot.quaternion.copy(basis(ground.normal, leg.toe))
 
     const out = leg.side.clone().applyQuaternion(this.body.quaternion)
-    const hip = this.body.position.clone().addScaledVector(out, BODY_RADIUS * SIZE * 0.8).addScaledVector(this.up, -0.05 * SIZE)
+    const hip = this.body.position.clone().add(leg.hip.clone().applyQuaternion(this.body.quaternion))
     const ankle = leg.foot.position.clone().addScaledVector(ground.normal, FOOT_RADIUS * SIZE * 0.8)
-    const knee = solveKnee(hip, ankle, out.add(this.up))
+    const bend = out.add(this.up).normalize()
+    const knee = solveKnee(hip, ankle, bend.clone())
     keepClear(this.surface, knee, KNEE_CLEARANCE)
     leg.knee.position.copy(knee)
-    stretch(leg.thigh, hip, knee)
-    stretch(leg.shin, knee, ankle)
+    // Por dónde se dobla. Con la pata estirada del todo no se sabe, y decide `bend`.
+    const crook = hip.clone().add(ankle).multiplyScalar(0.5).sub(knee).addScaledVector(bend, -1e-3)
+    stretch(leg.thigh, hip, knee, crook)
+    stretch(leg.shin, knee, ankle, crook)
   }
 }
 
@@ -435,93 +418,67 @@ function solveKnee(hip: Vector3, ankle: Vector3, bend: Vector3): Vector3 {
     .addScaledVector(bend.projectOnPlane(axis).normalize(), height)
 }
 
-function stretch(mesh: Mesh, from: Vector3, to: Vector3) {
+/** Giro con el eje y en `up` y el z lo más cerca posible de `front`. */
+function basis(up: Vector3, front: Vector3): Quaternion {
+  const z = front.clone().projectOnPlane(up).normalize()
+  return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(up.clone().cross(z), up, z))
+}
+
+/** Lleva un hueso de `from` a `to`, abierto hacia `crook`. */
+function stretch(mesh: Mesh, from: Vector3, to: Vector3, crook: Vector3) {
   const dir = to.clone().sub(from)
   const length = dir.length()
   mesh.position.copy(from).addScaledVector(dir, 0.5)
   mesh.scale.y = length
-  mesh.quaternion.setFromUnitVectors(Y, dir.divideScalar(length))
+  mesh.quaternion.copy(basis(dir.divideScalar(length), crook))
 }
 
-/** Color plano que no depende de la luz, como en una pantalla; solo le añade brillo el cristal del visor. */
-function screenMaterial(color: string | Color): MeshStandardMaterial {
-  return new MeshStandardMaterial({ color: '#000', emissive: color, roughness: VISOR_ROUGHNESS })
-}
-
-/**
- * Hace que el dibujo refleje la luz con la curva del visor y no con la suya:
- * así el reflejo del cristal pasa por delante sin cortarse.
- */
-function underGlass(material: MeshStandardMaterial, face: Object3D) {
+/** El color y el brillo van en cada vértice: así cada parte del robot es una sola malla. */
+function paintMaterial(): MeshStandardMaterial {
+  const material = new MeshStandardMaterial({ vertexColors: true })
   material.onBeforeCompile = (shader) => {
-    shader.uniforms.faceMatrix = { value: face.matrixWorld }
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform mat4 faceMatrix;')
-      .replace('#include <normal_vertex>', `
-        vec3 onFace = ((modelMatrix * vec4(position, 1.0)).xyz - faceMatrix[3].xyz) * mat3(faceMatrix);
-        onFace.x /= ${(VISOR_WIDTH ** 2).toFixed(4)};
-        vNormal = mat3(viewMatrix) * mat3(faceMatrix) * onFace;`)
+      .replace('#include <common>', '#include <common>\nattribute float gloss;\nvarying float vGloss;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGloss = gloss;')
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vGloss;')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vGloss;')
   }
+  return material
 }
 
-/** Parte de un dibujo de la cara. */
-function lit(geometry: SphereGeometry | CapsuleGeometry, color: string): Mesh {
-  return new Mesh(geometry, screenMaterial(color))
-}
+/** Las comparten todos los robots. */
+let shapes: Record<keyof typeof meshes, BufferGeometry>
 
-/** Pone un dibujo en el sitio de cada ojo. */
-function pair(draw: () => Group): Group {
-  const group = new Group()
-  for (const x of [-1, 1]) {
-    const one = draw()
-    one.position.set(x * 0.085, 0, 0.212)
-    one.rotation.y = x * 0.36
-    group.add(one)
-  }
-  return group
-}
-
-/** Ojos en «x»: sin batería. */
-function crosses(): Group {
-  return pair(() => {
-    const cross = new Group()
-    for (const turn of [-1, 1]) {
-      const bar = lit(new CapsuleGeometry(0.018, 0.085, 6, 12), '#ff2f45')
-      bar.rotation.z = (turn * Math.PI) / 4
-      cross.add(bar)
+/** Deshace lo que guarda tools/robot.ts. */
+function loadShapes(): typeof shapes {
+  const paints = Object.values(PAINT).map(({ color, roughness }) => ({ color: new Color(color), roughness }))
+  const load = (name: keyof typeof meshes, scale: [number, number, number]) => {
+    const { vertices, indices, reach, data } = meshes[name]
+    const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0)).buffer
+    const shape = new BufferGeometry()
+    const position = Float32Array.from(new Int16Array(bytes, 0, vertices * 3), (value) => (value / 32767) * reach)
+    shape.setAttribute('position', new BufferAttribute(position, 3))
+    shape.setAttribute('normal', new BufferAttribute(new Int16Array(bytes, vertices * 6, vertices * 3), 3, true))
+    shape.setIndex(new BufferAttribute(new Uint16Array(bytes, vertices * 12, indices), 1))
+    const rest = vertices * 12 + indices * 2
+    if (name === 'glass') {
+      shape.setAttribute('screen', new BufferAttribute(Float32Array.from(new Int16Array(bytes, rest, vertices * 2), (value) => (value / 32767) * 2), 2))
+      shape.setAttribute('rim', new BufferAttribute(new Int16Array(bytes, rest + vertices * 4, vertices), 1, true))
+    } else {
+      const paint = [...new Uint8Array(bytes, rest, vertices)].map((i) => paints[i])
+      shape.setAttribute('color', new BufferAttribute(Float32Array.from(paint.flatMap(({ color }) => color.toArray())), 3))
+      shape.setAttribute('gloss', new BufferAttribute(Float32Array.from(paint, ({ roughness }) => roughness), 1))
     }
-    return cross
-  })
-}
-
-/** Símbolo de pausa. */
-function bars(): Group {
-  const group = new Group()
-  for (const x of [-1, 1]) {
-    const bar = lit(new CapsuleGeometry(0.024, 0.09, 6, 16), '#7df3ff')
-    bar.position.set(x * 0.05, 0, 0.222)
-    group.add(bar)
+    return shape.scale(...scale)
   }
-  return group
-}
-
-/** Calaveras cabezonas y simpáticas. */
-function skulls(): Group {
-  return pair(() => {
-    const skull = new Group()
-    const part = (radius: number, color: string, at: [number, number, number], scale: [number, number, number]) => {
-      const mesh = lit(new SphereGeometry(radius, 24, 16), color)
-      mesh.position.set(...at)
-      mesh.scale.set(...scale)
-      skull.add(mesh)
-    }
-    const bone = '#fff1dc'
-    const hole = '#2b3350'
-    part(0.058, bone, [0, 0.014, 0], [1.08, 0.95, 0.4])
-    // Tres dientes redondos.
-    for (const x of [-1, 0, 1]) part(0.0155, bone, [x * 0.021, -0.046, 0.002], [0.85, 1.25, 0.8])
-    for (const x of [-1, 1]) part(0.0195, hole, [x * 0.026, 0.006, 0.019], [0.9, 1.15, 0.5])
-    part(0.0065, hole, [0, -0.02, 0.021], [1.2, 0.9, 0.5])
-    return skull
-  })
+  // El cuerpo se escala entero y los huesos miden 1 de largo.
+  return {
+    body: load('body', [1, 1, 1]),
+    glass: load('glass', [1, 1, 1]),
+    thigh: load('thigh', [SIZE, 1, SIZE]),
+    shin: load('shin', [SIZE, 1, SIZE]),
+    knee: load('knee', [SIZE, SIZE, SIZE]),
+    foot: load('foot', [SIZE, SIZE, SIZE]),
+  }
 }
