@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Vector3 } from 'three'
-import { BEAM_OFF } from '../src/beam.ts'
+import { Beam, BEAM_OFF } from '../src/beam.ts'
 import { BELT_SPEED, onBelt } from '../src/belt.ts'
 import { Game } from '../src/game.ts'
 import type { Level } from '../src/level.ts'
@@ -850,4 +850,37 @@ test('en el dónut, la cinta lleva hasta sus dos estrellas aunque se vaya por el
   for (let i = 0; i < 60 * 30; i++) game.update(1 / 60)
   assert.deepEqual(game.taken, [true, true, false])
   assert.equal(game.charge, 1)
+})
+
+test('en el dónut, las dos mitades del rayo se turnan y dan la misma calma', () => {
+  const beam = new Beam(level10.beam!)
+  const lit = [0, 0]
+  for (let i = 0; i < 60 * BEAM_OFF * 2; i++) {
+    const [one, two] = [beam.state(0), beam.state(1)]
+    assert.notEqual(one.on, two.on)
+    lit[0] += Number(one.on)
+    lit[1] += Number(two.on)
+    beam.update(1 / 60)
+  }
+  for (const frames of lit) assert.ok(Math.abs(frames / 60 - BEAM_OFF) < 0.05)
+  // La recarga de emergencia apaga las dos.
+  beam.rest()
+  for (let time = 0; time < BEAM_OFF - 0.05; time += 1 / 60) {
+    assert.ok(!beam.state(0).on && !beam.state(1).on)
+    beam.update(1 / 60)
+  }
+})
+
+test('en el dónut, solo destruye la mitad encendida', () => {
+  // En la boca del agujero, justo bajo cada mitad.
+  const under = (heading: number) => {
+    const game = new Game({ ...level10, start: donut.at(heading, 125) })
+    game.update(1 / 60)
+    return game
+  }
+  assert.equal(under(285).phase, 'shocked')
+  const other = under(105)
+  assert.equal(other.phase, 'playing')
+  for (let i = 0; i < 60 * BEAM_OFF; i++) other.update(1 / 60)
+  assert.equal(other.phase, 'shocked')
 })

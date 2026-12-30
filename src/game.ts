@@ -190,13 +190,13 @@ export class Game {
     if (this.crossing) this.cross(dt)
     else if (!this.aboard && this.path.length) this.walk(dt)
     else if (!this.aboard && this.drift(dt)) this.arrive()
-    if (this.phase === 'playing' && this.beam?.on && this.inBeam(this.beam)) this.finish('shocked')
+    if (this.phase === 'playing' && this.beam && this.inBeam(this.beam)) this.finish('shocked')
   }
 
-  /** Si el cuerpo está en el recorrido del rayo. */
+  /** Si el rayo encendido alcanza el cuerpo. */
   private inBeam(beam: Beam): boolean {
     const { point, normal } = this.footing.project(this.position)
-    return beam.touches(point.addScaledVector(normal, BODY_HEIGHT), SHOCK_GAP)
+    return beam.strikes(point.addScaledVector(normal, BODY_HEIGHT), SHOCK_GAP)
   }
 
   /** Tras ganar, sigue hasta quedar centrado en la bandera. Ya no gasta batería. */

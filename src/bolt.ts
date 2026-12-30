@@ -26,6 +26,8 @@ interface Strand {
   tube: Mesh<BufferGeometry, MeshBasicMaterial>
   halo: Mesh<BufferGeometry, MeshBasicMaterial>
   thickness: number
+  /** Parte del rayo a la que pertenece. */
+  part: number
 }
 
 /** Dibujo de los terminales y del rayo que salta entre ellos. */
@@ -33,15 +35,17 @@ export class Bolt {
   readonly object = new Group()
   private readonly strands: Strand[] = []
   private readonly bulbs = new MeshStandardMaterial({ color: '#cfc4ff', emissive: VIOLET, emissiveIntensity: 0, roughness: 0.3 })
-  private readonly glow = new MeshBasicMaterial({ color: VIOLET, vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide })
+  /** Franja del suelo de cada parte. */
+  private readonly glows: MeshBasicMaterial[] = []
   private sinceFlicker = Infinity
 
   constructor(setup: BeamSetup, surface: Surface) {
     const skirt = new MeshStandardMaterial({ color: '#2b3350', roughness: 0.35 })
     const collar = new MeshStandardMaterial({ color: '#fff6ea', roughness: 0.4 })
-    setup.posts.forEach((at, i) => {
+    const ends = [...setup.arcs, ...(setup.others ?? [])].flatMap((arc) => [arc[0], arc[arc.length - 1]])
+    setup.posts.forEach((at) => {
       const { point, normal } = surface.project(at)
-      const height = setup.arcs[0][i ? setup.arcs[0].length - 1 : 0].distanceTo(point)
+      const height = Math.min(...ends.map((end) => end.distanceTo(point)))
       const post = new Group()
       // La base se abre al llegar a la forma, como si creciera de ella.
       const foot = [[0.23, -0.05], [0.17, 0], [0.12, 0.04], [0.09, 0.1], [0.08, height - 0.05], [0, height - 0.05]]
@@ -56,28 +60,36 @@ export class Bolt {
       post.quaternion.setFromUnitVectors(Y, normal)
       this.object.add(post)
     })
-    for (const arc of setup.arcs) {
-      this.object.add(new Mesh(stripGeometry(arc, surface), this.glow))
-      for (const thickness of [0.026, 0.013]) this.strands.push(this.strand(arc, surface, thickness))
-    }
+    const parts = setup.others ? [setup.arcs, setup.others] : [setup.arcs]
+    parts.forEach((arcs, part) => {
+      const glow = new MeshBasicMaterial({ color: VIOLET, vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide })
+      this.glows.push(glow)
+      for (const arc of arcs) {
+        this.object.add(new Mesh(stripGeometry(arc, surface), glow))
+        for (const thickness of [0.026, 0.013]) this.strands.push(this.strand(arc, surface, thickness, part))
+      }
+    })
   }
 
   update(dt: number, beam: Beam) {
-    const { on, power, charging } = beam
-    this.bulbs.emissiveIntensity = on ? 1.5 : 0.1 + charging * 1.2
+    const states = this.glows.map((_, part) => beam.state(part))
+    this.bulbs.emissiveIntensity = Math.max(...states.map(({ on, charging }) => (on ? 1.5 : 0.1 + charging * 1.2)))
     // Pierde fuerza al acabarse, para que se vea venir la calma.
-    this.glow.opacity = on ? 0.35 + 0.4 * Math.min(1, power * 3) : 0.1 + charging * 0.25
+    states.forEach(({ on, power, charging }, part) => {
+      this.glows[part].opacity = on ? 0.35 + 0.4 * Math.min(1, power * 3) : 0.1 + charging * 0.25
+    })
     this.sinceFlicker += dt
     if (this.sinceFlicker < FLICKER) return
     this.sinceFlicker = 0
     for (const strand of this.strands) {
+      const { on, power, charging } = states[strand.part]
       const visible = on || charging > 0
       strand.tube.visible = strand.halo.visible = visible
       if (visible) this.trace(strand, on ? 0.55 + 0.45 * Math.min(1, power * 3) : 0.6, on ? 0.5 : 0.04 + charging * 0.13)
     }
   }
 
-  private strand(arc: Vector3[], surface: Surface, thickness: number): Strand {
+  private strand(arc: Vector3[], surface: Surface, thickness: number, part: number): Strand {
     const total = pathLength(arc)
     const spine = Array.from({ length: SEGMENTS + 1 }, (_, i) => pointAlong(arc, (total * i) / SEGMENTS))
     const outward = spine.map((p) => surface.project(p).normal)
@@ -88,7 +100,7 @@ export class Bolt {
     // Cambian de sitio en cada parpadeo: no vale la pena recalcular si se ven.
     tube.frustumCulled = halo.frustumCulled = false
     this.object.add(halo, tube)
-    return { spine, outward, sideways, tube, halo, thickness }
+    return { spine, outward, sideways, tube, halo, thickness, part }
   }
 
   /** Traza un zigzag nuevo. `reach`: parte del recorrido que cubre desde cada terminal; con 0,5 se juntan. */
