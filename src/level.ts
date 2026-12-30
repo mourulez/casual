@@ -4,6 +4,7 @@ import { Frosting, RingBelt } from './belt.ts'
 import type { Belt } from './belt.ts'
 import { figures11to25 } from './figures-11-25.ts'
 import { figures26to50 } from './figures-26-50.ts'
+import { common, egg as oval, filled, invert, rounded, Sculpture } from './sculpt.ts'
 import { PLATFORM_SIZE, summit } from './platform.ts'
 import type { PlatformRoute } from './platform.ts'
 import { Egg, Gourd, Horseshoe, Moebius, Pebble, RoundedBox, stairs, Torus, TunnelDrop } from './surface.ts'
@@ -44,10 +45,42 @@ const level1: Level = {
   view: [0.62, -0.5],
 }
 
+/** Medio grosor de la losa de la piscina. */
+const DECK = 0.8
+const basin = new Vector3(0, -0.1, DECK)
+
+// Un planetoide ancho y aplanado con una piscina excavada en medio: vaso de paredes y fondo en curva, y la misma orilla a cada lado.
+const pool = new Sculpture(new Vector3(2.1, 2.9, 0.85), rounded(
+  0.22,
+  filled(new Pebble(new Vector3(2.05, 2.85, DECK), 0.45)),
+  invert(filled(new Pebble(new Vector3(0.84, 1.74, 0.59), 0.5), basin)),
+))
+/** El agua llena el vaso hasta el borde y se abomba en el centro, como un flan: así tapa al robot aunque el vaso no sea hondo. */
+const jellyPool = new Sculpture(new Vector3(1.1, 2, 0.75), common(
+  0.02,
+  filled(new Pebble(new Vector3(1.04, 1.94, 0.72), 0.1)),
+  oval(new Vector3(0, 0, -0.5), new Vector3(1.9, 3.8, 1.2)),
+))
+/** Punto de la cara de delante; con `depth`, bajo el agua. */
+const inPool = (x: number, y: number, depth = 0) => on(pool, x, y, DECK - depth)
+
+const level2: Level = {
+  surface: pool,
+  start: inPool(0, -2.26),
+  goal: inPool(0, 2.29),
+  // La primera obliga a mojarse. Desde ella, las otras dos quedan al fondo, a los lados de la bandera: el cuerpo pide seguir
+  // recto por el agua y nada señala la orilla.
+  stars: [inPool(0, -1.61, 0.59), inPool(-0.72, 1.72), inPool(0.72, 1.72)],
+  // Salir a la orilla por el lado y rodear gasta 8,8. Seguir por el agua pasa de 10 aunque se apure cada recogida.
+  // Sobresale del vaso por los lados, pero ahí queda enterrada: solo se ve la superficie, de borde a borde.
+  water: { shape: jellyPool, center: basin.clone().setZ(DECK - 0.6) },
+  view: [-0.3, 0],
+}
+
 // Los rincones en curva y el tamaño de los peldaños dejan sitio al cuerpo del robot.
 const staircase = stairs(3, 1.15, 0.9, 2.6)
 
-const level2: Level = {
+const level3: Level = {
   surface: staircase,
   start: on(staircase, -0.3, -0.45, 1.2),
   // En el lateral, al lado de la espalda: desde la última estrella parece que se llega cruzando la lava.
@@ -66,7 +99,7 @@ const level2: Level = {
 // Ancha para que el robot pase holgado y gruesa para que los pies de un lado no toquen el otro.
 const ribbon = new Moebius(1.75, 0.95, 0.32, 0.14)
 
-const level3: Level = {
+const level4: Level = {
   surface: ribbon,
   start: ribbon.at(0),
   // Pasada media vuelta, donde la cinta ya se ha retorcido: el camino más corto ataja por un lateral.
@@ -81,7 +114,7 @@ const level3: Level = {
 // El túnel sube de izquierda a derecha y deja sitio para que el robot quepa de pie.
 const drop = new TunnelDrop(1.7, 0.36, 2.1, 0.6, 0.35, 0.35)
 
-const level4: Level = {
+const level5: Level = {
   surface: drop,
   start: on(drop, -0.44, -0.09, 1.62),
   goal: on(drop, 0, 1.1, -0.98),
@@ -109,7 +142,7 @@ const bridge: PlatformRoute = {
   wall: { straight: 0.3, radius: inner },
 }
 
-const level5: Level = {
+const level6: Level = {
   surface: horseshoe,
   start: on(horseshoe, -1.4, -0.8, 0.9),
   goal: on(horseshoe, 1.5, -1.5, 0),
@@ -128,7 +161,7 @@ const level5: Level = {
 // Un cubo macizo con un bloque de gelatina pegado a una cara, bastante grueso para que el robot se hunda entero.
 const jellied = new RoundedBox(new Vector3(1.4, 1.4, 1.4), 0.5)
 
-const level6: Level = {
+const level7: Level = {
   surface: jellied,
   start: on(jellied, -0.5, 1.4, 0.2),
   goal: on(jellied, 1.1, -1.4, 0.7),
@@ -139,21 +172,6 @@ const level6: Level = {
   // La parte de atrás queda enterrada en el cubo.
   water: { shape: new RoundedBox(new Vector3(1.33, 1.33, 0.8), 0.4), center: new Vector3(0, 0, 1.6) },
   view: [0.45, -0.65],
-}
-
-// Una losa de pie: la cara de delante es casi toda gelatina, con un borde seco por el que se puede rodear.
-const pebble = new Pebble(new Vector3(1.5, 2.1, 0.65), 0.6)
-
-const level7: Level = {
-  surface: pebble,
-  start: on(pebble, 0.2, -1.9, 0.5),
-  goal: on(pebble, 0.6, -0.5, -0.65),
-  // La segunda es el cebo: está justo al otro lado del agua. El borde seco de la izquierda y la bandera no se ven al empezar.
-  stars: [on(pebble, -1.1, -1.2, 0.5), on(pebble, 0, 1.85, 0.5), on(pebble, 1.4, 0.2, -0.4)],
-  // La mejor ruta con las tres estrellas rodea el agua por la izquierda y gasta 8,7. Cruzarla, o cambiar el orden,
-  // pasa de 10,7 aunque se apure cada recogida.
-  water: { shape: new Pebble(new Vector3(1.05, 1.5, 0.75), 0.4), center: new Vector3(0, 0, 0.9) },
-  view: [0.2, -0.3],
 }
 
 // La cintura es el único paso entre las dos bolas, y su curva es amplia para que el robot no roce al cruzarla.
@@ -217,7 +235,7 @@ const level10: Level = {
   view: [0.75, 0],
 }
 
-/** El progreso se guarda por número de nivel: cambiar el orden descoloca lo que cada jugador ya tiene. */
+/** El progreso se guarda por número de nivel: si cambia el orden, hay que convertir lo guardado (`ORDER` en progress.ts). */
 export const levels: Level[] = [
   level1, level2, level3, level4, level5, level6, level7, level8, level9, level10, ...figures11to25, ...figures26to50,
 ]
