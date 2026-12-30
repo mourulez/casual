@@ -33,8 +33,6 @@ const scene = new Scene()
 const camera = new PerspectiveCamera(30, 1, 0.1, 50)
 const renderer = new WebGLRenderer({ canvas: $<HTMLCanvasElement>('#scene'), antialias: true, alpha: true, stencil: true })
 renderer.shadowMap.enabled = true
-// Para las cortinas de la cara del robot.
-renderer.localClippingEnabled = true
 
 scene.add(new HemisphereLight('#fff4ea', '#b79ac0', 2.1))
 const sun = new DirectionalLight('#fff0dc', 2.4)

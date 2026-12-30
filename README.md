@@ -52,6 +52,8 @@ Con `#debug` se abre el listado con todos los niveles desbloqueados, y detrás d
 - `src/surface.ts`, `src/mesh.ts` y `src/path.ts`: las formas, su malla y el camino más corto sobre ellas.
 - `src/game.ts`: las reglas, sin dibujo.
 - `src/robot.ts`: el robot, con pasos e IK calculados por código.
+- `src/screen.ts`: la pantalla led de su cara y todo lo que se dibuja en ella.
+- `src/robot-mesh.ts`: sus piezas ya modeladas. Las genera `npm run robot` (`tools/robot.ts`); solo hace falta tras cambiar su forma.
 - `src/star.ts` y `src/flag.ts`: las estrellas y la bandera de la meta, con su palo flexible.
 - `src/world.ts`, `src/controls.ts` y `src/main.ts`: escena, gestos e interfaz.
 - `src/confetti.ts` y `src/portrait.ts`: el confeti y los retratos vivos del robot en la caja central.
