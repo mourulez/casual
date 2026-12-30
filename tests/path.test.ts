@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Vector3 } from 'three'
-import { canvases } from '../src/canvas.ts'
 import { levels } from '../src/level.ts'
 import { PathFinder } from '../src/path.ts'
 import { signedDistance } from '../src/surface.ts'
@@ -10,7 +9,7 @@ import { signedDistance } from '../src/surface.ts'
 const MAX_PROJECTIONS = 25_000
 
 test('el camino se calcula con pocas cuentas y va siempre pegado a la forma', () => {
-  ;[...levels, ...canvases].forEach(({ surface, start, goal, stars, beam }, index) => {
+  levels.forEach(({ surface, start, goal, stars, beam }, index) => {
     const finder = new PathFinder(surface, beam?.posts)
     const project = surface.project.bind(surface)
     let count = 0

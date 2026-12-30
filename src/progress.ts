@@ -1,4 +1,4 @@
-/** Casillas del listado de niveles, contando los que aún no existen. */
+/** Casillas del listado de niveles. */
 export const TOTAL_LEVELS = 50
 export const GROUP_SIZE = 5
 

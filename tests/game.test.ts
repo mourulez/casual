@@ -91,6 +91,7 @@ const [visible, behindBall, top] = level8.stars
 /** Junto a la cintura, por el lado al que se llega desde detrás: aquí se espera a que se apague el rayo. */
 const brink = level8.surface.project(new Vector3(-0.5, -0.25, 0.87)).point
 const [onGel, lower, upper] = level9.stars
+/** Los niveles con mecánicas, que son los primeros. Los demás se prueban en figures.test.ts. */
 const routes: { direct: Stop[]; perfect: Stop[] }[] = [
   { direct: [level1.goal], perfect: [...level1.stars, level1.goal] },
   { direct: [level2.goal], perfect: [front, under, mouth, spine, mouth, flank, level2.goal] },
@@ -106,7 +107,8 @@ const routes: { direct: Stop[]; perfect: Stop[] }[] = [
   { direct: [level9.goal], perfect: [{ drift: lower }, lower, { drift: upper }, upper, { drift: level9.goal }, level9.goal] },
 ]
 
-levels.forEach((level, index) => {
+routes.forEach((_, index) => {
+  const level = levels[index]
   const name = `nivel ${index + 1}`
 
   test(`${name}: el camino queda sobre la superficie y rodea la forma`, () => {
@@ -329,7 +331,8 @@ test('girar puede agotar la última batería', () => {
   assert.equal(game.battery, 0)
 })
 
-levels.forEach((level, index) => {
+routes.forEach((_, index) => {
+  const level = levels[index]
   test(`nivel ${index + 1}: explorar con calma deja batería para las tres estrellas`, () => {
     const game = new Game(level)
     for (let i = 0; i < 10; i++) game.turn(Math.PI * 2)
