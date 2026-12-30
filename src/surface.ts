@@ -47,6 +47,42 @@ export class RoundedBox implements Surface {
   }
 }
 
+/** Un dónut tumbado: gira alrededor del eje y. */
+export class Torus implements Surface {
+  readonly half: Vector3
+  /** Radio del círculo que recorre el centro del tubo. */
+  readonly ring: number
+  /** Radio del tubo. */
+  readonly tube: number
+
+  constructor(ring: number, tube: number) {
+    this.ring = ring
+    this.tube = tube
+    // Un poco de holgura para que la malla no toque la caja.
+    this.half = new Vector3(ring + tube, tube, ring + tube).addScalar(0.05)
+  }
+
+  /**
+   * Punto a cierto rumbo, visto desde arriba, y a cierta altura del tubo, en grados. El rumbo se mide desde el frente
+   * hacia la derecha; en el tubo, 0 es el borde de fuera, 90 lo alto y 180 el fondo del agujero.
+   */
+  at(heading: number, around: number, height = 0): Vector3 {
+    const [h, a] = [(heading * Math.PI) / 180, (around * Math.PI) / 180]
+    const reach = this.ring + (this.tube + height) * Math.cos(a)
+    return new Vector3(Math.sin(h) * reach, (this.tube + height) * Math.sin(a), Math.cos(h) * reach)
+  }
+
+  project(p: Vector3): SurfacePoint {
+    const center = new Vector3(p.x, 0, p.z)
+    if (center.lengthSq() < 1e-12) center.set(0, 0, 1)
+    center.setLength(this.ring)
+    const normal = p.clone().sub(center)
+    if (normal.lengthSq() < 1e-12) normal.set(0, 1, 0)
+    normal.normalize()
+    return { point: center.addScaledVector(normal, this.tube), normal }
+  }
+}
+
 /**
  * Canto rodado: una losa de contorno ovalado (dos semicírculos unidos por tramos rectos en el eje y)
  * con el grosor en z y las aristas redondeadas.

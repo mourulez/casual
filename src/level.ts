@@ -1,12 +1,12 @@
 import { Vector3 } from 'three'
 import type { BeamSetup } from './beam.ts'
-import { RingBelt } from './belt.ts'
+import { Frosting, RingBelt } from './belt.ts'
 import type { Belt } from './belt.ts'
-import { figures10to25 } from './figures-10-25.ts'
+import { figures11to25 } from './figures-11-25.ts'
 import { figures26to50 } from './figures-26-50.ts'
 import { PLATFORM_SIZE, summit } from './platform.ts'
 import type { PlatformRoute } from './platform.ts'
-import { Egg, Gourd, Horseshoe, Moebius, Pebble, RoundedBox, stairs, TunnelDrop } from './surface.ts'
+import { Egg, Gourd, Horseshoe, Moebius, Pebble, RoundedBox, stairs, Torus, TunnelDrop } from './surface.ts'
 import type { Surface } from './surface.ts'
 import type { Water } from './water.ts'
 
@@ -204,7 +204,30 @@ const level9: Level = {
   view: [0.25, 0],
 }
 
+// Un dónut tumbado y glaseado: la cinta cubre toda la mitad de arriba y se aleja de la bandera, que está justo detrás del robot.
+const donut = new Torus(1.6, 0.72)
+
+/** Medio aro de rayo por el fondo del agujero, de terminal a terminal. */
+const halfRing = (from: number) => Array.from({ length: 33 }, (_, i) => donut.at(from + (180 * i) / 32, 180, 0.27))
+
+const level10: Level = {
+  surface: donut,
+  start: donut.at(10, 45),
+  goal: donut.at(-45, 85),
+  // Dos en el borde de fuera del glaseado, a un tercio y a dos tercios de la vuelta: sin moverse de donde empieza, la cinta
+  // pasa de largo de todo. La otra, en el agujero, en la línea del rayo.
+  stars: [donut.at(120, 5), donut.at(235, 5), donut.at(285, 180)],
+  // Acercarse al borde, dejarse llevar por las dos y bajar al agujero gasta unos 3,3. Ir andando desde la primera pasa de
+  // 6,4 y deja al robot a un paso de la bandera; andarlo todo, de 8,5. Quien espera demasiado llega antes a la bandera.
+  battery: 6.3,
+  belt: new Frosting(donut, 18),
+  // Un aro que pasa por la estrella del agujero, con los terminales enfrentados y ella en medio. Luce por mitades que se
+  // turnan: primero la de la estrella y luego la de enfrente.
+  beam: { posts: [donut.at(15, 180), donut.at(195, 180)], arcs: [halfRing(195)], others: [halfRing(15)] },
+  view: [0.75, 0],
+}
+
 /** El progreso se guarda por número de nivel: cambiar el orden descoloca lo que cada jugador ya tiene. */
 export const levels: Level[] = [
-  level1, level2, level3, level4, level5, level6, level7, level8, level9, ...figures10to25, ...figures26to50,
+  level1, level2, level3, level4, level5, level6, level7, level8, level9, level10, ...figures11to25, ...figures26to50,
 ]

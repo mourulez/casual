@@ -7,12 +7,6 @@ import type { Field } from './sculpt.ts'
 
 const TURN = Math.PI * 2
 
-const torus = figure(
-  [2.4, 2.4, 0.8],
-  tube((t, out) => out.set(Math.cos(t) * 1.6, Math.sin(t) * 1.6, 0), 0.72, 0, TURN, true),
-  [0, -1.5, 1], [1.6, -0.3, -1], [[0.9, 0, 0], [-2, -0.6, -0.6], [1.2, 2, 0.4]], [0.35, -0.5], 12.3,
-)
-
 /** Un cubo como el del primer nivel, vaciado de lado a lado: quedan barras de caras planas y grosor constante. */
 const hollowCube = (half: number, window: number, edge = 0.38) =>
   carve(0.12, block(v(half, half, half), edge),
@@ -209,4 +203,4 @@ const tesseract = figure(
 )
 
 /** Figuras de los niveles 10 a 25. */
-export const figures10to25 = [torus, frame, trefoil, spring, moon, bigStar, cactus, molecule, lantern, cheese, saturn, pretzel, dog, heart, top, tesseract]
+export const figures11to25 = [frame, trefoil, spring, moon, bigStar, cactus, molecule, lantern, cheese, saturn, pretzel, dog, heart, top, tesseract]

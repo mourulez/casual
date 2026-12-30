@@ -275,7 +275,7 @@ export class World {
       if (gel) paintWet(shader, gel.time)
     }
     // Sin esto, three.js reutilizaría el mismo programa para niveles con añadidos distintos.
-    material.customProgramCacheKey = () => `${Boolean(hazard)} ${belt?.length} ${belt?.halfWidth} ${belt?.waves} ${Boolean(gel)}`
+    material.customProgramCacheKey = () => `${Boolean(hazard)} ${belt?.length} ${belt?.halfWidth} ${belt?.waves} ${belt?.drip} ${Boolean(gel)}`
   }
 
   /** Lo que hay que subir un dibujo pegado a la forma para que la lava no lo tape. */
@@ -335,7 +335,7 @@ function shapeGeometry({ surface, hazard, belt }: Pick<Level, 'surface' | 'hazar
   geometry.setAttribute('normal', new Float32BufferAttribute(vertices.flatMap((v) => v.normal.toArray()), 3))
   geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
   if (hazard) geometry.setAttribute('hazard', new Float32BufferAttribute(vertices.map((v) => hazard(v.point)), 1))
-  if (belt) geometry.setAttribute('belt', new Float32BufferAttribute(beltAttribute(belt, vertices.map((v) => v.point)), 3))
+  if (belt) geometry.setAttribute('belt', new Float32BufferAttribute(beltAttribute(belt, vertices.map((v) => v.point)), 4))
   geometry.setIndex(quads.flatMap(([a, b, c, d]) => [a, b, c, a, c, d]))
   geometry.computeBoundingSphere()
   return geometry

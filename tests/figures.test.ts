@@ -36,9 +36,9 @@ function walk(game: Game, to: Vector3) {
   for (let i = 0; i < 3000 && game.path.length; i++) game.update(1 / 60)
 }
 
-/** Del 10 en adelante, los niveles son solo su figura, sin mecánicas. */
-levels.slice(9).forEach((level, index) => {
-  const name = `nivel ${index + 10}`
+/** Del 11 en adelante, los niveles son solo su figura, sin mecánicas. */
+levels.slice(10).forEach((level, index) => {
+  const name = `nivel ${index + 11}`
   const { surface, start, goal, stars, battery } = level
   const game = new Game(level)
 

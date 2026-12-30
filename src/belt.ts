@@ -1,23 +1,30 @@
 import type { WebGLProgramParametersWithUniforms } from 'three'
 import { Vector3 } from 'three'
+import type { Torus } from './surface.ts'
 
 /** Cinta transportadora: una capa fina de gelatina que fluye sobre la forma. No cambia por dónde se pisa. */
 export interface Belt {
   /** Desvío hacia un lado desde el centro de la cinta. */
   across(p: Vector3): number
   readonly halfWidth: number
+  /** Si el desvío vale en ese punto. En una forma cerrada como el dónut da un salto en algún sitio, y ahí no puede haber cinta. */
+  covers(p: Vector3): boolean
   /** Dirección en la que avanza, de longitud 1. */
   flow(p: Vector3): Vector3
   /** Parte de la cinta recorrida desde un punto cualquiera, de 0 a 1. Si es cerrada, la vuelta entera es 1. */
   lap(p: Vector3): number
   readonly length: number
+  /** Parte de `BELT_SPEED` a la que se mueve en un punto. Si gira como un disco, va más lenta cuanto más cerca del eje. */
+  pace(p: Vector3): number
+  /** Cuánto ondula la orilla. */
+  readonly drip: number
   /** Olas que caben en todo el largo. */
   readonly waves: number
 }
 
 /** Si la cinta pasa por un punto de la superficie. */
 export function onBelt(belt: Belt, p: Vector3): boolean {
-  return Math.abs(belt.across(p)) < belt.halfWidth
+  return belt.covers(p) && Math.abs(belt.across(p)) < belt.halfWidth
 }
 
 /** Velocidad de la cinta: se suma a la del robot, que camina a 1,15. Es la misma a la que se ve fluir. */
@@ -29,6 +36,7 @@ export class RingBelt implements Belt {
   readonly length: number
   readonly waves: number
   private readonly y: number
+  readonly drip = 0.045
 
   constructor(y: number, radius: number, halfWidth: number, waves: number) {
     this.y = y
@@ -41,6 +49,14 @@ export class RingBelt implements Belt {
     return p.y - this.y
   }
 
+  covers(): boolean {
+    return true
+  }
+
+  pace(): number {
+    return 1
+  }
+
   flow(p: Vector3): Vector3 {
     return new Vector3(p.z, 0, -p.x).normalize()
   }
@@ -50,11 +66,49 @@ export class RingBelt implements Belt {
   }
 }
 
-/** Lo que cada vértice cuenta al sombreador: el desvío del centro y la vuelta, como coseno y seno para que no haya costura. */
+/** Glaseado: cubre toda la mitad de arriba de un dónut tumbado y gira con él, de una pieza. A favor es hacia la derecha, visto de frente. */
+export class Frosting implements Belt {
+  readonly halfWidth: number
+  readonly length: number
+  readonly waves: number
+  readonly drip = 0.09
+  private readonly donut: Torus
+
+  constructor(donut: Torus, waves: number) {
+    this.donut = donut
+    this.halfWidth = (donut.tube * Math.PI) / 2
+    this.length = 2 * Math.PI * (donut.ring + donut.tube)
+    this.waves = waves
+  }
+
+  /** Positivo hacia el agujero. */
+  across(p: Vector3): number {
+    // El ángulo se cuenta desde lo alto del tubo: el salto queda en la panza, lejos del glaseado.
+    return Math.atan2(this.donut.ring - Math.hypot(p.x, p.z), p.y) * this.donut.tube
+  }
+
+  covers(p: Vector3): boolean {
+    return p.y > -this.donut.tube / 2
+  }
+
+  pace(p: Vector3): number {
+    return Math.hypot(p.x, p.z) / (this.donut.ring + this.donut.tube)
+  }
+
+  flow(p: Vector3): Vector3 {
+    return new Vector3(p.z, 0, -p.x).normalize()
+  }
+
+  lap(p: Vector3): number {
+    return (Math.atan2(p.x, p.z) / (2 * Math.PI) + 1) % 1
+  }
+}
+
+/** Lo que cada vértice cuenta al sombreador: el desvío del centro, la vuelta, como coseno y seno para que no haya costura, y si ahí puede haber cinta. */
 export function beltAttribute(belt: Belt, points: Vector3[]): number[] {
   return points.flatMap((p) => {
     const angle = belt.lap(p) * 2 * Math.PI
-    return [belt.across(p), Math.cos(angle), Math.sin(angle)]
+    return [belt.across(p), Math.cos(angle), Math.sin(angle), belt.covers(p) ? 1 : 0]
   })
 }
 
@@ -72,7 +126,7 @@ export interface BeltClock {
 const FLOW = /* glsl */ `
   uniform float beltTravel;
   uniform float beltTime;
-  varying vec3 vBelt;
+  varying vec4 vBelt;
 
   float beltHash(vec2 p) {
     return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -82,7 +136,7 @@ const FLOW = /* glsl */ `
   float beltShore(float lap, float across) {
     float side = across > 0.0 ? 1.0 : 0.0;
     float sway = sin(lap * 6.2831853 * 7.0 + side * 2.4) * 0.65 + sin(lap * 6.2831853 * 12.0 + side * 4.1 + beltTime * 0.5) * 0.35;
-    return BELT_HALF - abs(across) + sway * 0.045 - 0.02;
+    return BELT_HALF - abs(across) + sway * BELT_DRIP - 0.02;
   }
 
   // Altura de las olas, de 0 a 1.
@@ -120,12 +174,12 @@ export function paintBelt(shader: WebGLProgramParametersWithUniforms, belt: Belt
   shader.uniforms.beltTravel = travel
   shader.uniforms.beltTime = time
   const defines = Object.entries({
-    HALF: belt.halfWidth, LENGTH: belt.length, WAVES: belt.waves, BUBBLES: Math.round(belt.length / 0.24),
+    HALF: belt.halfWidth, LENGTH: belt.length, WAVES: belt.waves, DRIP: belt.drip, BUBBLES: Math.round(belt.length / 0.24),
   }).map(([name, value]) => `#define BELT_${name} ${value.toFixed(4)}`).join('\n')
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', `#include <common>
-      attribute vec3 belt;
-      varying vec3 vBelt;`)
+      attribute vec4 belt;
+      varying vec4 vBelt;`)
     .replace('#include <begin_vertex>', `#include <begin_vertex>
       vBelt = belt;`)
   shader.fragmentShader = shader.fragmentShader
@@ -134,7 +188,7 @@ ${defines}
 ${FLOW}`)
     .replace('#include <color_fragment>', `#include <color_fragment>
       float beltLap = fract(atan(vBelt.z, vBelt.y) / 6.2831853 - beltTravel + 1.0);
-      float beltIn = beltShore(beltLap, vBelt.x);
+      float beltIn = vBelt.w > 0.5 ? beltShore(beltLap, vBelt.x) : -1.0;
       float beltBlur = max(fwidth(vBelt.x), 1e-4);
       float onBelt = smoothstep(-beltBlur, beltBlur, beltIn);
       // Hacia la orilla la capa se afina: las olas mueren ahí.
