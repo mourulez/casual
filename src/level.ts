@@ -17,8 +17,6 @@ export interface Level {
   goal: Vector3
   /** Estrellas opcionales. Pueden flotar lejos de la superficie: entonces solo se alcanzan desde la plataforma. */
   stars: Vector3[]
-  /** Distancia que el robot puede caminar con la batería llena. */
-  battery: number
   /** Zonas de muerte: positivo en los puntos de la superficie que matan al robot y negativo fuera. */
   hazard?: (point: Vector3) => number
   /** Plataforma que se desliza por el aire entre dos puntos de la forma. */
@@ -40,10 +38,9 @@ const cube = new RoundedBox(new Vector3(1.5, 1.5, 1.5), 0.5)
 const level1: Level = {
   surface: cube,
   start: on(cube, 0.2, 1.5, 0.4),
-  goal: on(cube, -0.3, -1.5, 0.3),
-  stars: [on(cube, 1.5, 0.3, -0.5), on(cube, -0.6, 0.5, -1.5), on(cube, -1.5, -0.4, 0.5)],
-  // La mejor ruta con las tres estrellas mide 10,3; la siguiente, 12,6.
-  battery: 12,
+  goal: on(cube, -0.5, -1.5, 0.2),
+  stars: [on(cube, 1.5, 0.8, -0.8), on(cube, -0.6, 0.5, -1.5), on(cube, -1.5, -0.7, -0.1)],
+  // La mejor ruta con las tres estrellas mide 8,3; la siguiente, 11,5.
   view: [0.62, -0.5],
 }
 
@@ -53,10 +50,10 @@ const staircase = stairs(3, 1.15, 0.9, 2.6)
 const level2: Level = {
   surface: staircase,
   start: on(staircase, -0.3, -0.45, 1.2),
-  goal: on(staircase, 0.2, 1.35, -1.15),
-  stars: [on(staircase, 0.7, -0.9, 1.7), on(staircase, 0.5, -1.35, -1), on(staircase, 0, 0, -1.8)],
-  // La mejor ruta con las tres estrellas mide 12,6; la siguiente, 14,9.
-  battery: 14.4,
+  // En el lateral, al lado de la espalda: desde la última estrella parece que se llega cruzando la lava.
+  goal: on(staircase, 1.3, -0.5, -0.7),
+  stars: [on(staircase, 0.6, -1.2, 1.6), on(staircase, 0.3, -1.35, -0.6), on(staircase, 0, -0.4, -1.8)],
+  // La mejor ruta con las tres estrellas mide 8,8; ir antes a la espalda que a la del frente pasa de 12.
   // La espalda mata, salvo un pasillo que sube desde abajo hasta la estrella: hay que entrar y volver por él.
   hazard: ({ x, y, z }) => {
     const outsidePath = y < 0 ? Math.abs(x) - 0.42 : Infinity
@@ -72,10 +69,10 @@ const ribbon = new Moebius(1.75, 0.95, 0.32, 0.14)
 const level3: Level = {
   surface: ribbon,
   start: ribbon.at(0),
-  // Justo debajo del inicio, al otro lado de la cinta: hay que dar una vuelta entera.
-  goal: ribbon.at(1),
-  stars: [ribbon.at(-0.14, 0.3), ribbon.at(0.36, -0.35), ribbon.at(0.74, 0.35)],
-  battery: 16.5,
+  // Pasada media vuelta, donde la cinta ya se ha retorcido: el camino más corto ataja por un lateral.
+  goal: ribbon.at(0.58),
+  // La primera queda hacia atrás: quien la deja para el final no llega. En orden, las tres y la bandera cuestan 8,7.
+  stars: [ribbon.at(-0.08, 0.28), ribbon.at(0.2, -0.28), ribbon.at(0.43, 0.28)],
   // Los laterales matan: no se puede atajar de un lado al otro.
   hazard: (p) => ribbon.offCenter(p) - 0.8,
   view: [0.2, -0.45],
@@ -89,9 +86,8 @@ const level4: Level = {
   start: on(drop, -0.44, -0.09, 1.62),
   goal: on(drop, 0, 1.1, -0.98),
   // La primera es un cebo: está a la vista y al lado, pero hay que dejarla para el final.
-  stars: [on(drop, 0.84, 1.15, 0.41), drop.inside(0.36, -1.8), on(drop, -0.21, -2.05, 0.21)],
-  // La mejor ruta con las tres estrellas baja, vuelve por el túnel y mide 9,1; las otras cinco pasan de 11,3.
-  battery: 10.4,
+  stars: [on(drop, 0.84, 1.15, 0.41), on(drop, -0.3, -0.42, -0.6), on(drop, -0.21, -2.05, 0.4)],
+  // La mejor ruta con las tres estrellas baja, vuelve por el túnel y mide 8,9; las otras cinco pasan de 11,4.
   // De frente no se ve ninguna boca: el túnel se descubre al girar la gota.
   view: [0.2, 0],
 }
@@ -125,7 +121,6 @@ const level5: Level = {
     on(horseshoe, 2.1, -0.79, 0.1),
   ],
   // La mejor ruta con las tres estrellas mide 7,5; subirse lo primero, que es lo que pide el cuerpo, pasa de 12.
-  battery: 9.6,
   platform: bridge,
   view: [0.35, -0.35],
 }
@@ -135,13 +130,12 @@ const jellied = new RoundedBox(new Vector3(1.4, 1.4, 1.4), 0.5)
 
 const level6: Level = {
   surface: jellied,
-  start: on(jellied, 0.7, 1.4, 0),
-  goal: on(jellied, 0.7, -1.4, 0.5),
+  start: on(jellied, -0.5, 1.4, 0.2),
+  goal: on(jellied, 1.1, -1.4, 0.7),
   // Al empezar se ven la del agua y la de la derecha; la buena para ir primero está escondida a la izquierda.
-  stars: [on(jellied, -0.4, 0.3, 1.4), on(jellied, 1.4, -0.7, 0), on(jellied, -1.4, 0.7, 0.5)],
-  // La mejor ruta con las tres estrellas cruza el agua de izquierda a derecha y gasta 11,4; las otras, más de
-  // 13,4 aunque se apure cada recogida.
-  battery: 13.1,
+  stars: [on(jellied, -0.3, 0.3, 1.4), on(jellied, 1.4, -0.35, 0.85), on(jellied, -1.4, 0.9, 0.8)],
+  // La mejor ruta con las tres estrellas cruza el agua de izquierda a derecha y gasta 8,8; las otras, más de
+  // 11 aunque se apure cada recogida.
   // La parte de atrás queda enterrada en el cubo.
   water: { shape: new RoundedBox(new Vector3(1.33, 1.33, 0.8), 0.4), center: new Vector3(0, 0, 1.6) },
   view: [0.45, -0.65],
@@ -158,7 +152,6 @@ const level7: Level = {
   stars: [on(pebble, -1.1, -1.2, 0.5), on(pebble, 0, 1.85, 0.5), on(pebble, 1.4, 0.2, -0.4)],
   // La mejor ruta con las tres estrellas rodea el agua por la izquierda y gasta 8,7. Cruzarla, o cambiar el orden,
   // pasa de 10,7 aunque se apure cada recogida.
-  battery: 10.4,
   water: { shape: new Pebble(new Vector3(1.05, 1.5, 0.75), 0.4), center: new Vector3(0, 0, 0.9) },
   view: [0.2, -0.3],
 }
@@ -173,39 +166,37 @@ const level8: Level = {
   surface: gourd,
   start: on(gourd, 0.3, -1, 1.2),
   goal: on(gourd, 0.4, 1.2, -0.9),
-  stars: [on(gourd, -0.5, 1.3, 0.85), on(gourd, -0.95, -1.5, -0.5), on(gourd, 0.38, 2.12, -0.28)],
-  // La mejor ruta con las tres estrellas empieza por la de detrás, que no se ve, y gasta 8,9; subir primero
-  // obliga a bajar y volver a cruzar el rayo. Las otras pasan de 10,7 aunque se apure cada recogida.
-  battery: 10.6,
+  stars: [on(gourd, -0.5, 1.3, 0.85), on(gourd, -0.95, -1.3, -0.3), on(gourd, 0.38, 2.12, -0.28)],
+  // La mejor ruta con las tres estrellas empieza por la de detrás, que no se ve, y gasta 8,5; subir primero
+  // obliga a bajar y volver a cruzar el rayo. Las otras pasan de 10,4 aunque se apure cada recogida.
   // Por delante y por detrás: no hay forma de esquivarlo, hay que esperar a que se apague.
   beam: { posts: [gourd.around(0), gourd.around(Math.PI)], arcs: [halfBelt(1), halfBelt(-1)] },
   view: [0.2, -0.5],
 }
 
 // Un huevo con la cinta alrededor de la panza. Es más alto que ancho: rodearlo sale mejor que pasar por encima.
-const egg = new Egg(1.3, 0.95, 1.5, 2.3)
+const egg = new Egg(1.5, 1.09, 1.73, 2.65)
 
 /** Punto a cierta altura y rumbo; el rumbo se mide desde el frente, en grados, y crece a favor de la cinta. */
 const onEgg = (degrees: number, y: number) => {
   const angle = (degrees * Math.PI) / 180
-  return on(egg, Math.sin(angle) * 1.5, y, Math.cos(angle) * 1.5)
+  return on(egg, Math.sin(angle) * 1.7, y, Math.cos(angle) * 1.7)
 }
 
 const level9: Level = {
   surface: egg,
   start: onEgg(0, 1),
-  goal: onEgg(-60, -1.5),
+  goal: onEgg(-40, -1.7),
   // Una sobre la cinta y las otras dos a un paso, una a cada lado: se llega dejándose llevar.
-  stars: [onEgg(-65, egg.belly.y), onEgg(110, -1.15), onEgg(210, 1)],
-  // Subirse a la cinta, esperar y bajar solo a por cada estrella gasta unos 5,6. Ir andando a todas, aun en el mejor
-  // orden, pasa de 7,7 aunque se apure cada recogida.
-  battery: 7.3,
+  stars: [onEgg(-45, egg.belly.y), onEgg(120, -1.5), onEgg(225, 1.75)],
+  // Subirse a la cinta, esperar y bajar solo a por cada estrella gasta unos 7,6. Ir andando a todas, aun en el mejor
+  // orden, pasa de 10,3 aunque se apure cada recogida.
   belt: new RingBelt(egg.belly.y, egg.belly.radius, 0.6, 14),
   view: [0.25, 0],
 }
 
 // Un dónut tumbado y glaseado: la cinta cubre toda la mitad de arriba y se aleja de la bandera, que está justo detrás del robot.
-const donut = new Torus(1.6, 0.72)
+const donut = new Torus(1.84, 0.83)
 
 /** Medio aro de rayo por el fondo del agujero, de terminal a terminal. */
 const halfRing = (from: number) => Array.from({ length: 33 }, (_, i) => donut.at(from + (180 * i) / 32, 180, 0.27))
@@ -215,15 +206,14 @@ const level10: Level = {
   start: donut.at(10, 45),
   goal: donut.at(-45, 85),
   // Dos en el borde de fuera del glaseado, a un tercio y a dos tercios de la vuelta: sin moverse de donde empieza, la cinta
-  // pasa de largo de todo. La otra, en el agujero, en la línea del rayo.
-  stars: [donut.at(120, 5), donut.at(235, 5), donut.at(285, 180)],
-  // Acercarse al borde, dejarse llevar por las dos y bajar al agujero gasta unos 3,3. Ir andando desde la primera pasa de
-  // 6,4 y deja al robot a un paso de la bandera; andarlo todo, de 8,5. Quien espera demasiado llega antes a la bandera.
-  battery: 6.3,
+  // pasa de largo de todo. La otra, al fondo del agujero, en la línea del rayo.
+  stars: [donut.at(110, 5), donut.at(235, 5), donut.at(215, 180)],
+  // Acercarse al borde, dejarse llevar por las dos y bajar al agujero gasta unos 5,6. Ir andando desde la primera pasa de
+  // 10,5 y deja al robot a un paso de la bandera; andarlo todo, de 10.
   belt: new Frosting(donut, 18),
   // Un aro que pasa por la estrella del agujero, con los terminales enfrentados y ella en medio. Luce por mitades que se
   // turnan: primero la de la estrella y luego la de enfrente.
-  beam: { posts: [donut.at(15, 180), donut.at(195, 180)], arcs: [halfRing(195)], others: [halfRing(15)] },
+  beam: { posts: [donut.at(125, 180), donut.at(305, 180)], arcs: [halfRing(125)], others: [halfRing(305)] },
   view: [0.75, 0],
 }
 
