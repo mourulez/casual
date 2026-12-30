@@ -4,6 +4,7 @@ import { Frosting, RingBelt } from './belt.ts'
 import type { Belt } from './belt.ts'
 import { figures11to25 } from './figures-11-25.ts'
 import { figures26to50 } from './figures-26-50.ts'
+import { common, egg as oval, filled, invert, rounded, Sculpture } from './sculpt.ts'
 import { PLATFORM_SIZE, summit } from './platform.ts'
 import type { PlatformRoute } from './platform.ts'
 import { Egg, Gourd, Horseshoe, Moebius, Pebble, RoundedBox, stairs, Torus, TunnelDrop } from './surface.ts'
@@ -44,21 +45,36 @@ const level1: Level = {
   view: [0.62, -0.5],
 }
 
-// Una losa alargada de pie, como la pantalla del móvil, con un lago de gelatina en medio y la misma orilla a cada lado.
-const slab = new Pebble(new Vector3(1.35, 2.9, 0.5), 0.45)
-/** Punto de la cara de delante. */
-const onSlab = (x: number, y: number) => on(slab, x, y, 0.5)
+/** Medio grosor de la losa de la piscina. */
+const DECK = 0.8
+const basin = new Vector3(0, -0.1, DECK)
+
+// Un planetoide ancho y aplanado con una piscina excavada en medio: vaso de paredes y fondo en curva, y la misma orilla a cada lado.
+const pool = new Sculpture(new Vector3(2.1, 2.9, 0.85), rounded(
+  0.22,
+  filled(new Pebble(new Vector3(2.05, 2.85, DECK), 0.45)),
+  invert(filled(new Pebble(new Vector3(0.84, 1.74, 0.59), 0.5), basin)),
+))
+/** El agua llena el vaso hasta el borde y se abomba en el centro, como un flan: así tapa al robot aunque el vaso no sea hondo. */
+const jellyPool = new Sculpture(new Vector3(1.1, 2, 0.75), common(
+  0.02,
+  filled(new Pebble(new Vector3(1.04, 1.94, 0.72), 0.1)),
+  oval(new Vector3(0, 0, -0.5), new Vector3(1.9, 3.8, 1.2)),
+))
+/** Punto de la cara de delante; con `depth`, bajo el agua. */
+const inPool = (x: number, y: number, depth = 0) => on(pool, x, y, DECK - depth)
 
 const level2: Level = {
-  surface: slab,
-  start: onSlab(0, -2.68),
-  goal: onSlab(0, 2.66),
+  surface: pool,
+  start: inPool(0, -2.26),
+  goal: inPool(0, 2.29),
   // La primera obliga a mojarse. Desde ella, las otras dos quedan al fondo, a los lados de la bandera: el cuerpo pide seguir
   // recto por el agua y nada señala la orilla.
-  stars: [onSlab(0, -1.5), onSlab(-0.65, 2), onSlab(0.65, 2)],
-  // Salir a la orilla por el lado y rodear gasta 8,2. Seguir por el agua pasa de 10,2 aunque se apure cada recogida.
-  water: { shape: new Pebble(new Vector3(0.63, 2.05, 0.75), 0.4), center: new Vector3(0, -0.1, 0.7) },
-  view: [-0.25, 0],
+  stars: [inPool(0, -1.61, 0.59), inPool(-0.72, 1.72), inPool(0.72, 1.72)],
+  // Salir a la orilla por el lado y rodear gasta 8,8. Seguir por el agua pasa de 10 aunque se apure cada recogida.
+  // Sobresale del vaso por los lados, pero ahí queda enterrada: solo se ve la superficie, de borde a borde.
+  water: { shape: jellyPool, center: basin.clone().setZ(DECK - 0.6) },
+  view: [-0.3, 0],
 }
 
 // Los rincones en curva y el tamaño de los peldaños dejan sitio al cuerpo del robot.

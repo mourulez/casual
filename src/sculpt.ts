@@ -389,6 +389,16 @@ export function through(outline: Field): Field {
   return (p, gradient) => outline(flat.set(p.x, p.y, 0), gradient)
 }
 
+/** Volumen de una forma que ya existe, llevada a otro sitio: sirve para excavarla en otra. */
+export function filled(surface: Surface, center = new Vector3()): Field {
+  const own = new Vector3()
+  return (p, gradient) => {
+    const { point, normal } = surface.project(own.copy(p).sub(center))
+    gradient.copy(normal)
+    return own.sub(point).dot(normal)
+  }
+}
+
 /** Lleva un volumen a otro sitio y, si se quiere, lo gira. */
 export function place(center: Vector3, field: Field, turn?: Quaternion): Field {
   const own = new Vector3()

@@ -8,7 +8,7 @@ import type { Level } from '../src/level.ts'
 import { levels } from '../src/level.ts'
 import { meshSurface } from '../src/mesh.ts'
 import { PathFinder, pathLength } from '../src/path.ts'
-import { Moebius, RoundedBox, signedDistance, Torus, TunnelDrop } from '../src/surface.ts'
+import { Moebius, Pebble, RoundedBox, signedDistance, Torus, TunnelDrop } from '../src/surface.ts'
 import { depthAt } from '../src/water.ts'
 import { Block, PLATFORM_SIZE } from '../src/platform.ts'
 import { MESH_CELL, PLATFORM_CELL } from '../src/world.ts'
@@ -90,8 +90,8 @@ const [lure, hidden, bottom] = level5.stars
 const [, backside, outside] = level6.stars
 const [sunken, near, far] = level7.stars
 const [inGel, topLeft, topRight] = level2.stars
-/** La orilla del lago, junto a la primera estrella: por aquí se sale del agua para rodearla. */
-const shore = level2.surface.project(new Vector3(-0.8, -1.1, 0.5)).point
+/** El borde de la piscina, junto a la primera estrella: por aquí se sale del agua para rodearla. */
+const shore = level2.surface.project(new Vector3(-1.05, -1.2, 0.8)).point
 const [visible, behindBall, top] = level8.stars
 /** Junto a la cintura, por el lado al que se llega desde detrás: aquí se espera a que se apague el rayo. */
 const brink = level8.surface.project(new Vector3(-0.5, -0.25, 0.87)).point
@@ -124,7 +124,7 @@ routes.forEach((_, index) => {
   const name = `nivel ${index + 1}`
 
   test(`${name}: el camino queda sobre la superficie y rodea la forma`, () => {
-    // En el dónut la bandera está al lado: se mira la estrella de detrás. En la losa todo está en la misma cara: se mira la espalda.
+    // En el dónut la bandera está al lado: se mira la estrella de detrás. En la piscina todo está en la misma cara: se mira la espalda.
     const back = level2.surface.project(new Vector3(0, 0, -1)).point
     const far = level === level10 ? twoThirds : level === level2 ? back : level.goal
     const path = new PathFinder(level.surface).find(level.start, far)
@@ -508,7 +508,7 @@ test('en el nivel del agua solo un orden da las tres estrellas, aunque se apure 
 })
 
 test('el canto rodado se proyecta bien', () => {
-  const { surface } = level2
+  const surface = new Pebble(new Vector3(1.5, 2.1, 0.65), 0.6)
   for (const { point, normal } of meshSurface(surface, 0.15).vertices) {
     for (const height of [-0.1, 0.2, 0.4]) {
       const on = surface.project(point.clone().addScaledVector(normal, height))
@@ -518,7 +518,7 @@ test('el canto rodado se proyecta bien', () => {
   }
 })
 
-test('para la primera estrella del lago hay que mojarse, y todo lo demás está en seco', () => {
+test('para la primera estrella de la piscina hay que mojarse, y todo lo demás está en seco', () => {
   const { surface, water, start, goal } = level2
   for (const p of [start, goal, shore, topLeft, topRight]) assert.ok(depthAt(water!, p) < -0.05)
   // Desde ningún punto seco se alcanza.
@@ -536,7 +536,7 @@ test('de una estrella a otra, el camino marcado va por el agua: la orilla la tie
   assert.ok(pathLength(detour[0]) + pathLength(detour[1]) > pathLength(straight) + 0.4)
 })
 
-test('en el lago, ir de estrella en estrella no da las tres en ningún orden, aunque se apure cada recogida', () => {
+test('en la piscina, ir de estrella en estrella no da las tres en ningún orden, aunque se apure cada recogida', () => {
   const stars = [inGel, topLeft, topRight]
   for (const early of [true, false]) {
     for (const [a, b, c] of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]) {
@@ -552,15 +552,15 @@ test('en el lago, ir de estrella en estrella no da las tres en ningún orden, au
   }
 })
 
-test('por cualquiera de las dos orillas del lago se llega con las tres, y se puede salir pronto o tarde', () => {
+test('por cualquiera de las dos orillas de la piscina se llega con las tres, y se puede salir pronto o tarde', () => {
   for (const side of [-1, 1]) {
-    for (const y of [-1.5, -1.1, -0.7]) {
-      const exit = level2.surface.project(new Vector3(side * 0.85, y, 0.5)).point
+    for (const y of [-1.6, -1.2, -0.8]) {
+      const exit = level2.surface.project(new Vector3(side * 1.05, y, 0.8)).point
       const pair = side < 0 ? [topLeft, topRight] : [topRight, topLeft]
       const game = play(level2, inGel, exit, ...pair, level2.goal)
       assert.equal(game.phase, 'won')
       assert.equal(game.stars, 3)
-      assert.ok(game.battery > 1, `sobran ${game.battery}`)
+      assert.ok(game.battery > 0.9, `sobran ${game.battery}`)
     }
   }
 })
