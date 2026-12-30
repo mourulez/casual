@@ -9,13 +9,12 @@ export type Spot = [number, number, number]
 
 /**
  * Nivel sin mecánicas: una figura con el robot, la bandera y tres estrellas en los puntos de la superficie más
- * cercanos a los indicados. `battery` es lo que mide la mejor ruta con las tres estrellas y un 16 % más, o 1,6 si es
- * mayor; las pruebas avisan si al mover algo deja de cuadrar.
+ * cercanos a los indicados. Con la batería común tiene que alcanzar para las tres estrellas: las pruebas avisan si no.
  */
 export function figure(
-  half: Spot, field: Field, start: Spot, goal: Spot, stars: Spot[], view: [number, number], battery: number,
+  half: Spot, field: Field, start: Spot, goal: Spot, stars: Spot[], view: [number, number],
 ): Level {
   const surface = new Sculpture(v(...half), field)
   const on = (spot: Spot) => surface.project(v(...spot)).point
-  return { surface, start: on(start), goal: on(goal), stars: stars.map(on), battery, view }
+  return { surface, start: on(start), goal: on(goal), stars: stars.map(on), view }
 }

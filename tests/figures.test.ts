@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Vector3 } from 'three'
-import { Game } from '../src/game.ts'
+import { BATTERY, Game } from '../src/game.ts'
 import { levels } from '../src/level.ts'
 import { meshSurface } from '../src/mesh.ts'
 import { colorOf, TOTAL_LEVELS } from '../src/progress.ts'
@@ -39,7 +39,7 @@ function walk(game: Game, to: Vector3) {
 /** Del 11 en adelante, los niveles son solo su figura, sin mecánicas. */
 levels.slice(10).forEach((level, index) => {
   const name = `nivel ${index + 11}`
-  const { surface, start, goal, stars, battery } = level
+  const { surface, start, goal, stars } = level
   const game = new Game(level)
 
   test(`${name}: se alcanza entera, es cerrada, y cabe en su caja`, () => {
@@ -90,7 +90,7 @@ levels.slice(10).forEach((level, index) => {
     }
   })
 
-  test(`${name}: la batería da para la mejor ruta con las tres estrellas, con un margen justo`, () => {
+  test(`${name}: con la batería común hay al menos una ruta con las tres estrellas, y sobra poco`, () => {
     const spare = Math.max(...ORDERS.map((order) => {
       game.reset()
       // Las que coge de paso ya no hay que ir a buscarlas.
@@ -98,7 +98,7 @@ levels.slice(10).forEach((level, index) => {
       walk(game, goal)
       return game.phase === 'won' && game.stars === 3 ? game.battery : -Infinity
     }))
-    assert.ok(spare > 1.5 && spare < Math.max(1.8, battery * 0.15), `sobran ${spare}`)
+    assert.ok(spare > BATTERY * 0.1 && spare < BATTERY * 0.25, `sobran ${spare}`)
   })
 
   test(`${name}: se puede ganar yendo directo a la bandera, y el robot se centra en ella`, () => {

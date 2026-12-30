@@ -9,6 +9,8 @@ import { depthAt } from './water.ts'
 
 export type Phase = 'playing' | 'won' | 'lost' | 'dead' | 'shocked'
 
+/** Distancia que el robot camina con la batería llena. Es la misma en todos los niveles, para que se aprenda hasta dónde llega: se ajusta el nivel, nunca esto. */
+export const BATTERY = 10
 const SPEED = 1.15
 const ACCELERATION = 5
 /** Un toque a esta distancia de una estrella o de la bandera lleva justo a ella. */
@@ -41,6 +43,7 @@ const EMERGENCY = 0.2
 /** Reglas del nivel, sin nada de dibujo: así se pueden probar solas. */
 export class Game {
   readonly level: Level
+  private readonly capacity: number
   readonly position = new Vector3()
   phase: Phase = 'playing'
   battery = 0
@@ -72,8 +75,10 @@ export class Game {
   private crossing: { path: Vector3[]; leaving: boolean } | null = null
   private settling = 0
 
-  constructor(level: Level) {
+  /** `capacity` solo cambia en las pruebas. */
+  constructor(level: Level, capacity = BATTERY) {
     this.level = level
+    this.capacity = capacity
     this.finder = new PathFinder(level.surface, level.beam?.posts)
     if (level.beam) this.beam = new Beam(level.beam)
     this.reaches = level.stars.map((star) => (this.beam && this.touchesBeam(this.beam, star) ? REACH_IN_BEAM : REACH))
@@ -89,7 +94,7 @@ export class Game {
   }
 
   get charge(): number {
-    return this.battery / this.level.battery
+    return this.battery / this.capacity
   }
 
   get remaining(): number {
@@ -127,7 +132,7 @@ export class Game {
   reset() {
     this.phase = 'playing'
     this.recharged = false
-    this.battery = this.level.battery
+    this.battery = this.capacity
     this.taken = this.level.stars.map(() => false)
     this.position.copy(this.level.start)
     this.path = []
@@ -147,7 +152,7 @@ export class Game {
   recharge() {
     if (this.phase !== 'lost' || this.recharged) return
     this.recharged = true
-    this.battery = this.level.battery * EMERGENCY
+    this.battery = this.capacity * EMERGENCY
     this.phase = 'playing'
     // Si se quedó junto a los terminales, le da tiempo a salir.
     this.beam?.rest()

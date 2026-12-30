@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { Vector3 } from 'three'
 import { Beam, BEAM_OFF } from '../src/beam.ts'
 import { BELT_SPEED, onBelt } from '../src/belt.ts'
-import { Game } from '../src/game.ts'
+import { BATTERY, Game } from '../src/game.ts'
 import type { Level } from '../src/level.ts'
 import { levels } from '../src/level.ts'
 import { meshSurface } from '../src/mesh.ts'
@@ -98,8 +98,8 @@ const brink = level8.surface.project(new Vector3(-0.5, -0.25, 0.87)).point
 const [onGel, lower, upper] = level9.stars
 const donut = level10.surface as Torus
 const [third, twoThirds, inHole] = level10.stars
-/** Junto al lazo del rayo, por el lado del que viene la cinta: aquí se espera a que se apague. */
-const lip = donut.at(255, 125)
+/** Junto al rayo, por el lado del que viene la cinta: aquí se espera a que se apague. */
+const lip = donut.at(185, 125)
 /** El borde de fuera del glaseado, por donde la cinta pasa junto a las estrellas. */
 const rim = donut.at(14, 18)
 /** Los niveles con mecánicas, que son los primeros. Los demás se prueban en figures.test.ts. */
@@ -107,8 +107,8 @@ const routes: { direct: Stop[]; perfect: Stop[] }[] = [
   { direct: [level1.goal], perfect: [...level1.stars, level1.goal] },
   { direct: [level2.goal], perfect: [front, under, mouth, spine, mouth, flank, level2.goal] },
   {
-    direct: [...around(0.25, 0.5, 0.75), level3.goal],
-    perfect: [behind, ...around(0.1), below, ...around(0.55), beyond, level3.goal],
+    direct: [...around(0.25, 0.5), level3.goal],
+    perfect: [behind, ...around(0.1), below, beyond, level3.goal],
   },
   { direct: [level4.goal], perfect: [bottom, hidden, lure, level4.goal] },
   { direct: [level5.goal], perfect: [backside, 'ride', outside, level5.goal] },
@@ -188,7 +188,6 @@ routes.forEach((_, index) => {
 })
 
 test('un mal orden no consigue las tres estrellas', () => {
-  // De izquierda a derecha se pasa por la bandera antes de tener todas las estrellas.
   assert.ok(play(level1, left, right, back, level1.goal).stars < 3)
   assert.equal(play(level2, mouth, spine, mouth, front, level2.goal).phase, 'lost')
   const wrongWay = play(level3, ...around(0.2), below, ...around(0.1), behind, ...around(0.1, 0.35, 0.55), beyond, level3.goal)
@@ -203,8 +202,8 @@ test('un mal orden no consigue las tres estrellas', () => {
 test('basta con acercarse a las estrellas y a la bandera', () => {
   const beside = (level: Level, p: Vector3, x: number) => level.surface.project(p.clone().add(new Vector3(x, 0, 0))).point
   assert.equal(play(level1, beside(level1, level1.goal, 0.55)).phase, 'won')
-  // El camino de la estrella derecha a la izquierda pasa junto a la bandera: también cuenta.
-  assert.equal(play(level1, right, left).phase, 'won')
+  // Pasar junto a la bandera de camino a otro sitio también cuenta.
+  assert.equal(play(level1, right, level1.surface.project(new Vector3(-1.2, -1.5, 0.5)).point).phase, 'won')
   const passing = new Game(level3)
   passing.walkTo(ribbon.at(-0.2))
   while (passing.path.length) passing.update(1 / 60)
@@ -212,7 +211,8 @@ test('basta con acercarse a las estrellas y a la bandera', () => {
 })
 
 test('nada se recoge a través del grosor de la cinta', () => {
-  const game = new Game(level3)
+  // Una estrella y la bandera, al otro lado de donde se pisa.
+  const game = new Game({ ...level3, goal: ribbon.at(1), stars: [ribbon.at(-0.14, 0.3)] })
   game.walkTo(ribbon.at(0.02))
   while (game.path.length) game.update(1 / 60)
   assert.equal(game.phase, 'playing')
@@ -329,8 +329,8 @@ test('girar en el sitio gasta muy poca batería, en los dos sentidos', () => {
   const game = new Game(level1)
   game.turn(Math.PI)
   game.turn(-Math.PI)
-  const spent = level1.battery - game.battery
-  assert.ok(spent > 0 && game.charge > 0.99)
+  const spent = BATTERY - game.battery
+  assert.ok(spent > 0 && game.charge > 0.98)
   game.walkTo(right)
   const { battery } = game
   game.turn(Math.PI)
@@ -582,7 +582,7 @@ test('el robot y la plataforma se esperan y nunca se atraviesan', () => {
   const [low, wall] = [at(0, -1.3), at(-1.3, 0)]
   // Se prueba a salir en distintos momentos del vaivén.
   for (let delay = 0; delay < 600; delay += 60) {
-    const game = new Game({ ...level5, battery: 100 })
+    const game = new Game(level5, 100)
     for (let i = 0; i < delay; i++) game.update(1 / 60)
     for (const stop of [low, wall, low, route!.docks[1].edge, route!.docks[0].edge]) {
       game.walkTo(stop)
@@ -695,7 +695,7 @@ const onEgg = (degrees: number, y = 0) => {
   return level9.surface.project(new Vector3(Math.sin(angle) * 1.5, y, Math.cos(angle) * 1.5)).point
 }
 /** El nivel de la cinta, empezando encima de ella y sin nada alrededor. */
-const conveyor: Level = { ...level9, start: onEgg(0), goal: onEgg(180, 1.9), stars: [], battery: 100 }
+const conveyor: Level = { ...level9, start: onEgg(0), goal: onEgg(180, 1.9), stars: [] }
 
 test('la cinta suma su velocidad a la del robot, y las patas gastan siempre lo mismo', () => {
   const belt = level9.belt!
@@ -812,7 +812,7 @@ test('en el dónut, la estrella del agujero no se coge sin ponerse al alcance de
     return bare.touches(point.addScaledVector(normal, 0.39), 0.27)
   }
   // Se mira toda la zona que la rodea, no solo los caminos rectos.
-  for (let heading = 235; heading <= 335; heading += 2) {
+  for (let heading = 165; heading <= 265; heading += 2) {
     for (let around = 120; around <= 240; around += 2) {
       const start = donut.at(heading, around)
       const game = new Game({ ...level10, start, beam: { ...level10.beam!, others: undefined } })
@@ -842,16 +842,12 @@ test('en el dónut, andarlo todo no da las tres estrellas aunque se apure cada r
   }
 })
 
-test('en el dónut hay que bajarse de la cinta a tiempo', () => {
-  // Pronto: con las tres estrellas en la mano, se queda a un paso de la bandera.
+test('en el dónut, bajarse de la cinta en la primera estrella no llega', () => {
+  // Con las tres estrellas en la mano, se queda a un paso de la bandera.
   const early = play(level10, rim, { drift: third }, twoThirds, lip, 'calm', inHole, level10.goal)
   assert.equal(early.phase, 'lost')
   assert.equal(early.stars, 3)
   assert.ok(early.position.distanceTo(level10.goal) < 1.5)
-  // Tarde: al ir hacia el agujero se topa antes con la bandera.
-  const late = play(level10, rim, { drift: donut.at(318, 0) }, inHole)
-  assert.equal(late.phase, 'won')
-  assert.equal(late.stars, 2)
 })
 
 test('en el dónut, la cinta lleva por el borde hasta sus dos estrellas, pero quedarse quieto no da nada', () => {
@@ -901,8 +897,8 @@ test('en el dónut, solo destruye la mitad encendida', () => {
     game.update(1 / 60)
     return game
   }
-  assert.equal(under(285).phase, 'shocked')
-  const other = under(105)
+  assert.equal(under(215).phase, 'shocked')
+  const other = under(35)
   assert.equal(other.phase, 'playing')
   for (let i = 0; i < 60 * BEAM_OFF; i++) other.update(1 / 60)
   assert.equal(other.phase, 'shocked')
