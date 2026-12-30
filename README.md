@@ -40,6 +40,8 @@ Para abrir un nivel concreto, añade su número a la dirección: `#2`. Funciona 
 
 Con `#debug` se abre el listado con todos los niveles desbloqueados. Es lo único que cambia: la batería se gasta y el progreso se guarda como siempre. `#debug/12` abre uno directamente.
 
+Con `#reset` se borra el progreso guardado en ese navegador y se empieza por el nivel 1. Sirve para probar de cero tras cambiar el orden de los niveles: lo guardado va por número de nivel y no se convierte.
+
 - `src/level.ts`: los niveles (forma, inicio, meta, estrellas y, si las hay, zonas de muerte, plataforma, agua, rayo y cinta).
 - `src/figures-11-25.ts` y `src/figures-26-50.ts`: los niveles 11 a 50, cada uno con su figura y todavía sin mecánicas. `src/figure.ts` los monta.
 - `src/sculpt.ts`: formas libres, hechas de piezas sencillas (bolas, tubos, huecos…) que se funden entre sí.

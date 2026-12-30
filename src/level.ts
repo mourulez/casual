@@ -235,7 +235,7 @@ const level10: Level = {
   view: [0.75, 0],
 }
 
-/** El progreso se guarda por número de nivel y no se convierte si cambia el orden: decidido así, para no complicar el código. */
+/** El progreso se guarda por número de nivel. Si cambia el orden no se convierte: se borra con `#reset`. */
 export const levels: Level[] = [
   level1, level2, level3, level4, level5, level6, level7, level8, level9, level10, ...figures11to25, ...figures26to50,
 ]

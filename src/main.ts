@@ -93,9 +93,14 @@ let paused = false
 
 /**
  * El nivel va en la dirección (…/#2): así se puede recargar o compartir sin perderlo, y probar cualquiera aunque
- * siga bloqueado en el listado. Sin número, se sigue por donde se iba.
+ * siga bloqueado en el listado. Sin número, se sigue por donde se iba. Con `#reset` se borra el progreso.
  */
 function levelFromAddress() {
+  if (location.hash === '#reset') {
+    progress.reset()
+    // Se quita de la dirección: recargar después no debe borrar otra vez.
+    history.replaceState(null, '', '#1')
+  }
   const [, flag, number] = /^#(debug)?\/?(\d*)$/.exec(location.hash) ?? []
   debug = Boolean(flag)
   const index = Number(number) - 1

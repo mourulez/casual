@@ -76,6 +76,13 @@ export class Progress {
     this.save()
   }
 
+  /** Borra todo, también las estrellas compradas. */
+  reset() {
+    this.best = []
+    this.bought = 0
+    this.save()
+  }
+
   private save() {
     try {
       this.storage?.setItem(KEY, JSON.stringify({ best: this.best, bought: this.bought }))
