@@ -803,20 +803,29 @@ test('el dónut se proyecta bien, y la cinta solo va por fuera', () => {
   }
 })
 
-test('en el dónut, a la estrella del agujero solo se llega cruzando el rayo, y dentro se espera a salvo', () => {
-  const { surface, beam } = level10
-  const finder = new PathFinder(surface, beam!.posts)
+test('en el dónut, la estrella del agujero no se coge sin ponerse al alcance del rayo', () => {
   const bare = new Game(level10).beam!
-  for (const heading of [0, 60, 120, 180, 230, 285, 340]) {
-    for (const around of [0, 90, 270]) {
-      const path = finder.find(donut.at(heading, around), inHole)
-      assert.ok(path.some((p) => bare.touches(surface.project(p).point.addScaledVector(surface.project(p).normal, 0.39), 0.27)))
+  const atRisk = (p: Vector3) => {
+    const { point, normal } = donut.project(p)
+    return bare.touches(point.addScaledVector(normal, 0.39), 0.27)
+  }
+  // Se mira toda la zona que la rodea, no solo los caminos rectos.
+  for (let heading = 235; heading <= 335; heading += 2) {
+    for (let around = 120; around <= 240; around += 2) {
+      const start = donut.at(heading, around)
+      const game = new Game({ ...level10, start, beam: { ...level10.beam!, others: undefined } })
+      game.beam!.rest()
+      game.walkTo(start)
+      game.update(1 / 60)
+      if (game.taken[2]) assert.ok(atRisk(start), `se coge a salvo desde ${heading}, ${around}`)
     }
   }
-  const game = play(level10, { drift: twoThirds }, twoThirds, lip, 'calm', inHole, 'calm')
-  for (let i = 0; i < 300; i++) game.update(1 / 60)
-  assert.equal(game.phase, 'playing')
+  // Y no basta con cogerla: hay que salir antes de que vuelva.
+  const game = play(level10, { drift: twoThirds }, twoThirds, lip, 'calm', inHole)
   assert.equal(game.stars, 3)
+  assert.equal(game.phase, 'playing')
+  for (let i = 0; i < 60 * BEAM_OFF; i++) game.update(1 / 60)
+  assert.equal(game.phase, 'shocked')
 })
 
 test('en el dónut, andarlo todo no da las tres estrellas aunque se apure cada recogida', () => {
@@ -872,9 +881,9 @@ test('en el dónut, las dos mitades del rayo se turnan y dan la misma calma', ()
 })
 
 test('en el dónut, solo destruye la mitad encendida', () => {
-  // En la boca del agujero, justo bajo cada mitad.
+  // En el fondo del agujero, justo bajo cada mitad.
   const under = (heading: number) => {
-    const game = new Game({ ...level10, start: donut.at(heading, 125) })
+    const game = new Game({ ...level10, start: donut.at(heading, 180), stars: [] })
     game.update(1 / 60)
     return game
   }

@@ -15,6 +15,8 @@ const ACCELERATION = 5
 const SNAP = 0.6
 /** Distancia a la que el robot recoge una estrella o toca la bandera: basta con que la alcance una pata. */
 const REACH = 0.45
+/** Las estrellas que están en la línea del rayo hay que ir a cogerlas: desde aquí, encendido, ya lo alcanza. */
+const REACH_IN_BEAM = 0.15
 /** Las patas delanteras tocan una zona de muerte antes que el cuerpo. */
 const FEET = 0.32
 const HAZARD_STEP = 0.03
@@ -42,6 +44,8 @@ export class Game {
   readonly position = new Vector3()
   phase: Phase = 'playing'
   battery = 0
+  /** Distancia a la que se coge cada estrella. */
+  private readonly reaches: number[]
   /** Estrellas ya recogidas. */
   taken: boolean[] = []
   /** Camino pendiente desde la posición actual. Vacío si está quieto. */
@@ -72,6 +76,7 @@ export class Game {
     this.level = level
     this.finder = new PathFinder(level.surface, level.beam?.posts)
     if (level.beam) this.beam = new Beam(level.beam)
+    this.reaches = level.stars.map((star) => (this.beam && this.touchesBeam(this.beam, star) ? REACH_IN_BEAM : REACH))
     if (level.platform) {
       this.platform = new Platform(level.platform)
       this.both = join(level.surface, this.platform)
@@ -191,6 +196,12 @@ export class Game {
     else if (!this.aboard && this.path.length) this.walk(dt)
     else if (!this.aboard && this.drift(dt)) this.arrive()
     if (this.phase === 'playing' && this.beam && this.inBeam(this.beam)) this.finish('shocked')
+  }
+
+  /** Si el recorrido del rayo, encendido o no, pasa por donde estaría el cuerpo sobre un punto de la forma. */
+  private touchesBeam(beam: Beam, at: Vector3): boolean {
+    const { point, normal } = this.level.surface.project(at)
+    return beam.touches(point.addScaledVector(normal, BODY_HEIGHT), SHOCK_GAP)
   }
 
   /** Si el rayo encendido alcanza el cuerpo. */
@@ -321,7 +332,7 @@ export class Game {
 
   private collect() {
     this.level.stars.forEach((star, i) => {
-      if (this.near(star, this.position, REACH)) this.taken[i] = true
+      if (this.near(star, this.position, this.reaches[i])) this.taken[i] = true
     })
   }
 

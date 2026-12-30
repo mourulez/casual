@@ -207,30 +207,24 @@ const level9: Level = {
 // Un dónut tumbado: la cinta da la vuelta por fuera y se aleja de la bandera, que está justo detrás del robot.
 const donut = new Torus(1.6, 0.72)
 
-/** Rumbo de los terminales, enfrentados: el lado de la estrella queda justo en medio de los dos. */
-const POSTS = [15, 195]
-/** Medio aro de rayo, de terminal a terminal, en la boca de arriba (55) o en la de abajo (-55) del agujero. */
-const halfRing = (from: number, mouth: number) =>
-  Array.from({ length: 33 }, (_, i) => donut.at(from + (180 * i) / 32, 180 - mouth, 0.27))
+/** Medio aro de rayo por el fondo del agujero, de terminal a terminal. */
+const halfRing = (from: number) => Array.from({ length: 33 }, (_, i) => donut.at(from + (180 * i) / 32, 180, 0.27))
 
 const level10: Level = {
   surface: donut,
   start: donut.at(10, 68),
   goal: donut.at(-45, 85),
   // Dos sobre la cinta, a un tercio y a dos tercios de la vuelta, más bien arriba: se cogen también yendo por ese borde.
-  // La otra, en el agujero, entre los dos aros de rayo.
+  // La otra, en el agujero, en la línea del rayo.
   stars: [donut.at(120, 14), donut.at(235, 14), donut.at(285, 180)],
   // Dejarse llevar por las dos de la cinta y bajar a la altura del agujero gasta unos 3,7. Bajarse tras la primera deja
   // al robot sin batería a un paso de la bandera, y andarlo todo pasa de 8,8. Quien se baja tarde se topa con la bandera
   // antes que con el agujero y gana sin la tercera.
   battery: 6.9,
   belt: new RingBelt(0, donut.ring + donut.tube, 0.5, 18, donut.ring),
-  // Un aro en cada boca del agujero. Lucen por mitades que se turnan: primero la de la estrella y luego la de enfrente.
-  beam: {
-    posts: POSTS.flatMap((heading) => [donut.at(heading, 125), donut.at(heading, -125)]),
-    arcs: [halfRing(195, 55), halfRing(195, -55)],
-    others: [halfRing(15, 55), halfRing(15, -55)],
-  },
+  // Un aro que pasa por la estrella del agujero, con los terminales enfrentados y ella en medio. Luce por mitades que se
+  // turnan: primero la de la estrella y luego la de enfrente.
+  beam: { posts: [donut.at(15, 180), donut.at(195, 180)], arcs: [halfRing(195)], others: [halfRing(15)] },
   view: [0.75, 0],
 }
 
