@@ -4,18 +4,6 @@ export const GROUP_SIZE = 5
 
 const KEY = 'casual.progress'
 
-/**
- * Versión del orden de los niveles. En la 2, la piscina entra como nivel 2 en lugar de la losa del 7, y los antiguos
- * 2 a 6 avanzan un puesto. Si se vuelve a cambiar el orden, hay que subirla y convertir lo guardado.
- */
-const ORDER = 2
-
-/** Lleva cada resultado al sitio nuevo de su nivel. La piscina hereda el de la losa, que enseñaba lo mismo: no se pierde ninguna estrella. */
-function reorder(best: (number | null)[]): (number | null)[] {
-  const old = Array.from({ length: Math.max(7, best.length) }, (_, i) => best[i] ?? null)
-  return [old[0], old[6], ...old.slice(1, 6), ...old.slice(7)]
-}
-
 export const groupOf = (index: number) => Math.floor(index / GROUP_SIZE)
 
 /** Color de cada grupo de cinco niveles: el de sus casillas en el listado y el del fondo al jugarlos. */
@@ -41,7 +29,6 @@ export class Progress {
       const saved = JSON.parse(storage?.getItem(KEY) ?? '{}')
       if (Array.isArray(saved?.best)) {
         this.best = saved.best.slice(0, TOTAL_LEVELS).map((n: unknown) => (isCount(n) ? Math.min(3, n) : null))
-        if (saved.order !== ORDER) this.best = reorder(this.best)
       }
       if (isCount(saved?.bought)) this.bought = saved.bought
     } catch (error) {
@@ -91,7 +78,7 @@ export class Progress {
 
   private save() {
     try {
-      this.storage?.setItem(KEY, JSON.stringify({ order: ORDER, best: this.best, bought: this.bought }))
+      this.storage?.setItem(KEY, JSON.stringify({ best: this.best, bought: this.bought }))
     } catch (error) {
       // Sin sitio o sin permiso se sigue jugando, pero el progreso se pierde al cerrar.
       console.warn('No se pudo guardar el progreso', error)
