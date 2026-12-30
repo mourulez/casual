@@ -269,7 +269,7 @@ export class Game {
     if (!belt) return 0
     const change = Number(onBelt(belt, this.position)) - this.grip
     this.grip += Math.sign(change) * Math.min(Math.abs(change), BELT_GRIP * dt)
-    return this.grip * BELT_SPEED * dt * belt.flow(this.position).dot(ahead)
+    return this.grip * BELT_SPEED * belt.pace(this.position) * dt * belt.flow(this.position).dot(ahead)
   }
 
   /** Va sobre la cinta sin caminar. */

@@ -99,7 +99,9 @@ const [onGel, lower, upper] = level9.stars
 const donut = level10.surface as Torus
 const [third, twoThirds, inHole] = level10.stars
 /** Junto al lazo del rayo, por el lado del que viene la cinta: aquí se espera a que se apague. */
-const lip = donut.at(250, 85)
+const lip = donut.at(255, 125)
+/** El borde de fuera del glaseado, por donde la cinta pasa junto a las estrellas. */
+const rim = donut.at(14, 18)
 /** Los niveles con mecánicas, que son los primeros. Los demás se prueban en figures.test.ts. */
 const routes: { direct: Stop[]; perfect: Stop[] }[] = [
   { direct: [level1.goal], perfect: [...level1.stars, level1.goal] },
@@ -114,7 +116,7 @@ const routes: { direct: Stop[]; perfect: Stop[] }[] = [
   { direct: [level7.goal], perfect: [beforeGel, dryEdge, overGel, behindEdge, level7.goal] },
   { direct: [brink, 'calm', level8.goal], perfect: [behindBall, brink, 'calm', visible, top, level8.goal] },
   { direct: [level9.goal], perfect: [{ drift: lower }, lower, { drift: upper }, upper, { drift: level9.goal }, level9.goal] },
-  { direct: [level10.goal], perfect: [{ drift: twoThirds }, twoThirds, lip, 'calm', inHole, level10.goal] },
+  { direct: [level10.goal], perfect: [rim, { drift: twoThirds }, lip, 'calm', inHole, level10.goal] },
 ]
 
 routes.forEach((_, index) => {
@@ -789,7 +791,7 @@ test('el huevo se proyecta bien', () => {
   }
 })
 
-test('el dónut se proyecta bien, y la cinta solo va por fuera', () => {
+test('el dónut se proyecta bien, y el glaseado solo cubre la mitad de arriba', () => {
   for (const { point, normal } of meshSurface(donut, 0.15).vertices) {
     for (const height of [-0.1, 0.2, 0.4]) {
       const on = donut.project(point.clone().addScaledVector(normal, height))
@@ -798,8 +800,8 @@ test('el dónut se proyecta bien, y la cinta solo va por fuera', () => {
     }
   }
   for (const heading of [0, 100, 200, 300]) {
-    assert.ok(onBelt(level10.belt!, donut.at(heading, 0)))
-    for (const around of [90, 180, 270]) assert.ok(!onBelt(level10.belt!, donut.at(heading, around)))
+    for (const around of [2, 90, 178]) assert.ok(onBelt(level10.belt!, donut.at(heading, around)))
+    for (const around of [-4, 184, 270]) assert.ok(!onBelt(level10.belt!, donut.at(heading, around)))
   }
 })
 
@@ -821,7 +823,7 @@ test('en el dónut, la estrella del agujero no se coge sin ponerse al alcance de
     }
   }
   // Y no basta con cogerla: hay que salir antes de que vuelva.
-  const game = play(level10, { drift: twoThirds }, twoThirds, lip, 'calm', inHole)
+  const game = play(level10, rim, { drift: twoThirds }, lip, 'calm', inHole)
   assert.equal(game.stars, 3)
   assert.equal(game.phase, 'playing')
   for (let i = 0; i < 60 * BEAM_OFF; i++) game.update(1 / 60)
@@ -842,23 +844,35 @@ test('en el dónut, andarlo todo no da las tres estrellas aunque se apure cada r
 
 test('en el dónut hay que bajarse de la cinta a tiempo', () => {
   // Pronto: con las tres estrellas en la mano, se queda a un paso de la bandera.
-  const early = play(level10, { drift: third }, twoThirds, lip, 'calm', inHole, level10.goal)
+  const early = play(level10, rim, { drift: third }, twoThirds, lip, 'calm', inHole, level10.goal)
   assert.equal(early.phase, 'lost')
   assert.equal(early.stars, 3)
   assert.ok(early.position.distanceTo(level10.goal) < 1.5)
   // Tarde: al ir hacia el agujero se topa antes con la bandera.
-  const late = play(level10, { drift: donut.at(310, 0) }, inHole)
+  const late = play(level10, rim, { drift: donut.at(318, 0) }, inHole)
   assert.equal(late.phase, 'won')
   assert.equal(late.stars, 2)
 })
 
-test('en el dónut, la cinta lleva hasta sus dos estrellas aunque se vaya por el borde de arriba', () => {
-  const start = donut.at(20, 43)
-  assert.ok(onBelt(level10.belt!, start))
-  const game = new Game({ ...level10, start })
-  for (let i = 0; i < 60 * 30; i++) game.update(1 / 60)
-  assert.deepEqual(game.taken, [true, true, false])
-  assert.equal(game.charge, 1)
+test('en el dónut, la cinta lleva por el borde hasta sus dos estrellas, pero quedarse quieto no da nada', () => {
+  const along = play(level10, rim, { drift: donut.at(250, 0) })
+  assert.deepEqual(along.taken, [true, true, false])
+  const still = new Game(level10)
+  for (let i = 0; i < 60 * 45; i++) still.update(1 / 60)
+  assert.equal(still.phase, 'playing')
+  assert.equal(still.stars, 0)
+  assert.equal(still.charge, 1)
+})
+
+test('el glaseado gira de una pieza: en el mismo tiempo se da la misma vuelta por dentro que por fuera', () => {
+  const laps = [20, 90, 150].map((around) => {
+    const game = new Game({ ...level10, start: donut.at(20, around), goal: donut.at(200, 270), stars: [], beam: undefined })
+    for (let i = 0; i < 30; i++) game.update(1 / 60)
+    const from = level10.belt!.lap(game.position)
+    for (let i = 0; i < 300; i++) game.update(1 / 60)
+    return level10.belt!.lap(game.position) - from
+  })
+  for (const lap of laps) assert.ok(Math.abs(lap - (BELT_SPEED * 5) / level10.belt!.length) < 1e-3)
 })
 
 test('en el dónut, las dos mitades del rayo se turnan y dan la misma calma', () => {

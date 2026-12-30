@@ -275,7 +275,7 @@ export class World {
       if (gel) paintWet(shader, gel.time)
     }
     // Sin esto, three.js reutilizaría el mismo programa para niveles con añadidos distintos.
-    material.customProgramCacheKey = () => `${Boolean(hazard)} ${belt?.length} ${belt?.halfWidth} ${belt?.waves} ${Boolean(gel)}`
+    material.customProgramCacheKey = () => `${Boolean(hazard)} ${belt?.length} ${belt?.halfWidth} ${belt?.waves} ${belt?.drip} ${Boolean(gel)}`
   }
 
   /** Lo que hay que subir un dibujo pegado a la forma para que la lava no lo tape. */

@@ -1,6 +1,6 @@
 import { Vector3 } from 'three'
 import type { BeamSetup } from './beam.ts'
-import { RingBelt } from './belt.ts'
+import { Frosting, RingBelt } from './belt.ts'
 import type { Belt } from './belt.ts'
 import { figures11to25 } from './figures-11-25.ts'
 import { figures26to50 } from './figures-26-50.ts'
@@ -204,7 +204,7 @@ const level9: Level = {
   view: [0.25, 0],
 }
 
-// Un dónut tumbado: la cinta da la vuelta por fuera y se aleja de la bandera, que está justo detrás del robot.
+// Un dónut tumbado y glaseado: la cinta cubre toda la mitad de arriba y se aleja de la bandera, que está justo detrás del robot.
 const donut = new Torus(1.6, 0.72)
 
 /** Medio aro de rayo por el fondo del agujero, de terminal a terminal. */
@@ -212,16 +212,15 @@ const halfRing = (from: number) => Array.from({ length: 33 }, (_, i) => donut.at
 
 const level10: Level = {
   surface: donut,
-  start: donut.at(10, 68),
+  start: donut.at(10, 45),
   goal: donut.at(-45, 85),
-  // Dos sobre la cinta, a un tercio y a dos tercios de la vuelta, más bien arriba: se cogen también yendo por ese borde.
-  // La otra, en el agujero, en la línea del rayo.
-  stars: [donut.at(120, 14), donut.at(235, 14), donut.at(285, 180)],
-  // Dejarse llevar por las dos de la cinta y bajar a la altura del agujero gasta unos 3,7. Bajarse tras la primera deja
-  // al robot sin batería a un paso de la bandera, y andarlo todo pasa de 8,8. Quien se baja tarde se topa con la bandera
-  // antes que con el agujero y gana sin la tercera.
-  battery: 6.9,
-  belt: new RingBelt(0, donut.ring + donut.tube, 0.5, 18, donut.ring),
+  // Dos en el borde de fuera del glaseado, a un tercio y a dos tercios de la vuelta: sin moverse de donde empieza, la cinta
+  // pasa de largo de todo. La otra, en el agujero, en la línea del rayo.
+  stars: [donut.at(120, 5), donut.at(235, 5), donut.at(285, 180)],
+  // Acercarse al borde, dejarse llevar por las dos y bajar al agujero gasta unos 3,3. Ir andando desde la primera pasa de
+  // 6,4 y deja al robot a un paso de la bandera; andarlo todo, de 8,5. Quien espera demasiado llega antes a la bandera.
+  battery: 6.3,
+  belt: new Frosting(donut, 18),
   // Un aro que pasa por la estrella del agujero, con los terminales enfrentados y ella en medio. Luce por mitades que se
   // turnan: primero la de la estrella y luego la de enfrente.
   beam: { posts: [donut.at(15, 180), donut.at(195, 180)], arcs: [halfRing(195)], others: [halfRing(15)] },
