@@ -64,3 +64,25 @@ test('un guardado estropeado o un navegador que no deja guardar no rompen el jue
   full.record(0, 3)
   assert.equal(full.total, 3)
 })
+
+test('lo guardado con el orden antiguo se lleva una sola vez al nuevo, sin perder estrellas', () => {
+  const storage = memory('{"best":[3,1,2,null,3,2,1,0,3],"bought":2}')
+  const progress = new Progress(storage)
+  // La losa del 7 pasa a la piscina del 2 y los antiguos 2 a 6 avanzan un puesto.
+  const now = (from: Progress) => Array.from({ length: 10 }, (_, i) => (from.passed(i) ? from.stars(i) : null))
+  const expected = [3, 1, 1, 2, null, 3, 2, 0, 3, null]
+  assert.deepEqual(now(progress), expected)
+  assert.equal(progress.total, 17)
+  progress.buyStar()
+  const again = new Progress(storage)
+  assert.deepEqual(now(again), expected)
+  assert.equal(again.total, 18)
+})
+
+test('quien iba por los primeros niveles conserva lo abierto y tiene la piscina por jugar', () => {
+  const progress = new Progress(memory('{"best":[3,2,1],"bought":0}'))
+  assert.equal(progress.total, 6)
+  assert.ok(progress.unlocked(1) && !progress.passed(1))
+  assert.ok(progress.passed(2) && progress.passed(3) && progress.unlocked(4) && !progress.unlocked(5))
+  assert.equal(progress.current(50), 1)
+})

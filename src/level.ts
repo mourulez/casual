@@ -235,7 +235,7 @@ const level10: Level = {
   view: [0.75, 0],
 }
 
-/** El progreso se guarda por número de nivel: cambiar el orden descoloca lo que cada jugador ya tiene. */
+/** El progreso se guarda por número de nivel: si cambia el orden, hay que convertir lo guardado (`ORDER` en progress.ts). */
 export const levels: Level[] = [
   level1, level2, level3, level4, level5, level6, level7, level8, level9, level10, ...figures11to25, ...figures26to50,
 ]
