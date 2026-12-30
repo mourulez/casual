@@ -81,10 +81,28 @@ const level2: Level = {
   view: [-0.3, 0],
 }
 
+// Gruesa para que los pies de un lado no toquen el otro. El aro es pequeño para que la vuelta entera quepa en la batería, y
+// la cinta, no muy ancha, para que el hueco deje ver la bandera.
+const ribbon = new Moebius(1.25, 0.75, 0.3, 0.14)
+
+const level3: Level = {
+  surface: ribbon,
+  start: ribbon.at(0),
+  // Justo debajo del inicio, al otro lado de la cinta: está a un paso, pero en medio hay lava. Se llega dando la vuelta.
+  goal: ribbon.at(1),
+  // La primera queda hacia atrás: quien no empieza por ella tiene que dar media vuelta y no llega con las tres.
+  stars: [ribbon.at(-0.08, 0.2), ribbon.at(0.36, -0.2), ribbon.at(0.72, 0.2)],
+  // La mejor ruta con las tres estrellas mide 8,9; dejar la primera para después pasa de 13. Atajar por la lava serían 2.
+  // Los laterales matan: no se puede atajar de un lado al otro.
+  hazard: (p) => ribbon.offCenter(p) - 0.62,
+  // De frente se ve todo de golpe: el robot arriba, la bandera colgando en el hueco y la lava entre los dos.
+  view: [0.05, 0.12],
+}
+
 // Los rincones en curva y el tamaño de los peldaños dejan sitio al cuerpo del robot.
 const staircase = stairs(3, 1.15, 0.9, 2.6)
 
-const level3: Level = {
+const level4: Level = {
   surface: staircase,
   start: on(staircase, -0.3, -0.45, 1.2),
   // En el lateral, al lado de la espalda: desde la última estrella parece que se llega cruzando la lava.
@@ -98,21 +116,6 @@ const level3: Level = {
     return Math.min(-1.6 - z, outsidePath, outsideEnd)
   },
   view: [0.5, -0.55],
-}
-
-// Ancha para que el robot pase holgado y gruesa para que los pies de un lado no toquen el otro.
-const ribbon = new Moebius(1.75, 0.95, 0.32, 0.14)
-
-const level4: Level = {
-  surface: ribbon,
-  start: ribbon.at(0),
-  // Pasada media vuelta, donde la cinta ya se ha retorcido: el camino más corto ataja por un lateral.
-  goal: ribbon.at(0.58),
-  // La primera queda hacia atrás: quien la deja para el final no llega. En orden, las tres y la bandera cuestan 8,7.
-  stars: [ribbon.at(-0.08, 0.28), ribbon.at(0.2, -0.28), ribbon.at(0.43, 0.28)],
-  // Los laterales matan: no se puede atajar de un lado al otro.
-  hazard: (p) => ribbon.offCenter(p) - 0.8,
-  view: [0.2, -0.45],
 }
 
 // El túnel sube de izquierda a derecha y deja sitio para que el robot quepa de pie.
