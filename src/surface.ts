@@ -334,7 +334,8 @@ export class Moebius implements Surface {
     let u = 0
     let v = 0
     // La torsión inclina las caras, así que el más cercano no está justo en el corte de `p`: se afina el ángulo.
-    for (let i = 0; i < 40; i++) {
+    // Casi siempre bastan unas pocas vueltas; junto a los cantos de un aro pequeño hacen falta más.
+    for (let i = 0; i < 200; i++) {
       const cos = Math.cos(angle)
       const sin = Math.sin(angle)
       const twist = twistAt(angle)

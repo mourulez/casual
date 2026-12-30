@@ -14,7 +14,7 @@ import { Block, PLATFORM_SIZE } from '../src/platform.ts'
 import { MESH_CELL, PLATFORM_CELL } from '../src/world.ts'
 
 const [level1, level2, level3, level4, level5, level6, level7, level8, level9, level10] = levels
-const ribbon = level4.surface as Moebius
+const ribbon = level3.surface as Moebius
 const drop = level5.surface as TunnelDrop
 
 /** Subirse a la plataforma y dejarse llevar hasta la parada del otro lado, esperar a que se apague el rayo o dejar que la cinta lo lleve hasta la altura de un punto. */
@@ -78,14 +78,14 @@ const play = (level: Level, ...stops: Stop[]) => follow(new Game(level), stops)
 const [right, back, left] = level1.stars
 
 /** En la escalera, la boca del pasillo que sube por la espalda y un lateral para rodearla. */
-const stair = (x: number, y: number, z: number) => level3.surface.project(new Vector3(x, y, z)).point
+const stair = (x: number, y: number, z: number) => level4.surface.project(new Vector3(x, y, z)).point
 const mouth = stair(0, -1.35, -1.3)
 const flank = stair(1.3, 0, -0.9)
-const [front, under, spine] = level3.stars
+const [front, under, spine] = level4.stars
 
 /** En la cinta hay que ir por etapas: el camino directo atajaría por un lateral. */
 const around = (...turns: number[]) => turns.map((turn) => ribbon.at(turn))
-const [behind, below, beyond] = level4.stars
+const [behind, below, beyond] = level3.stars
 const [lure, hidden, bottom] = level5.stars
 const [, backside, outside] = level6.stars
 const [sunken, near, far] = level7.stars
@@ -106,11 +106,11 @@ const rim = donut.at(14, 18)
 const routes: { direct: Stop[]; perfect: Stop[] }[] = [
   { direct: [level1.goal], perfect: [...level1.stars, level1.goal] },
   { direct: [level2.goal], perfect: [inGel, shore, topLeft, topRight, level2.goal] },
-  { direct: [level3.goal], perfect: [front, under, mouth, spine, mouth, flank, level3.goal] },
   {
-    direct: [...around(0.25, 0.5), level4.goal],
-    perfect: [behind, ...around(0.1), below, beyond, level4.goal],
+    direct: [...around(0.25, 0.5, 0.75), level3.goal],
+    perfect: [behind, ...around(0.14), below, ...around(0.54), beyond, level3.goal],
   },
+  { direct: [level4.goal], perfect: [front, under, mouth, spine, mouth, flank, level4.goal] },
   { direct: [level5.goal], perfect: [bottom, hidden, lure, level5.goal] },
   { direct: [level6.goal], perfect: [backside, 'ride', outside, level6.goal] },
   { direct: [level7.goal], perfect: [far, sunken, near, level7.goal] },
@@ -190,8 +190,8 @@ routes.forEach((_, index) => {
 
 test('un mal orden no consigue las tres estrellas', () => {
   assert.ok(play(level1, left, right, back, level1.goal).stars < 3)
-  assert.equal(play(level3, mouth, spine, mouth, front, level3.goal).phase, 'lost')
-  const wrongWay = play(level4, ...around(0.2), below, ...around(0.1), behind, ...around(0.1, 0.35, 0.55), beyond, level4.goal)
+  assert.equal(play(level4, mouth, spine, mouth, front, level4.goal).phase, 'lost')
+  const wrongWay = play(level3, ...around(0.2), below, ...around(0.17), behind, ...around(0.14, 0.36, 0.54), beyond, level3.goal)
   assert.equal(wrongWay.phase, 'lost')
   // En la gota solo sale a cuenta un orden de los seis.
   for (const order of [[lure, hidden, bottom], [lure, bottom, hidden], [hidden, lure, bottom], [hidden, bottom, lure], [bottom, lure, hidden]]) {
@@ -205,7 +205,7 @@ test('basta con acercarse a las estrellas y a la bandera', () => {
   assert.equal(play(level1, beside(level1, level1.goal, 0.55)).phase, 'won')
   // Pasar junto a la bandera de camino a otro sitio también cuenta.
   assert.equal(play(level1, right, level1.surface.project(new Vector3(-1.2, -1.5, 0.5)).point).phase, 'won')
-  const passing = new Game(level4)
+  const passing = new Game(level3)
   passing.walkTo(ribbon.at(-0.2))
   while (passing.path.length) passing.update(1 / 60)
   assert.equal(passing.taken[0], true)
@@ -213,7 +213,7 @@ test('basta con acercarse a las estrellas y a la bandera', () => {
 
 test('nada se recoge a través del grosor de la cinta', () => {
   // Una estrella y la bandera, al otro lado de donde se pisa.
-  const game = new Game({ ...level4, goal: ribbon.at(1), stars: [ribbon.at(-0.14, 0.3)] })
+  const game = new Game({ ...level3, goal: ribbon.at(1), stars: [ribbon.at(-0.14, 0.3)] })
   game.walkTo(ribbon.at(0.02))
   while (game.path.length) game.update(1 / 60)
   assert.equal(game.phase, 'playing')
@@ -227,7 +227,7 @@ test('nada se recoge a través del grosor de la cinta', () => {
 })
 
 test('la escalera se proyecta bien cerca de rincones y aristas', () => {
-  const { surface } = level3
+  const { surface } = level4
   for (const { point, normal } of meshSurface(surface, 0.15).vertices) {
     for (const height of [-0.1, 0.2, 0.4]) {
       const on = surface.project(point.clone().addScaledVector(normal, height))
@@ -284,28 +284,41 @@ test('el túnel es un atajo y la estrella más cercana es un cebo', () => {
   assert.ok(game.path.some((p) => drop.isInside(p)))
 })
 
+test('en la cinta, la bandera está a un paso por la lava y a una vuelta entera por el camino bueno', () => {
+  const finder = new PathFinder(ribbon)
+  const { start, goal } = level3
+  assert.ok(pathLength(finder.find(start, goal)) < BATTERY / 4)
+  // Por cualquiera de los dos sentidos se llega, pero ninguno pasa por las tres estrellas.
+  for (const way of [around(0.25, 0.5, 0.75), around(-0.25, -0.5, -0.75)]) {
+    const game = play(level3, ...way, goal)
+    assert.equal(game.phase, 'won')
+    assert.ok(game.stars < 3)
+    assert.ok(game.battery < BATTERY / 2)
+  }
+})
+
 test('atajar por el lateral de la cinta mata y reiniciar lo deshace', () => {
-  const game = play(level4, level4.goal)
+  const game = play(level3, level3.goal)
   assert.equal(game.phase, 'dead')
-  assert.ok(level4.hazard!(game.position) < 0, 'muere al tocar la zona con las patas, sin entrar en ella')
+  assert.ok(level3.hazard!(game.position) < 0, 'muere al tocar la zona con las patas, sin entrar en ella')
   game.reset()
   assert.equal(game.phase, 'playing')
   assert.equal(game.hazardAhead, Infinity)
 })
 
 test('de la estrella de la espalda solo se sale por donde se entra', () => {
-  const game = play(level3, mouth, spine)
+  const game = play(level4, mouth, spine)
   assert.equal(game.phase, 'playing')
   assert.equal(game.taken[2], true)
-  for (const exit of [level3.goal, flank, stair(-1.3, 0, -0.9)]) {
-    assert.equal(play(level3, mouth, spine, exit).phase, 'dead')
+  for (const exit of [level4.goal, flank, stair(-1.3, 0, -0.9)]) {
+    assert.equal(play(level4, mouth, spine, exit).phase, 'dead')
   }
-  assert.equal(play(level3, mouth, spine, mouth).phase, 'playing')
+  assert.equal(play(level4, mouth, spine, mouth).phase, 'playing')
 })
 
 test('cambiar de rumbo antes de la zona de muerte salva al robot', () => {
-  const game = new Game(level4)
-  game.walkTo(level4.goal)
+  const game = new Game(level3)
+  game.walkTo(level3.goal)
   assert.ok(game.hazardAhead < game.remaining)
   for (let i = 0; i < 15; i++) game.update(1 / 60)
   game.walkTo(ribbon.at(0.2))
