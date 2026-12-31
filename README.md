@@ -15,8 +15,9 @@ Juego 3D de una sola pantalla para móvil. Un robot de cuatro patas camina por t
 
 Con `#vuelo` se abre un nivel de prueba que no está en el listado ni cuenta para el progreso.
 
+- **Arrastra** y el planeta gira bajo el robot, que camina por él sin moverse del sitio. Aquí no se toca para caminar.
 - **Deja pulsado** y salen micromotores de las pezuñas: el robot sube mientras no levantes ni muevas el dedo, hasta un techo.
-- **Arrastra** en el aire y el planeta gira debajo de él, que planea despacio. El aro marca dónde va a caer, y se oscurece sobre la lava.
+- En el aire, arrastrar lo mueve igual, más deprisa, mientras planea. El aro marca dónde va a caer, y se oscurece sobre la lava.
 - Volver a dejar pulsado en el aire da otro empujón. La batería es el combustible: vuelve a llenarse al pisar suelo.
 
 ## Niveles y estrellas

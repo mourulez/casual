@@ -246,8 +246,8 @@ export class Robot {
     }
   }
 
-  /** La forma gira y él, en el aire, no. */
-  hover(turn: Quaternion) {
+  /** La forma gira bajo él, que sigue mirando adonde miraba. */
+  roam(turn: Quaternion) {
     this.up.applyQuaternion(turn)
     this.heading.applyQuaternion(turn)
   }

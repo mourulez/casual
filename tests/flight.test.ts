@@ -22,7 +22,7 @@ function flyTo(game: Game, to: Vector3, seconds = 1.2) {
   const steer = () => {
     const from = game.position.clone().normalize()
     const turn = new Quaternion().setFromUnitVectors(from, to.clone().normalize())
-    game.hover(new Quaternion().rotateTowards(turn, 1.8 * DT))
+    game.roam(new Quaternion().rotateTowards(turn, 1.8 * DT))
   }
   for (let i = 0; i < 600 && game.flight!.airborne; i++) run(game, DT, steer)
 }
@@ -50,15 +50,17 @@ test('nunca pasa del techo, y sin batería deja de empujar y planea hasta el sue
   assert.equal(game.battery, BATTERY)
 })
 
-test('en el aire no camina y en el suelo gira con la forma', () => {
+test('girar la forma lo hace caminar pegado al suelo, y tocarla no', () => {
   const game = new Game(flightTest)
-  const quarter = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), 0.5)
-  game.hover(quarter)
-  assert.ok(game.position.distanceTo(flightTest.start) < 1e-9)
-  game.thrust(true)
-  run(game, 0.6)
   game.walkTo(flightTest.goal)
   assert.equal(game.path.length, 0)
+  const step = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), 1.2 * DT)
+  run(game, 0.8, () => {
+    game.roam(step)
+    assert.ok(game.position.distanceTo(flightTest.surface.project(game.position).point) < 1e-6)
+  })
+  assert.ok(game.position.distanceTo(flightTest.start) > 1)
+  assert.equal(game.phase, 'playing')
 })
 
 test('se cruza la lava volando y se gana al aterrizar junto a la bandera', () => {
@@ -74,8 +76,8 @@ test('caer en la lava mata, y caminar hasta la bandera también', () => {
   flyTo(flown, lava)
   assert.equal(flown.phase, 'dead')
   const walked = new Game(flightTest)
-  walked.walkTo(flightTest.goal)
-  run(walked, 6)
+  const down = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), 1.2 * DT)
+  run(walked, 2, () => walked.roam(down))
   assert.equal(walked.phase, 'dead')
 })
 

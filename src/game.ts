@@ -24,7 +24,7 @@ const REACH_IN_BEAM = 0.15
 /** Las patas delanteras tocan una zona de muerte antes que el cuerpo. */
 const FEET = 0.32
 const HAZARD_STEP = 0.03
-/** Al aterrizar en la orilla de una zona de muerte se perdona esto. */
+/** Donde se vuela, en la orilla de una zona de muerte se perdona esto. */
 const SHORE = 0.06
 /** Altura del centro del cuerpo del robot y hueco que necesita alrededor. */
 const BODY_HEIGHT = 0.39
@@ -170,16 +170,17 @@ export class Game {
   thrust(on: boolean) {
     if (!this.flight || (on && this.phase !== 'playing')) return
     this.flight.hold(on)
-    if (on) this.setPath([], false)
   }
 
-  /** La forma ha girado bajo el robot, que en el aire no va con ella. `turn`: lo que gira él respecto a la forma. */
-  hover(turn: Quaternion) {
-    if (this.phase === 'playing' && this.flight?.airborne) this.position.applyQuaternion(turn)
+  /** La forma ha girado bajo el robot, que camina o vuela sin moverse del sitio. `turn`: lo que gira él respecto a la forma. */
+  roam(turn: Quaternion) {
+    if (this.phase !== 'playing' || !this.flight) return
+    this.position.applyQuaternion(turn)
+    if (!this.flight.airborne) this.position.copy(this.level.surface.project(this.position).point)
   }
 
   walkTo(target: Vector3) {
-    if (this.phase !== 'playing' || this.flight?.active) return
+    if (this.phase !== 'playing' || this.flight) return
     const pending = [this.level.goal, ...this.level.stars.filter((_, i) => !this.taken[i])]
     const snap = pending
       .filter((p) => this.near(p, target, SNAP))
@@ -218,7 +219,7 @@ export class Game {
     if (this.phase !== 'playing') return
     if (this.flight) {
       this.fly(this.flight, dt)
-      if (this.phase !== 'playing' || this.flight.active) return
+      return
     }
     if (this.platform) this.updatePlatform(this.platform, dt)
     if (this.crossing) this.cross(dt)
@@ -229,10 +230,9 @@ export class Game {
 
   private fly(flight: Flight, dt: number) {
     const { surface, hazard, goal } = this.level
-    const wasAirborne = flight.airborne
     this.battery = flight.update(dt, this.position, surface.project(this.position), this.battery, this.capacity)
-    if (!wasAirborne || flight.airborne) return
-    this.speed = 0
+    if (flight.airborne) return
+    // Andando y al aterrizar cuenta lo mismo.
     if (hazard && hazard(this.position) > SHORE) this.finish('dead')
     else if (this.near(goal, this.position, REACH)) this.finish('won')
     else this.collect()

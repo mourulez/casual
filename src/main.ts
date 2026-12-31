@@ -52,12 +52,12 @@ let debug = false
 /** Con `#vuelo` se juega el nivel de prueba del vuelo, que no está en el listado ni cuenta para el progreso. */
 let trial = false
 const TRIAL_SKY = '#8fc3ea'
-/** Mientras vuela, la vista se acomoda para verlo de frente y algo de perfil: así se aprecia la altura. */
+/** Donde girar la forma mueve al robot, él se queda aquí: de frente y algo de perfil, para apreciar la altura. */
 const FLIGHT_VIEW = new Vector3(0, Math.sin(0.72), Math.cos(0.72))
 /** Hasta dónde llega el robot en lo alto del vuelo, medido desde el centro de la pantalla. */
 const FLIGHT_TOP = 3.2
 const GROUND_HINT = $('#hint').innerHTML
-const FLIGHT_HINT = 'Deja pulsado para despegar.<br />En el aire, arrastra para girar el planeta y elegir dónde caer.'
+const FLIGHT_HINT = 'Arrastra el planeta para que el robot camine.<br />Deja pulsado para despegar y sigue arrastrando para volar.'
 let levelIndex = levelFromAddress()
 let { game, world, robot, ghost } = build()
 
@@ -74,13 +74,13 @@ const controls = new Controls(renderer.domElement, pivot, (x, y) => {
   }
   const touched = hit && (hit.object === world.platform ? 'platform' : world.object.worldToLocal(hit.point))
   const target = pickPending(x, y, hit ? FINGER_ON_SHAPE : FINGER_OUTSIDE) ?? touched
-  if (!target || game.phase !== 'playing') return
+  if (game.flight || !target || game.phase !== 'playing') return
   if (target === game.level.goal) world.nudgeFlag(NUDGE.clone().transformDirection(world.object.matrixWorld.clone().invert()))
   if (target === 'platform') game.board()
   else game.walkTo(target)
   if (game.path.length) world.showPath(game.path, game.hazardAhead)
   else world.hidePath()
-  if (!trial) $('#hint').classList.add('off')
+  $('#hint').classList.add('off')
 }, (on) => {
   if (on && (game.phase !== 'playing' || paused)) return
   game.thrust(on)
@@ -186,7 +186,7 @@ function openPanel(kind: PanelKind) {
   const won = kind === 'won'
   $('#panel h1').textContent = { pause: 'Pausa', won: trial ? '¡Aterrizaje perfecto!' : '¡Nivel superado!', lost: '¡Sin batería!', dead: '¡Achicharrado!', shocked: '¡Electrocutado!' }[kind]
   const advice = {
-    dead: trial ? 'Has caído en la lava. El aro marca dónde vas a aterrizar.' : 'La lava mata. Si se enciende al marcar el camino, toca otro sitio antes de que llegue.',
+    dead: trial ? 'La lava mata. Crúzala volando: el aro marca dónde vas a aterrizar.' : 'La lava mata. Si se enciende al marcar el camino, toca otro sitio antes de que llegue.',
     shocked: 'El rayo va y viene. Espera cerca y cruza en cuanto se apague.',
   }
   const destroyed = kind === 'dead' || kind === 'shocked'
@@ -294,8 +294,13 @@ function restart() {
   world.reset()
   pivot.rotation.set(...game.level.view, 0)
   controls.stop()
-  controls.heavy = false
-  controls.holdable = Boolean(game.flight)
+  controls.drive = null
+  controls.axis.set(0, 1, 0)
+  if (game.flight) {
+    // De lado, el suelo que pisa pasa recto bajo él, sin hacerlo pivotar.
+    controls.axis.set(0, FLIGHT_VIEW.z, -FLIGHT_VIEW.y)
+    face(1)
+  }
   lastTurn.copy(pivot.quaternion)
   $('#hint').innerHTML = trial ? FLIGHT_HINT : GROUND_HINT
   document.body.classList.remove('dark')
@@ -358,7 +363,7 @@ function update(dt: number) {
   const flown = game.position.clone().sub(before)
   const look = game.ahead
     ? game.ahead.clone().sub(game.position)
-    : game.flight?.airborne && flown.length() > 0.5 * dt && game.flight.height > 0.1
+    : game.flight && flown.projectOnPlane(game.footing.project(game.position).normal).length() > 0.25 * dt
     ? flown
     : world.object.worldToLocal(camera.position.clone()).sub(game.position)
   robot.surface = game.footing
@@ -381,17 +386,22 @@ function update(dt: number) {
   updateBattery()
 }
 
-/** Un paso del vuelo: la forma gira bajo el robot, la vista lo sigue y los motores echan humo. */
+/** Gira a la vez la forma y el robot para dejarlo en su sitio de la pantalla: no cambia dónde está, solo cómo se ve. */
+function face(ease: number) {
+  const seen = game.position.clone().applyQuaternion(pivot.quaternion).normalize()
+  const turn = new Quaternion().setFromUnitVectors(seen, FLIGHT_VIEW)
+  pivot.quaternion.premultiply(new Quaternion().slerp(turn, ease)).normalize()
+}
+
+/** Un paso donde girar la forma mueve al robot: camina o vuela sobre ella, y los motores echan humo. */
 function fly(dt: number) {
   const flight = game.flight!
-  const { airborne, active } = flight
-  if (airborne && game.phase === 'playing') {
+  const { airborne } = flight
+  if (game.phase === 'playing') {
     const turn = pivot.quaternion.clone().invert().multiply(lastTurn)
-    game.hover(turn)
-    robot.hover(turn)
-    // Gira a la vez la forma y el robot: no cambia dónde está, solo cómo se ve.
-    const seen = game.position.clone().applyQuaternion(pivot.quaternion).normalize()
-    pivot.quaternion.premultiply(new Quaternion().slerp(new Quaternion().setFromUnitVectors(seen, FLIGHT_VIEW), 1 - Math.exp(-3 * dt))).normalize()
+    game.roam(turn)
+    robot.roam(turn)
+    face(1 - Math.exp(-8 * dt))
   }
   game.update(dt)
   const ground = game.footing.project(game.position)
@@ -404,12 +414,12 @@ function fly(dt: number) {
     world.puff(ground, 0.9)
   }
   if (flight.airborne) world.showLanding(ground.point, flight.height)
-  else if (active) world.hideLanding()
+  else world.hideLanding()
   if (flight.airborne && flight.thrusting) world.exhaust(dt, game.position, ground.normal)
   robot.airborne = flight.airborne
   robot.thrusting = flight.thrusting
   robot.falling = flight.airborne && !flight.thrusting && flight.speed <= 0 ? flight.height : Infinity
-  controls.heavy = flight.airborne
+  controls.drive = game.phase !== 'playing' ? null : flight.airborne ? 'fly' : 'walk'
   lastTurn.copy(pivot.quaternion)
 }
 

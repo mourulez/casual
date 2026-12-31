@@ -40,7 +40,7 @@ export interface Level {
   beam?: BeamSetup
   /** Cinta transportadora: suma su velocidad a la del robot, también cuando está parado. */
   belt?: Belt
-  /** El robot puede despegar al dejar pulsado y planear mientras se gira la forma. La batería se recupera al pisar suelo. */
+  /** No se toca para caminar: girar la forma mueve al robot, andando o por el aire, y dejar pulsado lo hace despegar. La batería se recupera al pisar suelo. */
   flight?: boolean
   /** Giro inicial de la forma (inclinación y rumbo). */
   view: [number, number]
