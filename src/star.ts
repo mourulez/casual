@@ -17,20 +17,20 @@ export class Star {
     new MeshStandardMaterial({ color: '#ffc93d', roughness: 0.35, emissive: '#ff9d00', emissiveIntensity: 0.35 }),
   )
   taken = false
-  /** Aro del suelo; se desvanece al recogerla. */
-  ring?: Mesh<BufferGeometry, MeshBasicMaterial>
-  /** Punto de la superficie sobre el que flota. */
-  readonly point: Vector3
 
+  /** Punto de la superficie sobre el que flota. */
+  private readonly point: Vector3
   private readonly normal: Vector3
+  /** Aro del suelo; se desvanece al recogerla. */
+  private readonly ring: Mesh<BufferGeometry, MeshBasicMaterial>
   private time = 0
   /** Progreso de la recogida, de 0 a 1. */
   private collected = 0
 
-  constructor(point: Vector3, normal: Vector3) {
+  constructor(point: Vector3, normal: Vector3, ring: Mesh<BufferGeometry, MeshBasicMaterial>) {
     this.point = point
     this.normal = normal
-    this.mesh.castShadow = true
+    this.ring = ring
     this.update(0, point, normal)
   }
 
@@ -46,10 +46,8 @@ export class Star {
     const t = this.collected
     const { mesh } = this
     mesh.visible = t < 1
-    if (this.ring) {
-      this.ring.visible = t < 0.5
-      this.ring.material.opacity = 1 - MathUtils.smoothstep(t, 0, 0.5)
-    }
+    this.ring.visible = t < 0.5
+    this.ring.material.opacity = 1 - MathUtils.smoothstep(t, 0, 0.5)
     if (!mesh.visible) return
     const flight = MathUtils.smoothstep(t, 0, 0.6)
     const hover = HEIGHT + Math.sin(this.time * 2.2) * 0.03

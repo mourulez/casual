@@ -4,12 +4,12 @@ import {
 } from 'three'
 import type { Object3D, PerspectiveCamera, WebGLRenderer } from 'three'
 
-/** Grosor de la línea (blanca, como el camino marcado: se lee también sobre la lava), en píxeles de la página. */
+/** Grosor de la línea, en píxeles de la página. */
 const WIDTH = 2.5
 /** Lo que tiene que quedar por detrás de otra cosa para darse por oculto: un pie apoyado puede hundirse una pizca. */
 const MARGIN = 0.1
-/** Tras lo opaco y el fondo del agua (1), y antes de la superficie del agua (2), que así también lo refracta. */
-const ORDER = 1.1
+/** La línea va después de todo lo demás, también de las llamas de los motores. */
+const ORDER = 2
 /** Radio que abarca cualquier pieza desde su centro. */
 const REACH = 0.36
 

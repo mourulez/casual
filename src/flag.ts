@@ -1,4 +1,7 @@
-import { CapsuleGeometry, DoubleSide, Group, Mesh, MeshStandardMaterial, PlaneGeometry, Quaternion, Vector3 } from 'three'
+import {
+  CapsuleGeometry, DataTexture, DoubleSide, Group, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshStandardMaterial, PlaneGeometry, Quaternion,
+  SRGBColorSpace, Vector3,
+} from 'three'
 import type { BufferAttribute, BufferGeometry } from 'three'
 
 const Y = new Vector3(0, 1, 0)
@@ -7,6 +10,8 @@ const HEIGHT = 0.98
 const POLE_RADIUS = 0.018
 const CLOTH_WIDTH = 0.46
 const CLOTH_HEIGHT = 0.3
+/** Cuadros de la tela a lo ancho y a lo alto: con sus medidas salen cuadrados. */
+const CHECKS = [6, 4]
 /** Rigidez y freno del palo: vibra unas cuantas veces antes de pararse. */
 const STIFFNESS = 95
 const DAMPING = 2.4
@@ -17,11 +22,9 @@ const LIFT = 0.2
 /** El viento sopla siempre hacia la derecha de la pantalla: la tela se ve bien se gire como se gire la forma. */
 const WIND = new Vector3(1, 0, 0.3).normalize()
 
-/** Bandera de la meta. El palo es flexible, como los de golf; todo se mueve por código. */
+/** Bandera a cuadros de la meta. El palo es flexible, como los de golf; todo se mueve por código. */
 export class Flag {
   readonly object = new Group()
-  /** Puntos de la bandera que se pueden tocar con el dedo, en las coordenadas de `object`. */
-  readonly handles = [new Vector3(), new Vector3()]
   private readonly pole: Mesh<BufferGeometry, MeshStandardMaterial>
   private readonly poleRest: BufferAttribute
   private readonly cloth: Mesh<PlaneGeometry, MeshStandardMaterial>
@@ -47,11 +50,10 @@ export class Flag {
     this.poleRest = pole.attributes.position.clone() as BufferAttribute
     const cloth = new PlaneGeometry(1, 1, 20, 8).translate(0.5, -0.5, 0)
     this.cloth = new Mesh(cloth, new MeshStandardMaterial({
-      color: '#ffffff', roughness: 0.8, side: DoubleSide, emissive: '#ffffff', emissiveIntensity: 0.18,
+      map: checkers, roughness: 0.8, side: DoubleSide, emissive: '#ffffff', emissiveMap: checkers, emissiveIntensity: 0.4,
     }))
     this.clothRest = cloth.attributes.position.clone() as BufferAttribute
     for (const mesh of [this.pole, this.cloth]) {
-      mesh.castShadow = true
       mesh.frustumCulled = false
       this.object.add(mesh)
     }
@@ -67,20 +69,11 @@ export class Flag {
     this.lastTip = undefined
   }
 
-  /** Empuja la punta. `push` va en las coordenadas de la forma, como la posición de la bandera. */
-  hit(push: Vector3) {
-    this.speed.add(this.flatten(push))
-  }
-
-  /** El robot, que está en `robot`, choca con el palo. */
+  /** El robot, que está en `robot`, choca con el palo: se dobla hacia el otro lado y vuelve. */
   celebrate(robot: Vector3) {
     this.excited = true
-    this.speed.add(this.flatten(this.object.position.clone().sub(robot)).setLength(5))
-  }
-
-  /** Pasa una dirección de la forma al plano del suelo de la bandera. */
-  private flatten(direction: Vector3): Vector3 {
-    return direction.clone().applyQuaternion(this.object.quaternion.clone().invert()).setY(0)
+    const away = this.object.position.clone().sub(robot).applyQuaternion(this.object.quaternion.clone().invert())
+    this.speed.add(away.setY(0).setLength(5))
   }
 
   update(dt: number) {
@@ -147,8 +140,27 @@ export class Flag {
     }
     cloth.needsUpdate = true
     this.cloth.geometry.computeVertexNormals()
-
-    this.handles[0].copy(this.along(HEIGHT - CLOTH_HEIGHT / 2)).addScaledVector(this.flow, CLOTH_WIDTH / 2)
-    this.handles[1].copy(this.along(HEIGHT * 0.45))
   }
+}
+
+/** Lo que mide cada cuadro en la textura: de sobra para que sus bordes salgan nítidos. */
+const CHECK_PIXELS = 32
+/** La comparten todas las banderas. */
+const checkers = checkerTexture()
+
+function checkerTexture(): DataTexture {
+  const [width, height] = CHECKS.map((count) => count * CHECK_PIXELS)
+  const data = new Uint8Array(width * height * 4)
+  for (let i = 0; i < width * height; i++) {
+    const dark = (Math.floor((i % width) / CHECK_PIXELS) + Math.floor(i / width / CHECK_PIXELS)) % 2
+    data.set(dark ? [21, 24, 31, 255] : [255, 255, 255, 255], i * 4)
+  }
+  const texture = new DataTexture(data, width, height)
+  texture.colorSpace = SRGBColorSpace
+  texture.magFilter = LinearFilter
+  texture.minFilter = LinearMipmapLinearFilter
+  texture.generateMipmaps = true
+  texture.anisotropy = 4
+  texture.needsUpdate = true
+  return texture
 }

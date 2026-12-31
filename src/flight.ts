@@ -21,9 +21,9 @@ const BRAKE = 120
 const FALL = 3.7
 /** Si algo lo ha empujado por encima de su tope, vuelve a él así de despacio. */
 const SINK = 1.2
-/** Batería por segundo con los motores a tope, y la que recupera por segundo al pisar suelo. */
-const BURN = 3.2
-const REFILL = 5
+/** Parte de la batería que gastan los motores por segundo, y la que se recupera por segundo al pisar. */
+const BURN = 0.32
+const REFILL = 0.5
 
 /** Con más pendiente que esto no se puede aterrizar. */
 const LEVEL = 0.35
@@ -44,13 +44,15 @@ export function below(surface: Surface, p: Vector3, up: Vector3): SurfacePoint {
   return surface.project(p)
 }
 
-/** Vuelo del robot: subir mientras se mantiene pulsado y planear después. La forma gira debajo de él. */
+/** Vuelo del robot: sube mientras se mantiene pulsado y quede batería, y después cae. */
 export class Flight {
   /** Tiene las patas en el aire. */
   airborne = false
   /** Velocidad hacia arriba. */
   speed = 0
   height = 0
+  /** De 0 a 1. Solo la gastan los motores. */
+  battery = 1
   /** Hasta dónde puede subir en este vuelo, medido desde el planeta. */
   private limit = CEILING
   /** Segundos con los motores a tope; negativo mientras salen y nada si están apagados. */
@@ -62,15 +64,11 @@ export class Flight {
     return this.burning !== null
   }
 
-  /** Volando o a punto: no puede caminar. */
-  get active(): boolean {
-    return this.airborne || this.thrusting
-  }
-
   reset() {
     this.airborne = false
     this.speed = 0
     this.height = 0
+    this.battery = 1
     this.burning = null
     this.held = false
   }
@@ -82,7 +80,7 @@ export class Flight {
     this.burning = null
   }
 
-  /** Se ha agarrado a una pared: apaga los motores aunque siga pulsado. */
+  /** Se queda donde está: apaga los motores aunque siga pulsado. */
   land() {
     this.airborne = false
     this.speed = 0
@@ -107,19 +105,22 @@ export class Flight {
     if (on && this.burning === null) this.burning = this.airborne ? 0 : -WARM_UP
   }
 
-  /** Mueve `position` y devuelve la batería que queda. `ground`: lo que tiene debajo; `up`, hacia arriba; `altitude`, lo que se ha alejado del planeta, sin contar lo que tenga encima. */
-  update(dt: number, position: Vector3, { point }: SurfacePoint, up: Vector3, altitude: number, battery: number, full: number): number {
+  /** Mueve `position`. `ground`: lo que tiene debajo; `up`, hacia arriba; `altitude`, lo que se ha alejado del planeta, sin contar lo que tenga encima. */
+  update(dt: number, position: Vector3, { point }: SurfacePoint, up: Vector3, altitude: number) {
     if (!this.airborne) this.limit = altitude + CEILING
     if (this.burning !== null) {
       this.burning += dt
       if (this.burning >= 0) {
         if (!this.airborne) this.speed = KICK
         this.airborne = true
-        battery = Math.max(0, battery - BURN * dt)
-        if (battery === 0 || (!this.held && this.burning > MIN_BURN)) this.burning = null
+        this.battery = Math.max(0, this.battery - BURN * dt)
+        if (this.battery === 0 || (!this.held && this.burning > MIN_BURN)) this.burning = null
       }
     }
-    if (!this.airborne) return Math.min(full, battery + REFILL * dt)
+    if (!this.airborne) {
+      this.battery = Math.min(1, this.battery + REFILL * dt)
+      return
+    }
 
     const height = position.clone().sub(point).dot(up)
     if (this.thrusting) {
@@ -142,6 +143,5 @@ export class Flight {
     } else {
       position.addScaledVector(up, this.speed * dt)
     }
-    return battery
   }
 }

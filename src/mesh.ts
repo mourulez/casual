@@ -2,7 +2,7 @@ import { Vector3 } from 'three'
 import { signedDistance } from './surface.ts'
 import type { Surface, SurfacePoint } from './surface.ts'
 
-export interface SurfaceMesh {
+interface SurfaceMesh {
   vertices: SurfacePoint[]
   /** Índices de cada cuadrilátero, en sentido antihorario visto desde fuera. */
   quads: [number, number, number, number][]
@@ -16,10 +16,8 @@ const CAUTION = 1.6
 /**
  * Cubre de cuadriláteros cualquier forma, también con entrantes («surface nets»): pone un vértice
  * en cada celda de una rejilla 3D que corta la superficie y une los de las celdas vecinas.
- *
- * `skim` se salta lo que queda lejos de la superficie: para formas grandes, si su distancia es de fiar.
  */
-export function meshSurface(surface: Surface, cell: number, skim = false): SurfaceMesh {
+export function meshSurface(surface: Surface, cell: number): SurfaceMesh {
   const size = surface.half.toArray().map((half) => Math.ceil((half * 2) / cell) + 3)
   const [sx, sy, sz] = size
   const stride = [1, sx, sx * sy]
@@ -34,7 +32,7 @@ export function meshSurface(surface: Surface, cell: number, skim = false): Surfa
     for (let by = 0; by < sy; by += BLOCK) {
       for (let bx = 0; bx < sx; bx += BLOCK) {
         const around = signedDistance(surface, corner(bx + middle, by + middle, bz + middle))
-        const skip = skim && Math.abs(around) > far
+        const skip = Math.abs(around) > far
         for (let z = bz; z < Math.min(sz, bz + BLOCK); z++) {
           for (let y = by; y < Math.min(sy, by + BLOCK); y++) {
             for (let x = bx; x < Math.min(sx, bx + BLOCK); x++) {

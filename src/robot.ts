@@ -36,9 +36,8 @@ export const PAINT = {
   gasket: { color: '#15181f', roughness: 0.9 },
 }
 export const BODY_HEIGHT = 0.29 * SIZE
-const SLEEP_HEIGHT = 0.2 * SIZE
 /** Hueco mínimo entre el centro del cuerpo y cualquier pared. */
-export const BODY_CLEARANCE = 0.25 * SIZE
+const BODY_CLEARANCE = 0.25 * SIZE
 /** Agachado, el cuerpo puede acercarse más. */
 const BODY_LOW = 0.2 * SIZE
 const NUDGE_SPEED = 20
@@ -54,13 +53,6 @@ const STEP_LIFT = 0.13
 
 /** Segundos que tardan en cerrarse o en abrirse las cortinas de los dibujos de la cara. */
 const LID_TIME = 0.11
-/** Al morir tiembla un momento y después sale despedido. */
-const SHOCK_TIME = 0.35
-const FLIGHT_TIME = 0.9
-/** El rayo lo sacude un poco más y luego salta en pedazos. */
-const JOLT_TIME = 0.5
-const BURST_TIME = 0.8
-
 /** Lo que un pie busca apoyo hacia arriba y hacia abajo. */
 const FOOT_SEARCH = 0.42
 /** Pisa las paredes algo más abajo de donde topa con ellas. */
@@ -92,16 +84,6 @@ const LEG_REACH = (THIGH + SHIN) * 0.985
 /** Sitio que necesita la tobera entre el pie y el suelo. */
 const JET_ROOM = 0.07
 
-export type Mood = 'normal' | 'asleep' | 'happy' | 'dead' | 'shocked'
-/** Trozo suelto cuando el rayo lo destruye. */
-interface Piece {
-  part: Object3D
-  from: Vector3
-  size: Vector3
-  velocity: Vector3
-  spin: Vector3
-}
-
 interface Leg {
   /** Dirección de la pata respecto al cuerpo (z = delante). */
   side: Vector3
@@ -119,7 +101,7 @@ interface Leg {
   knee: Mesh
   thigh: Mesh
   shin: Mesh
-  jet?: Jet
+  jet: Jet
   /** En el aire, el pie respecto al cuerpo (y = arriba) y su velocidad. */
   hang: Vector3
   swing: Vector3
@@ -130,39 +112,29 @@ export class Robot {
   readonly object = new Group()
   /** Punto de la superficie sobre el que está el cuerpo. */
   readonly position = new Vector3()
-  mood: Mood = 'normal'
-  /** Cara fija, para los retratos; si no hay, depende del ánimo. */
-  face?: Face
+  /** Ha ganado: da vueltas y brinca con los ojos entornados. */
+  happy = false
+  /** Lo que se ve en su cara. */
+  face: Face = 'eyes'
   /** Balanceo del cuerpo sobre las patas, para los retratos. */
   readonly sway = new Euler()
   /** Carga de 0 a 1; se ve en el color de los ojos. */
   charge = 1
-  /** Va directo a una zona de muerte: los pies dejan de esquivarla. */
-  doomed = false
-  /** Está bajo el agua: flota y se mece. */
-  wading = false
   /** Los micromotores empujan, o están a punto. */
   thrusting = false
   airborne = false
   /** Altura a la que planea hacia el suelo; infinita si está subiendo. */
   falling = Infinity
-  /** Radianes que ha girado sobre sí mismo para mirar en la última actualización. */
-  turned = 0
 
-  /** Lo que pisa: la forma o una plataforma. */
-  surface: Surface
+  /** Lo que pisa. */
+  private readonly surface: Surface
   /** En el aire, la gravedad tira hacia aquí. */
   private readonly core: Surface
-  /** Mantiene el cuerpo a la altura media de los pies en vez de seguir cada canto. */
-  private readonly steady: boolean
-  /** Anda también por paredes y techos. */
-  private readonly grip: boolean
   /** Lo mismo que pisa con las esquinas en curva, para inclinarse poco a poco. */
-  private readonly path?: Surface
+  private readonly path: Surface
   /** Altura media del corro de los pies respecto al punto que pisa, y la que ya ha tomado el cuerpo. */
   private midLevel = 0
   private level = 0
-  private readonly hazard: Level['hazard']
   private readonly body = new Group()
   private readonly screen = new Screen()
   /** Lo abiertos que están los ojos y las cortinas de los demás dibujos. */
@@ -178,8 +150,6 @@ export class Robot {
   private readonly nudge = new Vector3()
   private time = 0
   private nextBlink = 2
-  /** Lo que se nota el agua, de 0 a 1. */
-  private float = 0
   /** Cuánto cuelga de los motores en vez de apoyarse, y cuánto empujan, de 0 a 1. */
   private lifted = 0
   private thrust = 0
@@ -193,22 +163,12 @@ export class Robot {
   private heave = 0
   /** Se está dando la vuelta en el aire: se ha soltado del techo o de una pared. */
   private tumbling = false
-  private deadTime = 0
-  private pieces: Piece[] = []
-  /** Lo que se ilumina cuando le da el rayo. */
-  private readonly skin: MeshStandardMaterial[]
 
-  constructor({ surface, hazard, flight }: Pick<Level, 'surface' | 'hazard' | 'flight'>) {
+  constructor({ surface, core = surface, path = surface }: Pick<Level, 'surface' | 'core' | 'path'>) {
     this.surface = surface
-    this.core = flight?.core ?? surface
-    this.steady = Boolean(flight)
-    this.grip = Boolean(flight?.grip)
-    this.path = flight?.grip?.path
-    this.hazard = hazard
+    this.core = core
+    this.path = path
     const paint = paintMaterial()
-    this.skin = [paint, this.screen.material]
-    for (const material of this.skin) material.emissive.set('#8a6bff')
-    this.shine(0)
     const add = (parent: Object3D, shape: keyof typeof shapes, material = paint) => {
       const mesh = new Mesh(shapes[shape], material)
       mesh.castShadow = true
@@ -235,12 +195,12 @@ export class Robot {
         knee: add(this.object, 'knee'),
         thigh: add(this.object, 'thigh'),
         shin: add(this.object, 'shin'),
-        jet: flight ? new Jet() : undefined,
+        jet: new Jet(),
         hang: new Vector3(),
         swing: new Vector3(),
       }
     })
-    for (const { foot, jet } of this.legs) if (jet) foot.add(jet.object)
+    for (const { foot, jet } of this.legs) foot.add(jet.object)
   }
 
   place(at: Vector3, facing: Vector3) {
@@ -252,11 +212,8 @@ export class Robot {
     this.heading.copy(facing).projectOnPlane(normal).normalize()
     this.height = BODY_HEIGHT
     this.nudge.set(0, 0, 0)
-    this.mood = 'normal'
+    this.happy = false
     this.charge = 1
-    this.doomed = false
-    this.wading = false
-    this.float = 0
     this.thrusting = this.airborne = false
     this.lifted = this.thrust = 0
     this.midLevel = this.level = 0
@@ -266,24 +223,17 @@ export class Robot {
     this.motion.set(0, 0, 0)
     this.heave = 0
     this.tumbling = false
-    this.deadTime = 0
-    for (const { part, size } of this.pieces) part.scale.copy(size)
-    this.pieces = []
-    this.shine(0)
     this.squint = 1
     this.lids = 1
-    this.object.position.set(0, 0, 0)
-    this.object.quaternion.identity()
-    this.object.scale.setScalar(1)
     for (const leg of this.legs) {
       leg.planted.copy(this.home(leg))
       leg.step = 1
-      leg.jet?.reset()
+      leg.jet.reset()
       leg.toe.copy(leg.side).applyMatrix4(this.frame())
     }
   }
 
-  /** La plataforma lo ha movido: los pies apoyados van con ella y no cuenta como caminar. */
+  /** Sus pies han cambiado de sitio sin que el cuerpo se mueva: no cuenta como caminar. */
   carry(by: Vector3) {
     this.lastPosition.add(by)
     for (const leg of this.legs) {
@@ -310,14 +260,6 @@ export class Robot {
   /** `look`: dirección (en el espacio de la forma) hacia la que debe mirar. */
   update(dt: number, look: Vector3) {
     this.time += dt
-    this.turned = 0
-    if (this.isDestroyed) {
-      if (this.mood === 'dead') this.die(dt)
-      else this.burst(dt)
-      this.lids = 1
-      this.showFace()
-      return
-    }
     const velocity = this.position.clone().sub(this.lastPosition).divideScalar(dt)
     this.velocity.lerp(velocity, 1 - Math.exp(-14 * dt))
     this.lastPosition.copy(this.position)
@@ -325,7 +267,7 @@ export class Robot {
     // Mira un poco por delante para inclinarse a tiempo al entrar en un rincón o cruzar una arista.
     const ahead = this.position.clone().addScaledVector(this.velocity, LOOK_AHEAD)
     if (this.tumbling) this.flip(dt)
-    else this.up.lerp(this.uprightAt(ahead), 1 - Math.exp(-(this.steady ? 10 : 14) * dt)).normalize()
+    else this.up.lerp(this.uprightAt(ahead), 1 - Math.exp(-10 * dt)).normalize()
     this.turn(dt, look)
     this.updateFlight(dt)
     if (!this.loose) this.updateSteps(dt)
@@ -336,7 +278,7 @@ export class Robot {
 
   /** Hacia dónde va a quedar su espalda cuando acabe de darse la vuelta. */
   private get righted(): Vector3 {
-    return (this.airborne ? this.core : this.path ?? this.surface).project(this.position).normal
+    return (this.airborne ? this.core : this.path).project(this.position).normal
   }
 
   private flip(dt: number) {
@@ -353,107 +295,31 @@ export class Robot {
   /** Hacia dónde queda su espalda en un punto. */
   private uprightAt(p: Vector3): Vector3 {
     if (this.airborne) return this.core.project(p).normal
-    const surface = this.path ?? this.surface
-    const { point, normal } = surface.project(p)
-    if (!this.steady) return normal
+    const { point, normal } = this.path.project(p)
     // La perpendicular al corro de puntos donde caen los pies: un escalón lo inclina un poco, no lo tumba contra la pared.
     const side = new Vector3().crossVectors(this.up, this.heading).normalize()
     const ring = Array.from({ length: STANCE }, (_, i) => {
       const angle = (i / STANCE) * Math.PI * 2
       const at = point.clone().addScaledVector(this.heading, Math.cos(angle) * FOOT_REACH).addScaledVector(side, Math.sin(angle) * FOOT_REACH)
-      return surface.project(at).point.sub(point)
+      return this.path.project(at).point.sub(point)
     })
     const middle = ring.reduce((sum, at) => sum.add(at), new Vector3()).divideScalar(STANCE)
     this.midLevel = MathUtils.clamp(middle.dot(this.up), -0.2, 0.2)
     const plane = new Vector3()
     ring.forEach((at, i) => plane.add(at.clone().cross(ring[(i + 1) % STANCE])))
     // Al dar la vuelta a un borde fino, el corro se reparte entre las dos caras y no vale.
-    return plane.lengthSq() > 1e-6 && plane.dot(this.up) > 0 && plane.normalize().dot(normal) > (this.grip ? 0.8 : -1) ? plane : normal
-  }
-
-  /** Lo que toca ver en la pantalla. */
-  private get shown(): Face {
-    return this.face ?? (this.mood === 'asleep' ? 'crosses' : this.isDestroyed ? 'skulls' : 'eyes')
-  }
-
-  private showFace() {
-    this.screen.show(this.shown, { charge: this.charge, squint: this.squint, lids: this.lids })
-  }
-
-  /** Mueve el robot entero, con la postura que tenía, alrededor del centro del cuerpo. */
-  private die(dt: number) {
-    this.deadTime += dt
-    const center = this.body.position
-    const flight = MathUtils.clamp((this.deadTime - SHOCK_TIME) / FLIGHT_TIME, 0, 1)
-    const side = this.up.clone().cross(this.heading)
-    const offset = this.up.clone().multiplyScalar(flight * 1.1)
-    if (flight === 0) offset.addScaledVector(side, Math.sin(this.deadTime * 95) * 0.035)
-    this.object.scale.setScalar(1 - flight ** 2)
-    this.object.quaternion.setFromAxisAngle(side, -flight * 7)
-    const turned = center.clone().multiply(this.object.scale).applyQuaternion(this.object.quaternion)
-    this.object.position.copy(center).add(offset).sub(turned)
-  }
-
-  /** Se sacude echando chispas y sus piezas salen volando, cada una por su lado. */
-  private burst(dt: number) {
-    this.deadTime += dt
-    const time = this.deadTime - JOLT_TIME
-    if (time < 0) {
-      const side = this.up.clone().cross(this.heading)
-      this.object.position.copy(side).multiplyScalar(Math.sin(this.deadTime * 95) * 0.045)
-        .addScaledVector(this.up, Math.abs(Math.sin(this.deadTime * 41)) * 0.05)
-      this.shine(0.35 + 0.3 * Math.sin(this.deadTime * 38))
-      return
-    }
-    if (!this.pieces.length) this.breakUp()
-    this.shine(0.5 * Math.max(0, 1 - time * 4))
-    const left = 1 - Math.min(1, time / BURST_TIME) ** 3
-    for (const { part, from, size, velocity, spin } of this.pieces) {
-      part.position.copy(from).addScaledVector(velocity, time).addScaledVector(this.up, -2.6 * time * time)
-      part.rotateOnAxis(spin, 9 * dt)
-      part.scale.copy(size).multiplyScalar(left)
-    }
-  }
-
-  private breakUp() {
-    this.object.position.set(0, 0, 0)
-    const random = () => new Vector3().randomDirection()
-    const parts = [this.body, ...this.legs.flatMap(({ foot, knee, thigh, shin }) => [foot, knee, thigh, shin])]
-    this.pieces = parts.map((part) => ({
-      part,
-      from: part.position.clone(),
-      size: part.scale.clone(),
-      velocity: part.position.clone().sub(this.body.position).setLength(part === this.body ? 0 : 1.3)
-        .addScaledVector(this.up, 2).addScaledVector(random(), 0.5),
-      spin: random(),
-    }))
-  }
-
-  private shine(intensity: number) {
-    for (const material of this.skin) material.emissiveIntensity = intensity
-  }
-
-  /** Ha terminado la animación de su final: ya se ha apagado, ha salido despedido o se ha hecho pedazos. */
-  get settled(): boolean {
-    if (this.mood === 'dead') return this.deadTime >= SHOCK_TIME + FLIGHT_TIME
-    if (this.mood === 'shocked') return this.deadTime >= JOLT_TIME + BURST_TIME
-    return this.mood !== 'asleep' || this.height - SLEEP_HEIGHT < 0.01
-  }
-
-  private get isDestroyed(): boolean {
-    return this.mood === 'dead' || this.mood === 'shocked'
+    return plane.lengthSq() > 1e-6 && plane.dot(this.up) > 0 && plane.normalize().dot(normal) > 0.8 ? plane : normal
   }
 
   private turn(dt: number, look: Vector3) {
     this.heading.projectOnPlane(this.up).normalize()
     const target = look.clone().projectOnPlane(this.up)
-    if (this.mood === 'happy') {
+    if (this.happy) {
       this.heading.applyAxisAngle(this.up, 5 * dt)
-    } else if (this.mood === 'normal' && target.length() > 0.15) {
+    } else if (target.length() > 0.15) {
       target.normalize()
       const angle = Math.atan2(this.heading.clone().cross(target).dot(this.up), this.heading.dot(target))
-      this.turned = angle * (1 - Math.exp(-7 * dt))
-      this.heading.applyAxisAngle(this.up, this.turned)
+      this.heading.applyAxisAngle(this.up, angle * (1 - Math.exp(-7 * dt)))
     }
   }
 
@@ -465,12 +331,7 @@ export class Robot {
   private home(leg: Leg, drop = 0): Vector3 {
     const offset = leg.side.clone().multiplyScalar(FOOT_REACH).applyMatrix4(this.frame())
     const center = this.position.clone().addScaledVector(drop ? this.velocity.clone().projectOnPlane(this.up) : this.velocity, 0.12).addScaledVector(this.up, -drop)
-    const reach = (scale: number) => this.foothold(center.clone().addScaledVector(offset, scale))
-    let foot = reach(1)
-    if (!this.hazard || this.doomed) return foot
-    // Junto a una zona de muerte encoge la pata para no pisarla.
-    for (let scale = 0.85; scale > 0.3 && this.hazard(foot) > -FOOT_RADIUS * SIZE; scale -= 0.15) foot = reach(scale)
-    return foot
+    return this.foothold(center.add(offset))
   }
 
   private updateFlight(dt: number) {
@@ -483,7 +344,7 @@ export class Robot {
     this.motion.copy(motion)
     for (const leg of this.legs) {
       // Las toberas se recogen antes de pisar.
-      leg.jet?.update(dt, this.thrusting || (this.airborne && this.falling > 1), this.thrusting ? 1 : 0)
+      leg.jet.update(dt, this.thrusting || (this.airborne && this.falling > 1), this.thrusting ? 1 : 0)
       if (!this.loose) {
         if (this.lifted < 0.01) {
           leg.hang.copy(this.standing(leg))
@@ -530,9 +391,8 @@ export class Robot {
     hang.addScaledVector(swing, dt)
   }
 
-  /** Dónde pisar cerca de un punto. Con el paso firme busca el rellano de debajo, no la pared de un escalón. */
+  /** Dónde pisar cerca de un punto. Busca el rellano de debajo, no la pared de un escalón. */
   private foothold(p: Vector3): Vector3 {
-    if (!this.steady) return this.surface.project(p).point
     // La pata sale del cuerpo: si por el camino hay una pared, pisa en ella y no al otro lado.
     const from = this.position.clone().addScaledVector(this.up, BODY_HEIGHT)
     const over = p.clone().addScaledVector(this.up, FOOT_SEARCH)
@@ -564,22 +424,19 @@ export class Robot {
   private poseBody(dt: number) {
     const crouch = this.thrusting && !this.airborne
     this.level += ((this.airborne ? 0 : this.midLevel * 0.7) - this.level) * (1 - Math.exp(-10 * dt))
-    const target = this.mood === 'asleep' ? SLEEP_HEIGHT : BODY_HEIGHT * (crouch ? CROUCH : 1)
-    if (this.steady && !crouch && !this.isDestroyed) {
-      this.heave = (this.heave + (target - this.height) * CUSHION.stiffness * dt) * Math.exp(-CUSHION.damping * dt)
-      this.height = Math.max(BODY_HEIGHT * CUSHION.least, this.height + this.heave * dt)
+    if (crouch) {
+      this.height += (BODY_HEIGHT * CROUCH - this.height) * (1 - Math.exp(-32 * dt))
     } else {
-      this.height += (target - this.height) * (1 - Math.exp(-(crouch ? 32 : 5) * dt))
+      this.heave = (this.heave + (BODY_HEIGHT - this.height) * CUSHION.stiffness * dt) * Math.exp(-CUSHION.damping * dt)
+      this.height = Math.max(BODY_HEIGHT * CUSHION.least, this.height + this.heave * dt)
     }
     const speed = this.velocity.length() * (1 - this.lifted)
-    let bob = Math.sin(this.time * (this.mood === 'asleep' ? 1.6 : 2.6)) * 0.007
+    let bob = Math.sin(this.time * 2.6) * 0.007
     bob += Math.sin(this.time * 21) * 0.01 * Math.min(1, speed)
-    if (this.mood === 'happy') bob += Math.abs(Math.sin(this.time * 7)) * 0.09
-    this.float += (Number(this.wading && this.mood !== 'asleep') - this.float) * (1 - Math.exp(-3 * dt))
-    bob += this.float * (0.03 + Math.sin(this.time * 1.9) * 0.025)
+    if (this.happy) bob += Math.abs(Math.sin(this.time * 7)) * 0.09
     const at = this.position.clone().addScaledVector(this.tumbling ? this.righted : this.up, this.height + bob + this.level)
     const clear = at.clone()
-    if (this.mood !== 'asleep') keepClear(this.surface, clear, this.steady ? Math.min(BODY_CLEARANCE, Math.max(BODY_LOW, this.height * 0.95)) : BODY_CLEARANCE)
+    keepClear(this.surface, clear, Math.min(BODY_CLEARANCE, Math.max(BODY_LOW, this.height * 0.95)))
     // En un rincón cerrado la salida cambia de lado de golpe: se suaviza para que el cuerpo no tiemble.
     this.nudge.lerp(clear.sub(at), 1 - Math.exp(-NUDGE_SPEED * dt))
     this.body.position.copy(at).add(this.nudge)
@@ -589,16 +446,15 @@ export class Robot {
     const tilt = Math.min(drift.length(), 3) * 0.13 * this.lifted
     if (tilt > 1e-4) lean.multiply(new Quaternion().setFromAxisAngle(new Vector3(drift.z, 0, -drift.x).normalize(), tilt))
     this.body.quaternion.setFromRotationMatrix(this.frame()).multiply(lean).multiply(new Quaternion().setFromEuler(this.sway))
-      .multiply(new Quaternion().setFromEuler(new Euler(Math.sin(this.time * 1.5) * 0.1 * this.float, 0, Math.sin(this.time * 1.1) * 0.13 * this.float)))
   }
 
   private poseFace(dt: number) {
     this.nextBlink -= dt
-    if (this.nextBlink < (this.shown === 'eyes' ? -0.12 : -0.17)) this.nextBlink = 1.5 + Math.random() * 3
-    const open = this.mood === 'happy' ? 0.45 : this.nextBlink < 0 ? 0.1 : 1
+    if (this.nextBlink < (this.face === 'eyes' ? -0.12 : -0.17)) this.nextBlink = 1.5 + Math.random() * 3
+    const open = this.happy ? 0.45 : this.nextBlink < 0 ? 0.1 : 1
     this.squint += (open - this.squint) * (1 - Math.exp(-30 * dt))
     this.lids = MathUtils.clamp(this.lids + (this.nextBlink < 0 ? -dt : dt) / LID_TIME, 0, 1)
-    this.showFace()
+    this.screen.show(this.face, { charge: this.charge, squint: this.squint, lids: this.lids })
   }
 
   private poseLeg(leg: Leg) {
@@ -606,12 +462,12 @@ export class Robot {
       const t = MathUtils.smoothstep(leg.step, 0, 1)
       const between = leg.from.clone().lerp(this.home(leg), t)
       // Al pasar de una cara a otra, por delante de la pared y no por dentro.
-      leg.planted.copy(this.surface.project(this.steady ? reachable(this.surface, this.body.position, between) : between).point)
+      leg.planted.copy(this.surface.project(reachable(this.surface, this.body.position, between)).point)
     }
     const ground = this.surface.project(leg.planted)
     const lift = leg.step < 1 ? Math.sin(leg.step * Math.PI) * STEP_LIFT : 0
     leg.foot.position.copy(ground.point).addScaledVector(ground.normal, lift)
-    if (this.steady && lift > 0) leg.foot.position.copy(reachable(this.surface, this.body.position, leg.foot.position))
+    if (lift > 0) leg.foot.position.copy(reachable(this.surface, this.body.position, leg.foot.position))
     leg.foot.quaternion.copy(basis(ground.normal, leg.toe))
     if (this.lifted > 0.01) this.hangFoot(leg)
     const sole = new Vector3(0, 1, 0).applyQuaternion(leg.foot.quaternion)
@@ -639,7 +495,7 @@ export class Robot {
     const at = hang.clone().applyQuaternion(turn).add(this.body.position).addScaledVector(this.up, shake)
     at.add(ankle).sub(from).clampLength((THIGH + SHIN) * SLACK * (1 - this.brace), LEG_REACH).add(from).sub(ankle)
     // Ni atraviesa la pared de al lado.
-    if (this.steady) at.copy(reachable(this.surface, this.body.position, at))
+    at.copy(reachable(this.surface, this.body.position, at))
     // Junto al suelo aún no hay sitio para estirarse: la pata se despliega según sube.
     keepClear(this.surface, at, JET_ROOM * (1 - this.brace))
     // La pezuña acompaña a la pata, y la llama con ella.

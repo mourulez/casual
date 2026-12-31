@@ -38,7 +38,7 @@ test('la puerta del nivel 6 pide estrellas además de superar el 5, y valen las 
 
 test('las puertas piden cada vez más y siempre se pueden abrir jugando', () => {
   const gates = Array.from({ length: TOTAL_LEVELS / GROUP_SIZE }, (_, group) => gateOf(group))
-  assert.deepEqual(gates, [0, 6, 14, 23, 33, 44, 56, 69, 83, 98])
+  assert.deepEqual(gates, [0, 6, 14, 23, 33])
   const share = gates.slice(1).map((stars, i) => stars / ((i + 1) * GROUP_SIZE * 3))
   share.forEach((part, i) => assert.ok(part < 1 && (i === 0 || part > share[i - 1])))
 })
@@ -71,7 +71,7 @@ test('borrar el progreso lo deja como el primer día, también al volver a abrir
   progress.reset()
   for (const now of [progress, new Progress(storage)]) {
     assert.equal(now.total, 0)
-    assert.equal(now.current(50), 0)
+    assert.equal(now.current(TOTAL_LEVELS), 0)
     assert.ok(!now.unlocked(1))
   }
 })

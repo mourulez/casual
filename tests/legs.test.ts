@@ -4,12 +4,17 @@ import { Quaternion, Vector3 } from 'three'
 import type { Object3D } from 'three'
 import { PAD_SPEED } from '../src/controls.ts'
 import { Game } from '../src/game.ts'
-import { ballTest, ceilingTest, flightTest, planetoidTest, stepsTest } from '../src/level.ts'
+import { levels } from '../src/level.ts'
 import type { Level } from '../src/level.ts'
 import { Robot } from '../src/robot.ts'
 import { signedDistance } from '../src/surface.ts'
+import { DT } from './play.ts'
+import { planetoid } from './shapes.ts'
 
-const DT = 1 / 60
+const WALKS = 10
+const SECONDS = 20
+/** Lo que puede hundirse una pata: menos que el grosor de cualquier pared. */
+const LIMIT = 0.1
 
 interface Limb {
   foot: Object3D
@@ -31,63 +36,50 @@ function deepest(robot: Robot, level: Level): number {
   return worst
 }
 
-/** Pasea al robot desde muchos sitios, cambiando de rumbo, saltando y soltándose. Devuelve cada fotograma en que una pata se mete demasiado. */
-export function stroll(level: Level, walks: number, seconds: number, limit: number) {
+/** Pasea al robot desde muchos sitios, cambiando de rumbo, saltando y soltándose. Devuelve en cuántos fotogramas se mete una pata. */
+function stroll(level: Level): number {
   let seed = 7
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
-  const bad: { walk: number; frame: number; depth: number; airborne: boolean; at: string }[] = []
-  let frames = 0
-  const free: Level = { ...level, hazard: undefined, goal: new Vector3(0, 99, 0) }
-  const spots = [level.start, ...level.stars, level.goal]
-  for (let walk = 0; walk < walks; walk++) {
+  const anywhere = () => new Vector3(random() - 0.5, random() - 0.5, random() - 0.5)
+  let bad = 0
+  const free: Level = { ...level, goal: new Vector3(0, 99, 0) }
+  const spots = [level.start, ...level.stars]
+  for (let walk = 0; walk < WALKS; walk++) {
     const game = new Game(free)
     const robot = new Robot(free)
+    const { flight } = game
     game.position.copy(free.surface.project(spots[walk % spots.length]).point)
-    if (game.up.dot(game.gravity) < 0.5) game.position.copy(free.flight!.core.project(game.position).point)
-    let heading = new Vector3().randomDirection().set(random() - 0.5, random() - 0.5, random() - 0.5)
+    if (game.up.dot(game.gravity) < 0.5) game.position.copy(free.core!.project(game.position).point)
+    let heading = anywhere()
     robot.place(game.position, heading)
-    robot.surface = game.footing
-    let up = game.up
-    for (let frame = 0; frame < seconds * 60; frame++) {
+    let { up } = game
+    for (let frame = 0; frame < SECONDS * 60; frame++) {
       const beat = frame % 240
-      if (beat === 0) heading.set(random() - 0.5, random() - 0.5, random() - 0.5)
+      if (beat === 0) heading = anywhere()
       if (beat % 80 === 40) heading.applyAxisAngle(game.up, (random() - 0.5) * 2)
       if (beat === 180 && random() < 0.5) game.thrust(true)
       if (beat === 215) game.thrust(false)
-      const flight = game.flight!
       const { airborne, speed } = flight
       const before = game.position.clone()
-      heading.applyQuaternion(new Quaternion().setFromUnitVectors(up, game.up)).projectOnPlane(game.up)
+      heading.applyQuaternion(new Quaternion().setFromUnitVectors(up, game.up)).projectOnPlane(game.up).normalize()
       up = game.up
-      if (heading.lengthSq() < 1e-6) heading.set(random(), random(), random()).projectOnPlane(up)
-      heading.normalize()
       if (beat < 200) game.move(heading, PAD_SPEED * DT)
       game.update(DT)
       if (airborne && !flight.airborne) robot.land(Math.abs(speed))
       robot.airborne = flight.airborne
       robot.thrusting = flight.thrusting
       robot.falling = flight.airborne && !flight.thrusting && flight.speed <= 0 ? flight.height : Infinity
-      const flown = game.position.clone().sub(before).sub(game.carried)
+      const moved = game.position.clone().sub(before).sub(game.carried)
       robot.carry(game.carried)
       if (game.tumbled) robot.tumble()
       robot.position.copy(game.position)
-      robot.update(DT, flown.length() > 0.004 ? flown.normalize() : new Vector3())
-      frames++
-      const depth = deepest(robot, level)
-      if (depth > limit) bad.push({ walk, frame, depth, airborne: flight.airborne, at: game.position.toArray().map((v) => v.toFixed(2)).join() })
+      robot.update(DT, moved.length() > 0.004 ? moved.normalize() : new Vector3())
+      if (deepest(robot, level) > LIMIT) bad++
     }
   }
-  return { bad, frames }
+  return bad
 }
 
-for (const [name, level] of Object.entries({ planetoide: planetoidTest, techo: ceilingTest, cubo: stepsTest, esfera: ballTest, vuelo: flightTest })) {
-  test(`en ${name} ninguna pata atraviesa una pared`, () => {
-    const { bad, frames } = stroll(level, Number(process.env.WALKS ?? 10), 20, Number(process.env.LEGS ?? 0.1))
-    if (process.env.LEGS) {
-      console.log(name, frames, 'malos', bad.length, 'en el aire', bad.filter((b) => b.airborne).length, 'peor', Math.max(0, ...bad.map((b) => b.depth)).toFixed(2))
-      console.log(bad.filter((_, i) => i % Math.ceil(bad.length / 6) === 0).map((b) => `${b.walk}/${b.frame} ${b.depth.toFixed(2)} ${b.airborne ? 'aire' : ''} ${b.at}`).join('\n'))
-      return
-    }
-    assert.equal(bad.length, 0, `${bad.length} de ${frames}`)
-  })
+for (const [name, level] of Object.entries({ 'el nivel 1': levels[0], 'un planeta con construcciones': planetoid })) {
+  test(`en ${name} ninguna pata atraviesa una pared`, () => assert.equal(stroll(level), 0))
 }

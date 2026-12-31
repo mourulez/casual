@@ -1,24 +1,19 @@
 import { colorOf, gateOf, GROUP_SIZE, groupOf, TOTAL_LEVELS } from './progress.ts'
 import type { Progress } from './progress.ts'
 
-/** Qué niveles hay (el resto sale con cerrojo) y a cuáles se puede entrar. */
-export interface Access {
-  exists(index: number): boolean
-  open(index: number): boolean
-}
-
 const icon = (name: string, style = '') => `<svg class="${style}" viewBox="0 0 48 48" aria-hidden="true"><use href="#${name}" /></svg>`
 
 /** Listado de niveles: una fila de color por grupo y, entre filas, la puerta que pide estrellas. */
 export class Menu {
   private readonly element: HTMLElement
   private readonly progress: Progress
-  private readonly access: Access
+  private readonly canOpen: (index: number) => boolean
 
-  constructor(element: HTMLElement, progress: Progress, access: Access, play: (index: number) => void) {
+  /** `canOpen`: a qué niveles se puede entrar. */
+  constructor(element: HTMLElement, progress: Progress, canOpen: (index: number) => boolean, play: (index: number) => void) {
     this.element = element
     this.progress = progress
-    this.access = access
+    this.canOpen = canOpen
     this.find('.grid').addEventListener('click', (e) => {
       const tile = (e.target as Element).closest<HTMLButtonElement>('.tile')
       if (tile && !tile.disabled) play(Number(tile.dataset.level))
@@ -61,17 +56,16 @@ export class Menu {
 
   private tile(index: number) {
     const { progress } = this
-    const exists = this.access.exists(index)
-    const open = this.access.open(index)
+    const open = this.canOpen(index)
     const stars = progress.stars(index)
-    const state = !exists ? 'missing' : !open ? 'locked' : progress.passed(index) ? 'passed' : progress.unlocked(index) ? 'fresh' : 'trial'
+    const state = !open ? 'locked' : progress.passed(index) ? 'passed' : progress.unlocked(index) ? 'fresh' : 'trial'
     const label = {
-      missing: 'aún no disponible', locked: 'bloqueado', fresh: 'sin superar', trial: 'abierto para pruebas', passed: `${stars} de 3 estrellas`,
+      locked: 'bloqueado', fresh: 'sin superar', trial: 'abierto para pruebas', passed: `${stars} de 3 estrellas`,
     }[state]
     const row = [0, 1, 2].map((i) => icon('star', i < stars ? 'gold' : '')).join('')
     return `<button class="tile ${state}" type="button" data-level="${index}" style="--tile: ${colorOf(index)}"
       aria-label="Nivel ${index + 1}, ${label}" ${open ? '' : 'disabled'}>
-      <b>${index + 1}</b>${exists ? `<span>${row}</span>` : icon('lock')}</button>`
+      <b>${index + 1}</b><span>${row}</span></button>`
   }
 
   private find(selector: string) {

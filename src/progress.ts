@@ -1,5 +1,5 @@
 /** Casillas del listado de niveles. */
-export const TOTAL_LEVELS = 50
+export const TOTAL_LEVELS = 25
 export const GROUP_SIZE = 5
 
 const KEY = 'casual.progress'
@@ -7,12 +7,12 @@ const KEY = 'casual.progress'
 export const groupOf = (index: number) => Math.floor(index / GROUP_SIZE)
 
 /** Color de cada grupo de cinco niveles: el de sus casillas en el listado y el del fondo al jugarlos. */
-const COLORS = ['#9fd8c4', '#f7a88f', '#8fc3ea', '#f5cf86', '#b9a8ea', '#f29db6', '#c3dc86', '#7fd3d8', '#f6b26b', '#a3b0f0']
+const COLORS = ['#9fd8c4', '#f7a88f', '#8fc3ea', '#f5cf86', '#b9a8ea']
 export const colorOf = (index: number) => COLORS[groupOf(index)]
 
 /**
- * Estrellas que abren un grupo de niveles: 0, 6, 14, 23, 33, 44, 56, 69, 83 y 98. Cada puerta pide más que la
- * anterior, también en proporción: del 40 % de las estrellas que hay antes de ella al 73 %.
+ * Estrellas que abren un grupo de niveles: 0, 6, 14, 23 y 33. Cada puerta pide más que la anterior, también en
+ * proporción: del 40 % de las estrellas que hay antes de ella al 55 %.
  */
 export const gateOf = (group: number) => (group === 0 ? 0 : (group * (group + 13)) / 2 - 1)
 
