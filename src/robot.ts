@@ -60,8 +60,14 @@ const BURST_TIME = 0.8
 
 /** Lo que se agacha al encender los motores y al aterrizar. */
 const CROUCH = 0.68
-/** En el aire: lo que se abren las patas y lo que cuelgan los pies, empujando y planeando. */
-const HANG = { thrust: { reach: 0.62, drop: 0.94 }, glide: { reach: 0.88, drop: 0.84 } }
+/** En el aire: lo que se abren las patas y lo que cuelgan los pies. Al subir van sueltas, casi estiradas; al planear, abiertas. */
+const HANG = { thrust: { reach: 0.74, drop: 1.64 }, glide: { reach: 0.88, drop: 0.84 } }
+/** Las patas cuelgan como de un muelle flojo: se quedan atrás al arrancar y se balancean al cortar. Cada diagonal, a su ritmo. */
+const LOOSE = { stiffness: [95, 135], damping: 7 }
+/** Más estirada, la pata quedaría recta. */
+const MAX_DROP = 1.74
+/** Sitio que necesita la tobera entre el pie y el suelo. */
+const JET_ROOM = 0.07
 
 export type Mood = 'normal' | 'asleep' | 'happy' | 'dead' | 'shocked'
 /** Trozo suelto cuando el rayo lo destruye. */
@@ -91,6 +97,8 @@ interface Leg {
   thigh: Mesh
   shin: Mesh
   jet?: Jet
+  /** Lo que se abre y lo que cuelga en el aire, y a qué velocidad cambian. */
+  hang: { reach: number; drop: number; reachSpeed: number; dropSpeed: number }
 }
 
 /** Robot de cuatro patas. Todo el movimiento se calcula aquí; no hay clips de animación. */
@@ -177,6 +185,7 @@ export class Robot {
         thigh: add(this.object, 'thigh'),
         shin: add(this.object, 'shin'),
         jet: flight ? new Jet() : undefined,
+        hang: standing(),
       }
     })
     for (const { foot, jet } of this.legs) if (jet) foot.add(jet.object)
@@ -368,12 +377,25 @@ export class Robot {
     this.thrust += (Number(this.thrusting) - this.thrust) * (1 - Math.exp(-10 * dt))
     for (const leg of this.legs) {
       leg.jet?.update(dt, this.airborne || this.thrusting, this.thrusting ? 1 : 0.42)
-      if (!this.airborne) continue
+      if (!this.airborne) {
+        if (this.lifted < 0.01) leg.hang = standing()
+        continue
+      }
+      this.swing(leg, dt)
       // Los pies ya apuntan a donde caerían.
       leg.step = 1
       leg.planted.copy(this.surface.project(this.position.clone().addScaledVector(leg.side.clone().applyMatrix4(this.frame()), FOOT_REACH)).point)
       leg.toe.copy(leg.side).applyMatrix4(this.frame())
     }
+  }
+
+  private swing({ hang, pair }: Leg, dt: number) {
+    const target = this.thrusting ? HANG.thrust : HANG.glide
+    const stiffness = LOOSE.stiffness[pair]
+    hang.reachSpeed += ((target.reach - hang.reach) * stiffness - hang.reachSpeed * LOOSE.damping) * dt
+    hang.dropSpeed += ((target.drop - hang.drop) * stiffness - hang.dropSpeed * LOOSE.damping) * dt
+    hang.reach += hang.reachSpeed * dt
+    hang.drop = Math.min(MAX_DROP, hang.drop + hang.dropSpeed * dt)
   }
 
   private updateSteps(dt: number) {
@@ -443,7 +465,8 @@ export class Robot {
     const out = leg.side.clone().applyQuaternion(this.body.quaternion)
     const hip = this.body.position.clone().add(leg.hip.clone().applyQuaternion(this.body.quaternion))
     const ankle = leg.foot.position.clone().addScaledVector(sole, FOOT_RADIUS * SIZE * 0.8)
-    const bend = out.add(this.up).normalize()
+    // Colgando, la rodilla deja de tirar hacia arriba y cae hacia fuera.
+    const bend = out.addScaledVector(this.up, 1 - 0.75 * this.lifted * this.thrust).normalize()
     const knee = solveKnee(hip, ankle, bend.clone())
     keepClear(this.surface, knee, KNEE_CLEARANCE)
     leg.knee.position.copy(knee)
@@ -453,19 +476,23 @@ export class Robot {
     stretch(leg.shin, knee, ankle, crook)
   }
 
-  /** En el aire los pies cuelgan del cuerpo: juntos y abajo al empujar, abiertos al planear. */
-  private hang({ foot, side, pair }: Leg) {
-    const { thrust, glide } = HANG
-    const reach = MathUtils.lerp(glide.reach, thrust.reach, this.thrust) * FOOT_REACH
-    const drop = MathUtils.lerp(glide.drop, thrust.drop, this.thrust) * BODY_HEIGHT
-    const sway = Math.sin(this.time * 3.1 + pair * 2.2) * 0.018 + Math.sin(this.time * 83 + side.x * 2 + side.z) * 0.004 * this.thrust
-    const at = side.clone().multiplyScalar(reach).setY(sway - drop).applyQuaternion(this.body.quaternion).add(this.body.position)
+  /** En el aire los pies cuelgan del cuerpo. */
+  private hang({ foot, side, pair, hang }: Leg) {
+    const sway = Math.sin(this.time * 4.3 + pair * 2.2 + side.x) * (0.018 + 0.016 * this.thrust)
+    const shake = Math.sin(this.time * 83 + side.x * 2 + side.z) * 0.004 * this.thrust
+    const at = side.clone().multiplyScalar(hang.reach * FOOT_REACH).addScaledVector(new Vector3(-side.z, 0, side.x), sway)
+      .setY(shake - hang.drop * BODY_HEIGHT).applyQuaternion(this.body.quaternion).add(this.body.position)
+    // Junto al suelo aún no hay sitio para estirarse: la pata se despliega según sube.
+    keepClear(this.surface, at, JET_ROOM)
     // La llama apunta un poco hacia fuera.
     const up = new Vector3(0, 1, 0).addScaledVector(side, -0.22).applyQuaternion(this.body.quaternion).normalize()
     foot.position.lerp(at, this.lifted)
     foot.quaternion.slerp(basis(up, side.clone().applyQuaternion(this.body.quaternion)), this.lifted)
   }
 }
+
+/** Con los pies en el suelo. */
+const standing = (): Leg['hang'] => ({ reach: 1, drop: 1, reachSpeed: 0, dropSpeed: 0 })
 
 /** IK de dos huesos: posición de la rodilla, doblada hacia `bend`. */
 function solveKnee(hip: Vector3, ankle: Vector3, bend: Vector3): Vector3 {
