@@ -9,15 +9,20 @@ const BOOST_TIME = 100
 /** Lo que puede temblar el dedo sin que cuente como moverse. */
 const STILL = 3
 /**
- * Cuando girar la forma mueve al robot, la forma pesa: sigue al dedo con un poco de retraso (`lag`, en radianes), no
- * pasa de `speed`, gira `grip` veces lo que en los demás niveles y al soltar pierde el impulso según `friction`. Andando, el suelo va pegado al dedo y se para pronto; en el aire sigue planeando.
+ * Cuando girar la forma mueve al robot, el dedo es un pad invisible: donde se apoya es el centro, y hacia donde se
+ * aparta gira la forma, tanto más deprisa cuanto más lejos, sin pasar de `speed`, y sigue mientras no se suelte.
+ * `ease` es lo que tarda en hacer caso y `friction`, lo que frena al soltar: en el aire tiene más inercia.
  */
 const DRIVES = {
-  walk: { grip: 0.62, speed: 1.35, lag: 0.4, friction: 5, hold: HOLD_TIME },
-  fly: { grip: 1, speed: 2.1, lag: 0.7, friction: 1.7, hold: BOOST_TIME },
+  walk: { speed: 1.35, ease: 12, friction: 6, hold: HOLD_TIME },
+  fly: { speed: 2.1, ease: 6, friction: 1.7, hold: BOOST_TIME },
 }
-/** Con el dedo recién puesto casi no frena: así se puede despegar en carrera. */
-const RUN_UP = 1
+/** Radio del pad, en píxeles. Si el dedo se va más lejos arrastra el centro: así cambiar de sentido es inmediato. */
+const PAD = 60
+/** Cerca del centro no hace nada. */
+const PAD_REST = 8
+/** Si se vuelve a pulsar antes de estos milisegundos, despega con la carrera que llevaba al soltar. */
+const RUN_UP = 350
 const X = new Vector3(1, 0, 0)
 const Y = new Vector3(0, 1, 0)
 
@@ -35,8 +40,11 @@ export class Controls {
   /** Eje del giro al arrastrar de lado. */
   readonly axis = Y.clone()
   private holding = false
-  /** Giro que el dedo ha pedido y la forma aún no ha dado. */
-  private readonly pending = new Vector2()
+  /** Centro del pad y lo que el dedo se aparta de él. */
+  private readonly center = new Vector2()
+  private readonly push = new Vector2()
+  /** Giro que llevaba al soltar, y cuándo fue. */
+  private run = { x: 0, y: 0, time: -Infinity }
   private readonly onHold: (on: boolean) => void
 
   constructor(element: HTMLElement, target: Object3D, onTap: (x: number, y: number) => void, onHold: (on: boolean) => void) {
@@ -52,8 +60,10 @@ export class Controls {
       element.setPointerCapture(e.pointerId)
       this.dragging = false
       if (!this.drive) this.spin.x = this.spin.y = 0
-      this.pending.set(0, 0)
       this.pressed = performance.now()
+      if (this.pressed - this.run.time > RUN_UP) this.run = { ...this.spin, time: 0 }
+      this.center.set(e.clientX, e.clientY)
+      this.push.set(0, 0)
       start = last = { x: e.clientX, y: e.clientY, time: e.timeStamp }
       still = { x: e.clientX, y: e.clientY }
     })
@@ -69,16 +79,17 @@ export class Controls {
       }
       // Si ya estaba dejando pulsado lo sigue estando: el mismo dedo sostiene al robot y mueve la forma.
       this.dragging = true
+      if (this.drive) {
+        const at = new Vector2(e.clientX, e.clientY)
+        this.push.copy(at).sub(this.center).clampLength(0, PAD)
+        this.center.copy(at).sub(this.push)
+        last = { x: e.clientX, y: e.clientY, time: e.timeStamp }
+        return
+      }
       const scale = 4.2 / Math.min(innerWidth, innerHeight)
       const dx = (e.clientX - last.x) * scale
       const dy = (e.clientY - last.y) * scale
       const dt = Math.max(1, e.timeStamp - last.time) / 1000
-      if (this.drive) {
-        const { grip, lag } = DRIVES[this.drive]
-        this.pending.add(new Vector2(dx, dy).multiplyScalar(grip)).clampLength(0, lag)
-        last = { x: e.clientX, y: e.clientY, time: e.timeStamp }
-        return
-      }
       this.rotate(dx, dy)
       this.spin.x += (dx / dt - this.spin.x) * 0.4
       this.spin.y += (dy / dt - this.spin.y) * 0.4
@@ -87,7 +98,8 @@ export class Controls {
     const release = (e: PointerEvent, tap: boolean) => {
       if (e.pointerId !== this.pointer) return
       this.pointer = null
-      this.pending.set(0, 0)
+      this.push.set(0, 0)
+      if (this.dragging) this.run = { ...this.spin, time: performance.now() }
       const held = this.holding
       this.release()
       if (tap && !held && !this.dragging && e.timeStamp - start.time < TAP_TIME) onTap(e.clientX, e.clientY)
@@ -106,29 +118,30 @@ export class Controls {
       this.holding = true
       this.onHold(true)
     }
-    if (this.pointer !== null && !drive) {
-      this.pending.set(0, 0)
-      return
-    }
-    if (drive && this.pointer !== null && this.dragging) {
-      const wanted = this.pending.clone().multiplyScalar(7).clampLength(0, drive.speed * (this.drive === 'walk' ? this.pace : 1))
-      const ease = 1 - Math.exp(-18 * dt)
+    if (this.pointer !== null && !drive) return
+    if (drive && this.pointer !== null && (this.dragging || !this.holding)) {
+      const wanted = this.dragging ? this.wanted(drive.speed) : this.run
+      const ease = 1 - Math.exp(-drive.ease * dt)
       this.spin.x += (wanted.x - this.spin.x) * ease
       this.spin.y += (wanted.y - this.spin.y) * ease
-      this.rotate(this.spin.x * dt, this.spin.y * dt)
-      this.pending.x -= this.spin.x * dt
-      this.pending.y -= this.spin.y * dt
-      return
+    } else {
+      const friction = Math.exp(-(drive ? drive.friction : 4) * dt)
+      this.spin.x *= friction
+      this.spin.y *= friction
     }
     this.rotate(this.spin.x * dt, this.spin.y * dt)
-    const friction = Math.exp(-(!drive ? 4 : waiting ? RUN_UP : drive.friction) * dt)
-    this.spin.x *= friction
-    this.spin.y *= friction
+  }
+
+  /** Giro que pide el pad: la forma va hacia donde el dedo, como al arrastrarla. */
+  private wanted(speed: number): Vector2 {
+    const push = Math.max(0, this.push.length() - PAD_REST) / (PAD - PAD_REST)
+    return this.push.clone().setLength(push * speed * (this.drive === 'walk' ? this.pace : 1))
   }
 
   stop() {
     this.spin.x = this.spin.y = 0
-    this.pending.set(0, 0)
+    this.push.set(0, 0)
+    this.run.x = this.run.y = 0
     this.release()
   }
 

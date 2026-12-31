@@ -74,8 +74,8 @@ export class World {
   private readonly marker: Mesh<BufferGeometry, MeshBasicMaterial>
   private readonly dots = new InstancedMesh(new CircleGeometry(0.026, 16), new MeshBasicMaterial(), MAX_DOTS)
   private readonly puffs?: Puffs
-  /** Sombra que marca dónde caería el robot. */
-  private readonly shade?: Shade
+  /** Sombra del robot, donde se vuela. */
+  readonly shade?: Shade
   private smoke = 0
   private time = 0
   private shine = 0
@@ -179,19 +179,13 @@ export class World {
     }
   }
 
-  /** El robot vuela: su única sombra es esta, justo donde caería. Según baja se encoge y se oscurece. */
-  showLanding(point: Vector3, up: Vector3, height: number) {
+  /** Pone la sombra del robot donde pisa o donde caería. Cuanto más alto va, más difuminada. */
+  castShade(point: Vector3, up: Vector3, height: number) {
     const { shade } = this
     if (!shade) return
-    const far = Math.min(1, height / CEILING)
     shade.spot.value.copy(point)
     shade.up.value.copy(up)
-    shade.size.value = 0.36 + 0.12 * far
-    shade.strength.value = 0.85 - 0.2 * far
-  }
-
-  hideLanding() {
-    if (this.shade) this.shade.strength.value = 0
+    shade.blur.value = 0.012 + 0.018 * Math.min(1, height / CEILING)
   }
 
   /** Humo a ras de suelo, al despegar o al aterrizar. */
@@ -259,7 +253,6 @@ export class World {
     this.lava?.reset()
     this.ball?.reset()
     this.puffs?.reset()
-    this.hideLanding()
     for (const star of this.stars) star.reset()
   }
 

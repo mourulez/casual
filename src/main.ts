@@ -7,6 +7,7 @@ import { Controls } from './controls.ts'
 import { Game } from './game.ts'
 import type { Phase } from './game.ts'
 import { Ghost } from './ghost.ts'
+import { Silhouette } from './shade.ts'
 import { levels, trials } from './level.ts'
 import { Menu } from './menu.ts'
 import { Portrait } from './portrait.ts'
@@ -64,9 +65,9 @@ const FLIGHT_WIDE = 2.1
 const HEAD_ROOM = 0.8
 const HEAD_MARGIN = 24
 const GROUND_HINT = $('#hint').innerHTML
-const FLIGHT_HINT = 'Arrastra el planeta para que el robot camine.<br />Deja pulsado para despegar y sigue arrastrando para volar.'
+const FLIGHT_HINT = 'Desliza el dedo y mantenlo para que el robot no pare de andar.<br />Deja pulsado sin mover para despegar y desliza para volar.'
 let levelIndex = levelFromAddress()
-let { game, world, robot, ghost } = build()
+let { game, world, robot, ghost, silhouette } = build()
 
 const raycaster = new Raycaster()
 const controls = new Controls(renderer.domElement, pivot, (x, y) => {
@@ -154,7 +155,8 @@ function build() {
   document.body.style.setProperty('--sky', trial ? TRIAL_SKY : colorOf(levelIndex))
   const [game, world, robot] = [new Game(level), new World(level), new Robot(level)]
   const ghost = new Ghost(robot.object, world.solids)
-  const parts = { game, world, robot, ghost }
+  const silhouette = world.shade && new Silhouette(robot.object, world.shade)
+  const parts = { game, world, robot, ghost, silhouette }
   parts.world.object.add(parts.robot.object)
   pivot.add(parts.world.object)
   return parts
@@ -172,7 +174,8 @@ function startLevel(index: number) {
   history.replaceState(null, '', trial ? `#${trial}` : `#${debug ? 'debug/' : ''}${index + 1}`)
   world.dispose()
   ghost.dispose()
-  ;({ game, world, robot, ghost } = build())
+  silhouette?.dispose()
+  ;({ game, world, robot, ghost, silhouette } = build())
   resize()
   restart()
 }
@@ -427,11 +430,9 @@ function fly(dt: number) {
     robot.land()
     world.puff(ground, 0.9)
   }
-  if (flight.airborne) world.showLanding(ground.point, game.up, flight.height)
-  else world.hideLanding()
+  world.castShade(ground.point, game.up, flight.airborne ? flight.height : 0)
   if (flight.airborne && flight.thrusting) world.exhaust(dt, game.position, ground.normal)
   robot.airborne = flight.airborne
-  robot.castShadow(!flight.airborne)
   robot.thrusting = flight.thrusting
   robot.falling = flight.airborne && !flight.thrusting && flight.speed <= 0 ? flight.height : Infinity
   controls.drive = game.phase !== 'playing' ? null : flight.airborne ? 'fly' : 'walk'
@@ -535,6 +536,7 @@ renderer.setAnimationLoop((now) => {
   if (!paused) update(dt)
   if (!$('#panel').hidden && ($('#panel').dataset.kind !== 'won' || trial)) portrait.update(dt)
   if (game.flight) frame()
+  silhouette?.prepare(renderer, world.object, game.position)
   ghost.prepare(renderer, camera)
   renderer.render(scene, camera)
 })

@@ -1,36 +1,98 @@
-import { Vector3 } from 'three'
-import type { WebGLProgramParametersWithUniforms } from 'three'
+import { Matrix4, Mesh, MeshBasicMaterial, OrthographicCamera, Vector3, WebGLRenderTarget } from 'three'
+import type { Object3D, Texture, WebGLProgramParametersWithUniforms, WebGLRenderer } from 'three'
+import { Copies } from './ghost.ts'
 
-/** Sombra guía del robot cuando vuela: cae recta sobre lo que tiene debajo, sea llano, escalón o lava. */
+/** Medio lado de lo que abarca la silueta. */
+const REACH = 0.85
+const SIZE = 256
+
+/** Lo que necesitan los sombreadores para pintar la sombra. */
 export interface Shade {
-  /** Donde caería el robot, y hacia dónde es arriba. */
+  /** Lo que pisa el robot o donde caería, y hacia dónde es arriba, en los ejes de la forma. */
   spot: { value: Vector3 }
   up: { value: Vector3 }
-  size: { value: number }
-  /** Lo oscura que es; cero si no hay. */
-  strength: { value: number }
+  /** El robot visto desde arriba, y cómo se pasa de un punto de la forma a ese dibujo. */
+  outline: { value: Texture | null }
+  toOutline: { value: Matrix4 }
+  /** Lo difuminado que sale el borde. */
+  blur: { value: number }
 }
 
 export const newShade = (): Shade => ({
-  spot: { value: new Vector3() }, up: { value: new Vector3(0, 1, 0) }, size: { value: 1 }, strength: { value: 0 },
+  spot: { value: new Vector3(0, 99, 0) },
+  up: { value: new Vector3(0, 1, 0) },
+  outline: { value: null },
+  toOutline: { value: new Matrix4() },
+  blur: { value: 0 },
 })
 
+/**
+ * La sombra del robot donde se vuela: su silueta, siempre recta hacia abajo, tanto en tierra como en el aire. Así es la
+ * misma sombra en todo momento y además marca dónde va a caer. Sustituye a la de la luz.
+ */
+export class Silhouette {
+  private readonly parts: Copies
+  private readonly camera = new OrthographicCamera(-REACH, REACH, REACH, -REACH, 0, 4)
+  private readonly target = new WebGLRenderTarget(SIZE, SIZE)
+  private readonly shade: Shade
+
+  constructor(robot: Object3D, shade: Shade) {
+    this.shade = shade
+    shade.outline.value = this.target.texture
+    const parts: Mesh[] = []
+    robot.traverse((child) => {
+      if (child instanceof Mesh && child.castShadow) parts.push(child)
+    })
+    for (const part of parts) part.castShadow = false
+    this.parts = new Copies(parts, new MeshBasicMaterial())
+  }
+
+  dispose() {
+    this.target.dispose()
+    this.parts.material.dispose()
+  }
+
+  /** Hay que llamarlo antes de dibujar la escena. `ground`: la forma; `feet`: dónde está el robot sobre ella. */
+  prepare(renderer: WebGLRenderer, ground: Object3D, feet: Vector3) {
+    const { up, toOutline } = this.shade
+    const { camera } = this
+    this.parts.follow()
+    ground.updateWorldMatrix(true, false)
+    camera.position.copy(feet).addScaledVector(up.value, 2).applyMatrix4(ground.matrixWorld)
+    camera.up.set(1, 0, 0)
+    camera.lookAt(feet.clone().applyMatrix4(ground.matrixWorld))
+    camera.updateMatrixWorld()
+    toOutline.value.makeTranslation(0.5, 0.5, 0.5).scale(new Vector3(0.5, 0.5, 0.5))
+      .multiply(camera.projectionMatrix).multiply(camera.matrixWorldInverse).multiply(ground.matrixWorld)
+    renderer.setRenderTarget(this.target)
+    renderer.render(this.parts.scene, camera)
+    renderer.setRenderTarget(null)
+  }
+}
+
+const TAPS = 12
+
 const DARKEN = /* glsl */ `
-  vec3 shadeOffset = vPlace - shadeSpot;
-  float shadeHeight = dot(shadeOffset, shadeUp);
-  float shadeReach = length(shadeOffset - shadeUp * shadeHeight) / shadeSize;
   // Ni lo que queda muy por encima ni el suelo que hay bajo una plataforma.
-  float shaded = shadeStrength * (1.0 - smoothstep(0.7, 1.0, shadeReach)) * step(abs(shadeHeight), 0.75);
-  gl_FragColor.rgb *= mix(vec3(1.0), vec3(0.12, 0.15, 0.28), shaded);`
+  vec2 shadeAt = (toOutline * vec4(vPlace, 1.0)).xy;
+  if (abs(dot(vPlace - shadeSpot, shadeUp)) < 0.75 && all(greaterThan(shadeAt, vec2(0.0))) && all(lessThan(shadeAt, vec2(1.0)))) {
+    float shaded = 0.0;
+    for (int i = 0; i < ${TAPS}; i++) {
+      float turn = float(i) * 2.4;
+      shaded += texture2D(outline, shadeAt + vec2(cos(turn), sin(turn)) * sqrt((float(i) + 0.5) / ${TAPS}.0) * shadeBlur).a;
+    }
+    gl_FragColor.rgb *= mix(vec3(1.0), vec3(0.32, 0.36, 0.5), shaded / ${TAPS}.0);
+  }`
 
 /** La pinta en un sombreador que ya conoce `vPlace`, el punto en los ejes de la forma, justo después de `after`. */
 export function paintShade(shader: WebGLProgramParametersWithUniforms, shade: Shade, after: string) {
-  Object.assign(shader.uniforms, { shadeSpot: shade.spot, shadeUp: shade.up, shadeSize: shade.size, shadeStrength: shade.strength })
+  Object.assign(shader.uniforms, { shadeSpot: shade.spot, shadeUp: shade.up, outline: shade.outline, toOutline: shade.toOutline, shadeBlur: shade.blur })
   shader.fragmentShader = shader.fragmentShader
     .replace('void main() {', `uniform vec3 shadeSpot;
       uniform vec3 shadeUp;
-      uniform float shadeSize;
-      uniform float shadeStrength;
+      uniform sampler2D outline;
+      uniform mat4 toOutline;
+      uniform float shadeBlur;
       void main() {`)
     .replace(after, after + DARKEN)
 }

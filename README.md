@@ -15,9 +15,9 @@ Juego 3D de una sola pantalla para móvil. Un robot de cuatro patas camina por t
 
 Hay tres niveles de prueba que no están en el listado ni cuentan para el progreso: `#cubo`, con escalones de todo tipo y dos plataformas a las que hay que volar (a la alta, solo desde la baja); `#esfera`, el mismo recorrido sobre un planeta redondo, y `#vuelo`, un planeta partido por un mar de lava. Se definen en `trials` (`src/level.ts`).
 
-- **Arrastra** y el planeta gira bajo el robot, que camina por él sin moverse del sitio. Aquí no se toca para caminar.
-- **Deja pulsado** y salen micromotores de las pezuñas: el robot sube hasta un tope, contado desde donde despegó, y se queda ahí hasta que sueltes o se agote la batería. Con el mismo dedo puedes mover la forma mientras tanto.
-- En el aire, arrastrar lo mueve igual, más deprisa, mientras planea. Su única sombra marca dónde va a caer.
+- **Desliza el dedo** y el planeta gira hacia ese lado bajo el robot, que camina por él sin moverse del sitio. Es un pad invisible: donde apoyas es el centro, cuanto más te apartas más corre, y sigue hasta que sueltas. Aquí no se toca para caminar.
+- **Deja pulsado** y salen micromotores de las pezuñas: el robot sube hasta un tope, contado desde donde despegó, y se queda ahí hasta que sueltes o se agote la batería. Con el mismo dedo lo diriges mientras tanto. Si sueltas y vuelves a pulsar enseguida, despega en carrera.
+- En el aire, el pad lo mueve igual, más deprisa, mientras planea. Su sombra cae siempre recta: marca dónde va a caer.
 - Volver a dejar pulsado en el aire da otro empujón. La batería es el combustible: vuelve a llenarse al pisar suelo.
 
 ## Niveles y estrellas
@@ -65,7 +65,7 @@ Con `#reset` se borra el progreso guardado en ese navegador y se empieza por el 
 - `src/rind.ts`: los colores de corteza de sandía del nivel 4.
 - `src/surface.ts`, `src/mesh.ts` y `src/path.ts`: las formas, su malla y el camino más corto sobre ellas.
 - `src/game.ts`: las reglas, sin dibujo.
-- `src/flight.ts`, `src/jet.ts` y `src/shade.ts`: las reglas del vuelo (`flight` en el nivel), los micromotores y el humo, y la sombra guía.
+- `src/flight.ts`, `src/jet.ts` y `src/shade.ts`: las reglas del vuelo (`flight` en el nivel), los micromotores y el humo, y la sombra del robot.
 - `src/robot.ts`: el robot, con pasos e IK calculados por código.
 - `src/screen.ts`: la pantalla led de su cara y todo lo que se dibuja en ella.
 - `src/robot-mesh.ts`: sus piezas ya modeladas. Las genera `npm run robot` (`tools/robot.ts`); solo hace falta tras cambiar su forma.
