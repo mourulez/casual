@@ -8,7 +8,6 @@ import type { Beam } from './beam.ts'
 import { beltAttribute, BELT_SPEED, paintBelt } from './belt.ts'
 import { Bolt } from './bolt.ts'
 import { Flag } from './flag.ts'
-import { CEILING } from './flight.ts'
 import { Puffs } from './jet.ts'
 import { lavaLift, Lava, paintGlow } from './lava.ts'
 import type { Level } from './level.ts'
@@ -18,7 +17,7 @@ import { pathLength, pointAlong } from './path.ts'
 import { Block, PLATFORM_SIZE, summit } from './platform.ts'
 import type { Platform } from './platform.ts'
 import { paintRind } from './rind.ts'
-import { newShade, paintShade } from './shade.ts'
+import { bakeShade, newShade, paintShade } from './shade.ts'
 import type { Shade } from './shade.ts'
 import { Star } from './star.ts'
 import type { Surface, SurfacePoint } from './surface.ts'
@@ -93,7 +92,7 @@ export class World {
     this.hazard = level.hazard
     if (level.flight) this.shade = newShade()
     this.shape = new Mesh(
-      shapeGeometry({ ...level, surface: body }, level.cell, Boolean(level.flight)),
+      shapeGeometry({ ...level, surface: body }, level.cell),
       shapeMaterial(),
     )
     if (level.water) {
@@ -179,13 +178,13 @@ export class World {
     }
   }
 
-  /** Pone la sombra del robot donde pisa o donde caería. Cuanto más alto va, más difuminada. */
+  /** Pone la sombra del robot donde pisa o donde caería; `height`, lo alto que va. */
   castShade(point: Vector3, up: Vector3, height: number) {
     const { shade } = this
     if (!shade) return
     shade.spot.value.copy(point)
     shade.up.value.copy(up)
-    shade.blur.value = 0.012 + 0.018 * Math.min(1, height / CEILING)
+    shade.lift.value = height
   }
 
   /** Humo a ras de suelo, al despegar o al aterrizar. */
@@ -337,7 +336,7 @@ export class World {
       if (hazard) paintGlow(shader, alarm)
       if (belt) paintBelt(shader, belt, this.beltClock)
       if (gel) paintWet(shader, gel.time)
-      if (shade) paintShade(shader, shade, '#include <opaque_fragment>')
+      if (shade) paintShade(shader, shade, '#include <opaque_fragment>', true)
     }
     // Sin esto, three.js reutilizaría el mismo programa para niveles con añadidos distintos.
     material.customProgramCacheKey = () => `${Boolean(hazard)} ${belt?.length} ${belt?.halfWidth} ${belt?.waves} ${belt?.drip} ${Boolean(gel)} ${rind?.radius} ${rind?.halfThickness} ${Boolean(shade)}`
@@ -395,8 +394,8 @@ function shapeMaterial(): MeshStandardMaterial {
   return new MeshStandardMaterial({ vertexColors: true, roughness: 0.75, emissive: '#ffdf9e', emissiveIntensity: 0 })
 }
 
-function shapeGeometry({ surface, hazard, belt }: Pick<Level, 'surface' | 'hazard' | 'belt'>, cell = MESH_CELL, skim = false): BufferGeometry {
-  const { vertices, quads } = meshSurface(surface, cell, skim)
+function shapeGeometry({ surface, hazard, belt, flight }: Pick<Level, 'surface' | 'hazard' | 'belt' | 'flight'>, cell = MESH_CELL): BufferGeometry {
+  const { vertices, quads } = meshSurface(surface, cell, Boolean(flight))
   const colors: number[] = []
   for (const { normal } of vertices) {
     const color = new Color(0, 0, 0)
@@ -414,6 +413,7 @@ function shapeGeometry({ surface, hazard, belt }: Pick<Level, 'surface' | 'hazar
   geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
   if (hazard) geometry.setAttribute('hazard', new Float32BufferAttribute(vertices.map((v) => hazard(v.point)), 1))
   if (belt) geometry.setAttribute('belt', new Float32BufferAttribute(beltAttribute(belt, vertices.map((v) => v.point)), 4))
+  if (flight) geometry.setAttribute('shade', new Float32BufferAttribute(bakeShade(vertices, surface, flight.core, flight.floats), 4))
   geometry.setIndex(quads.flatMap(([a, b, c, d]) => [a, b, c, a, c, d]))
   geometry.computeBoundingSphere()
   return geometry

@@ -108,7 +108,7 @@ export class Lava {
     this.uniforms = { time: { value: 0 }, alarm, gulp: { value: 0 }, robot: { value: new Vector3(0, 99, 0) } }
     const { uniforms } = this
     const material = new ShaderMaterial({ vertexShader: SWELL + VERTEX, fragmentShader: SWELL + FRAGMENT, uniforms })
-    if (shade) material.onBeforeCompile = (shader) => paintShade(shader, shade, 'gl_FragColor = vec4(color, 1.0);')
+    if (shade) material.onBeforeCompile = (shader) => paintShade(shader, shade, 'gl_FragColor = vec4(color, 1.0);', false)
     const mesh = new Mesh(this.cover(hazard, ground), material)
     mesh.frustumCulled = false
     this.bubbles = new Bubbles(this.spots, HEIGHT, uniforms)

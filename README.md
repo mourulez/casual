@@ -65,7 +65,7 @@ Con `#reset` se borra el progreso guardado en ese navegador y se empieza por el 
 - `src/rind.ts`: los colores de corteza de sandía del nivel 4.
 - `src/surface.ts`, `src/mesh.ts` y `src/path.ts`: las formas, su malla y el camino más corto sobre ellas.
 - `src/game.ts`: las reglas, sin dibujo.
-- `src/flight.ts`, `src/jet.ts` y `src/shade.ts`: las reglas del vuelo (`flight` en el nivel), los micromotores y el humo, y la sombra del robot.
+- `src/flight.ts`, `src/jet.ts` y `src/shade.ts`: las reglas del vuelo (`flight` en el nivel), los micromotores y el humo, y las sombras, que donde se vuela caen siempre rectas hacia el suelo.
 - `src/robot.ts`: el robot, con pasos e IK calculados por código.
 - `src/screen.ts`: la pantalla led de su cara y todo lo que se dibuja en ella.
 - `src/robot-mesh.ts`: sus piezas ya modeladas. Las genera `npm run robot` (`tools/robot.ts`); solo hace falta tras cambiar su forma.

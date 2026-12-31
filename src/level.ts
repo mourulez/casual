@@ -45,6 +45,8 @@ export interface Level {
   flight?: {
     /** El planeta sin lo que tenga encima: hacia él tira la gravedad en el aire. */
     core: Surface
+    /** Lo que flota sobre él y da sombra al suelo. */
+    floats?: Surface
     /** Cuántas veces más lejos se pone la cámara, para que quepa un mapa más grande. */
     zoom?: number
   }
@@ -407,7 +409,7 @@ function course({ core, riser, over }: Ground): Level {
     start: surface.project(over(0.35, 1.1, 0).at).point,
     goal: on(surface, 0, -reach, 0),
     stars: FLOATS.map(({ x, z, top }) => over(x, z, top).at),
-    flight: { core, zoom: 1.6 },
+    flight: { core, floats: new Sculpture(surface.half, either(...floats)), zoom: 1.6 },
     // Para que los cantos de los escalones salgan limpios.
     cell: 0.058,
     view: [0.45, 0],

@@ -40,10 +40,8 @@ sun.castShadow = true
 sun.shadow.mapSize.set(2048, 2048)
 sun.shadow.radius = 4
 sun.shadow.normalBias = 0.03
+Object.assign(sun.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3, near: 3, far: 15 })
 scene.add(sun)
-
-/** Medio lado de lo que abarcan las sombras. */
-const SHADOW_REACH = 3
 
 /** Lo que el jugador gira con el dedo; dentro va el nivel actual. */
 const pivot = new Group()
@@ -306,10 +304,8 @@ function restart() {
   pivot.rotation.set(...game.level.view, 0)
   controls.stop()
   controls.drive = null
-  const zoom = game.level.flight?.zoom ?? 1
-  const reach = Math.max(SHADOW_REACH * zoom, world.radius)
-  Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 3, far: 15 })
-  sun.shadow.camera.updateProjectionMatrix()
+  // Donde se vuela, las sombras no son de esta luz: caen rectas hacia el suelo.
+  sun.castShadow = !game.flight
   if (game.flight) {
     face(1)
   }
