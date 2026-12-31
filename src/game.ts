@@ -72,7 +72,7 @@ export class Game {
   /** Lo que la plataforma o la cinta han movido al robot en la última actualización. */
   readonly carried = new Vector3()
 
-  /** Acaba de soltarse de una pared o del techo, o de agarrarse: tiene que darse la vuelta. */
+  /** Acaba de soltarse de una pared o del techo: tiene que darse la vuelta. */
   tumbled = false
   private letGo = false
 
@@ -200,8 +200,9 @@ export class Game {
     const { surface } = this.level
     const { grip } = this.level.flight!
     if (grip) {
-      const next = surface.project(step.add(this.position)).point
-      this.position.copy(grip.bounds ? surface.project(grip.bounds.clampPoint(next, next)).point : next)
+      const { track } = this
+      const next = track.project(step.add(this.position)).point
+      this.position.copy(grip.bounds ? track.project(grip.bounds.clampPoint(next, next)).point : next)
       return
     }
     const { normal } = surface.project(this.position)
@@ -227,8 +228,13 @@ export class Game {
 
   /** Hacia dónde queda su cabeza: en el aire, hacia arriba; agarrado, lejos de lo que pisa. */
   get up(): Vector3 {
-    if (this.clings && !this.flight!.airborne) return this.level.surface.project(this.position).normal
+    if (this.clings && !this.flight!.airborne) return this.track.project(this.position).normal
     return this.gravity
+  }
+
+  /** Por dónde anda. */
+  private get track(): Surface {
+    return this.level.flight?.grip?.path ?? this.level.surface
   }
 
   /** Lo contrario de hacia donde se cae. */
@@ -312,31 +318,23 @@ export class Game {
     const gap = body.sub(point).dot(normal)
     if (gap >= BODY_GAP) return
     this.position.addScaledVector(normal, BODY_GAP - gap)
-    if (normal.dot(up) < -0.5) {
-      const rising = flight.speed > 0
-      flight.speed = Math.min(flight.speed, 0)
-      if (rising && this.clings && normal.dot(up) < -0.9) {
-        flight.cling()
-        this.tumble(point)
-      }
-    }
+    if (normal.dot(up) < -0.5) flight.speed = Math.min(flight.speed, 0)
   }
 
-  /** Pasa a tener los pies en `to` sin que el cuerpo se mueva apenas: se da la vuelta sobre sí mismo. */
-  private tumble(to: Vector3) {
-    this.carried.copy(to).sub(this.position)
-    this.position.copy(to)
+  /** Se suelta de la pared o del techo: el cuerpo se queda donde está y los pies pasan a estar debajo. */
+  private drop(flight: Flight) {
+    this.letGo = false
+    const from = this.position.clone()
+    this.position.addScaledVector(this.up, BODY_HEIGHT)
+    flight.drop()
+    this.position.addScaledVector(this.up, -BODY_HEIGHT)
+    this.carried.copy(this.position).sub(from)
     this.tumbled = true
   }
 
   private fly(flight: Flight, dt: number) {
     const { hazard, goal } = this.level
-    if (this.letGo) {
-      this.letGo = false
-      const body = this.position.clone().addScaledVector(this.up, BODY_HEIGHT)
-      flight.drop()
-      this.tumble(body.addScaledVector(this.up, -BODY_HEIGHT))
-    }
+    if (this.letGo) this.drop(flight)
     const { up } = this
     const altitude = signedDistance(this.level.flight!.core, this.position)
     this.battery = flight.update(dt, this.position, this.ground, up, altitude, this.battery, this.capacity)

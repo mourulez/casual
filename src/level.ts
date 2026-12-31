@@ -26,7 +26,19 @@ export interface Nook {
   slack: number
 }
 
+/** Bloque suelto que se dibuja aparte de la forma, con su color y sus aristas limpias. `surface` tiene que incluirlo. */
+export interface Piece {
+  at: Vector3
+  half: Vector3
+  turn: Quaternion
+  color: string
+}
+/** Radio de los cantos de las piezas. */
+export const PIECE_EDGE = 0.09
+
 export interface Grip {
+  /** Por dónde va el cuerpo: lo mismo que se pisa, pero con las esquinas en curva, para doblarlas sin tirones. */
+  path?: Surface
   /** Si la hay, el robot no sale de esta caja y la forma no gira con él: solo se inclina. */
   bounds?: Box3
   nooks?: Nook[]
@@ -37,6 +49,7 @@ export interface Level {
   surface: Surface
   /** Lo que se dibuja como forma, si es solo una parte de `surface`: la lava maciza va aparte. */
   body?: Surface
+  pieces?: Piece[]
   start: Vector3
   /** Dónde está la bandera. */
   goal: Vector3
@@ -441,8 +454,7 @@ export const stepsTest = course(cubeGround)
 export const ballTest = course(ballGround)
 
 /**
- * Una C de lado sobre un suelo: se sube andando por la pared y se acaba boca abajo en el techo. También se llega volando:
- * al dar con él, se agarra.
+ * Una C de lado sobre un suelo: se sube andando por la pared y se acaba boca abajo en el techo.
  */
 const GROUND = -1.5
 const ROOM = { wall: -1.3, height: 2.35, corner: 0.55 }
@@ -461,42 +473,58 @@ export const ceilingTest: Level = {
   view: [0, 0],
 }
 
-/** Un planetoide entero por el que andar, con la C en lo alto y, lejos, una caja a la que le falta un lado. */
+/** Un planetoide entero por el que andar, con dos construcciones de piezas sueltas: una C en lo alto y, lejos, una caja a la que le falta un lado. */
 const WORLD = 3
-const ROOF = { height: 1.8, thickness: 0.62 }
 const roundWorld = new RoundedBox(new Vector3(WORLD, WORLD, WORLD), WORLD)
-/** De pie en lo alto del planeta: ocupa `half` a cada lado, y por dentro queda hueco `room`. El techo sigue la curva del suelo. */
-const shelter = (half: [number, number], room: Field) => rounded(
-  0.3,
-  rounded(0.3, place(new Vector3(0, 5.5, 0), block(new Vector3(half[0], 4, half[1]), 0.3)), ball(new Vector3(), WORLD + ROOF.height + ROOF.thickness)),
-  invert(rounded(0.5, room, ball(new Vector3(), WORLD + ROOF.height))),
-)
-const arch = shelter([1.5, 1.05], place(new Vector3(-0.9 + 9, 0, 0), block(new Vector3(9, 9, 9), 0.5)))
+/** Donde el techo se apoya en las paredes, y lo que mide de grueso, desde el centro del planeta. */
+const EAVES = 4.75
+const SLAB = 0.54
+/** Lo hondo que se clavan las paredes, para que no asomen por debajo aunque el suelo se curve. */
+const BURIED = 1.7
+const wall = (x: number, z: number, halfX: number, halfZ: number, turn: Quaternion, color: string): Piece => ({
+  at: new Vector3(x, (EAVES + BURIED) / 2, z).applyQuaternion(turn),
+  half: new Vector3(halfX, (EAVES - BURIED) / 2, halfZ),
+  turn,
+  color,
+})
+const roof = (x: number, z: number, halfX: number, halfZ: number, turn: Quaternion, color: string): Piece =>
+  ({ at: new Vector3(x, EAVES + SLAB / 2, z).applyQuaternion(turn), half: new Vector3(halfX, SLAB / 2, halfZ), turn, color })
+const hookTurn = new Quaternion()
 const boxTurn = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), new Vector3(0.3, -0.55, 0.8).normalize())
   .multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI))
-const crate = place(new Vector3(), shelter([1.7, 1.35], place(new Vector3(0, 0, -0.8 + 9), block(new Vector3(1.15, 9, 9), 0.5))), boxTurn)
-const roundPlanet = new Sculpture(new Vector3(4, 5.7, 5.7), joined(0.5, filled(roundWorld), arch, crate))
-const inBox = (x: number, height: number, z: number) => {
-  const { point } = roundPlanet.project(new Vector3(x, Math.sqrt(Math.max(0, (WORLD + height) ** 2 - x * x - z * z)), z).applyQuaternion(boxTurn))
-  return point
-}
+const pieces: Piece[] = [
+  wall(-1.2, 0, 0.3, 1.05, hookTurn, '#ffd27a'),
+  roof(-0.05, 0, 1.6, 1.15, hookTurn, '#6fa8e8'),
+  wall(-1.45, -0.05, 0.28, 1.3, boxTurn, '#9fdcc0'),
+  wall(1.45, -0.05, 0.28, 1.3, boxTurn, '#9fdcc0'),
+  wall(0, -1.03, 1.3, 0.24, boxTurn, '#ffd27a'),
+  roof(0, -0.05, 1.85, 1.42, boxTurn, '#ff9d7e'),
+]
+/** Las piezas con los cantos a este radio. */
+const built = (edge: number) => pieces.map(({ at, half, turn }) => place(at, block(half, edge), turn))
+const reach = new Vector3(4, 5.7, 5.7)
+const blocksWorld = new Sculpture(reach, either(filled(roundWorld), ...built(PIECE_EDGE)))
+const ontoBox = (x: number, y: number, z: number) => on(blocksWorld, ...new Vector3(x, y, z).applyQuaternion(boxTurn).toArray())
 export const planetoidTest: Level = {
-  surface: roundPlanet,
-  start: on(roundPlanet, 2.75, 1.2, 0),
-  goal: inBox(0, ROOF.height + ROOF.thickness, 0),
-  stars: [on(roundPlanet, 0.4, WORLD + ROOF.height, 0), inBox(0, ROOF.height, 0.3), on(roundPlanet, -2.4, -0.6, -2)],
+  surface: blocksWorld,
+  body: roundWorld,
+  pieces,
+  start: on(blocksWorld, 2.75, 1.2, 0),
+  goal: ontoBox(0, EAVES + SLAB, 0),
+  stars: [on(blocksWorld, 0.4, EAVES, 0), ontoBox(0, EAVES, 0.3), on(blocksWorld, -2.4, -0.6, -2)],
   flight: {
     core: roundWorld,
-    floats: new Sculpture(roundPlanet.half, either(arch, crate)),
+    floats: new Sculpture(reach, either(...built(PIECE_EDGE))),
     zoom: 1.6,
     grip: {
+      path: new Sculpture(reach, joined(0.35, filled(roundWorld), ...built(0.22))),
       nooks: [
-        { turn: new Quaternion(), room: new Box3(new Vector3(-0.9, 0, -1.05), new Vector3(1.5, ROOF.height, 1.05)), open: [new Vector3(0, 0, 1), new Vector3(0, 0, -1)], slack: 0.8 },
-        { turn: boxTurn, room: new Box3(new Vector3(-1.15, 0, -0.8), new Vector3(1.15, ROOF.height, 1.35)), open: [new Vector3(0, 0, 1)], slack: 0.6 },
+        { turn: hookTurn, room: new Box3(new Vector3(-0.9, 0, -1.05), new Vector3(1.55, EAVES - WORLD, 1.05)), open: [new Vector3(0, 0, 1), new Vector3(0, 0, -1)], slack: 0.8 },
+        { turn: boxTurn, room: new Box3(new Vector3(-1.17, 0, -0.79), new Vector3(1.17, EAVES - WORLD, 1.35)), open: [new Vector3(0, 0, 1)], slack: 0.6 },
       ],
     },
   },
-  cell: 0.074,
+  cell: 0.06,
   view: [0.6, -Math.PI / 2],
 }
 

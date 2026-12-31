@@ -83,7 +83,7 @@ const LAND_REACH = 1.2
 const TOUCH = [0.15, 0.07]
 /** Al caer, el cuerpo sigue bajando sobre las patas y rebota: muelle, freno, parte del golpe que recibe y lo más que se hunde. */
 const CUSHION = { stiffness: 230, damping: 17, share: 0.75, least: 0.7 }
-/** Voltereta al soltarse del techo o agarrarse a él, en radianes por segundo: nunca más lenta que `least`. */
+/** Voltereta al soltarse del techo, en radianes por segundo: nunca más lenta que `least`. */
 const FLIP = { least: 4, ease: 5 }
 /** Lo que alcanza la pata sin quedar recta. */
 const LEG_REACH = (THIGH + SHIN) * 0.985
@@ -155,6 +155,8 @@ export class Robot {
   private readonly steady: boolean
   /** Anda también por paredes y techos. */
   private readonly grip: boolean
+  /** Lo mismo que pisa con las esquinas en curva, para inclinarse poco a poco. */
+  private readonly path?: Surface
   /** Altura media del corro de los pies respecto al punto que pisa, y la que ya ha tomado el cuerpo. */
   private midLevel = 0
   private level = 0
@@ -187,7 +189,7 @@ export class Robot {
   private readonly motion = new Vector3()
   /** Velocidad a la que sube o baja el cuerpo sobre las patas. */
   private heave = 0
-  /** Se está dando la vuelta en el aire: ha pasado del suelo al techo o al revés. */
+  /** Se está dando la vuelta en el aire: se ha soltado del techo o de una pared. */
   private tumbling = false
   private deadTime = 0
   private pieces: Piece[] = []
@@ -199,6 +201,7 @@ export class Robot {
     this.core = flight?.core ?? surface
     this.steady = Boolean(flight)
     this.grip = Boolean(flight?.grip)
+    this.path = flight?.grip?.path
     this.hazard = hazard
     const paint = paintMaterial()
     this.skin = [paint, this.screen.material]
@@ -331,7 +334,7 @@ export class Robot {
 
   /** Hacia dónde va a quedar su espalda cuando acabe de darse la vuelta. */
   private get righted(): Vector3 {
-    return (this.airborne ? this.core : this.surface).project(this.position).normal
+    return (this.airborne ? this.core : this.path ?? this.surface).project(this.position).normal
   }
 
   private flip(dt: number) {
@@ -348,14 +351,15 @@ export class Robot {
   /** Hacia dónde queda su espalda en un punto. */
   private uprightAt(p: Vector3): Vector3 {
     if (this.airborne) return this.core.project(p).normal
-    const { point, normal } = this.surface.project(p)
+    const surface = this.path ?? this.surface
+    const { point, normal } = surface.project(p)
     if (!this.steady) return normal
     // La perpendicular al corro de puntos donde caen los pies: un escalón lo inclina un poco, no lo tumba contra la pared.
     const side = new Vector3().crossVectors(this.up, this.heading).normalize()
     const ring = Array.from({ length: STANCE }, (_, i) => {
       const angle = (i / STANCE) * Math.PI * 2
       const at = point.clone().addScaledVector(this.heading, Math.cos(angle) * FOOT_REACH).addScaledVector(side, Math.sin(angle) * FOOT_REACH)
-      return this.surface.project(at).point.sub(point)
+      return surface.project(at).point.sub(point)
     })
     const middle = ring.reduce((sum, at) => sum.add(at), new Vector3()).divideScalar(STANCE)
     this.midLevel = MathUtils.clamp(middle.dot(this.up), -0.2, 0.2)

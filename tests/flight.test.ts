@@ -301,14 +301,23 @@ test('por la pared se sube al techo y se anda boca abajo; al dejar pulsado cae d
   assert.ok(Math.abs(game.position.y - ceilingTest.start.y) < 0.01 && Math.abs(game.position.x - x) < 0.01)
 })
 
-test('volando hasta el techo se agarra a él y se queda aunque se suelte el dedo', () => {
-  const game = new Game(ceilingTest)
-  game.thrust(true)
-  run(game, 1.2)
-  game.thrust(false)
-  run(game, 1)
-  assert.equal(game.flight!.active, false)
-  assert.ok(game.up.y < -0.99)
+test('volando, el techo solo es un tope: ni se da la vuelta ni se agarra', () => {
+  for (const [level, under] of [[ceilingTest, 1], [planetoidTest, 0.4]] as const) {
+    const game = new Game(level)
+    const { flight } = game
+    game.position.copy(level.surface.project(level.flight!.core.project(new Vector3(under, level === ceilingTest ? 0 : 3, 0)).point).point)
+    game.thrust(true)
+    let top = 0
+    run(game, 1.5, () => {
+      top = Math.max(top, flight!.height)
+      assert.equal(game.tumbled, false)
+      assert.ok(game.up.dot(game.gravity) > 0.99)
+    })
+    assert.ok(top > 0.9 && flight!.airborne, `sube ${top}`)
+    game.thrust(false)
+    run(game, 2)
+    assert.ok(!flight!.airborne && game.up.dot(game.gravity) > 0.9)
+  }
 })
 
 test('donde se agarra a todo no se sale de la forma, vaya hacia donde vaya', () => {
@@ -325,29 +334,37 @@ test('donde se agarra a todo no se sale de la forma, vaya hacia donde vaya', () 
   }
 })
 
-test('en el planetoide se anda por todo sin saltos, y se llega al techo de la C y de la caja', () => {
+test('en el planetoide se anda por todo sin saltos, y a los dos techos se llega andando', () => {
+  const { surface, flight, stars } = planetoidTest
+  const { path } = flight!.grip!
   const free: Level = { ...planetoidTest, goal: new Vector3(0, 99, 0) }
   for (let i = 0; i < 16; i++) {
     const game = new Game(free)
     let heading = new Vector3(Math.cos((i * Math.PI) / 8), 0, Math.sin((i * Math.PI) / 8))
+    let covered = 0
     run(game, 14, () => {
       const before = game.position.clone()
       heading = march(game, heading)
-      assert.ok(game.position.distanceTo(before) < 0.1, `da un salto en la dirección ${i}`)
-      assert.ok(Math.abs(signedDistance(free.surface, game.position)) < 1e-3)
+      covered += game.position.distanceTo(before)
+      assert.ok(game.position.distanceTo(before) < 0.12, `da un salto en la dirección ${i}`)
+      assert.ok(Math.abs(signedDistance(path!, game.position)) < 1e-3)
+      // Lo que se dobla la esquina no lo aparta apenas de lo que se ve.
+      assert.ok(Math.abs(signedDistance(surface, game.position)) < 0.2)
     })
+    assert.ok(covered > 25, `se atasca en la dirección ${i}: ${covered}`)
   }
-  for (const star of planetoidTest.stars.slice(0, 2)) {
-    // Desde justo debajo, despega y se agarra.
+  for (const star of stars.slice(0, 2)) {
     const game = new Game(free)
-    const { core } = free.flight!
-    game.position.copy(core.project(star).point)
-    game.thrust(true)
-    run(game, 1.2)
-    game.thrust(false)
-    run(game, 0.5)
-    assert.ok(game.up.dot(game.gravity) < -0.9)
-    assert.ok(game.position.distanceTo(star) < 0.3)
+    game.position.copy(flight!.core.project(star).point)
+    let heading = new Vector3()
+    // Hacia la pared del fondo, y por ella arriba.
+    const back = star === stars[0] ? new Vector3(-1, 0, 0) : flight!.grip!.nooks![1].open[0].clone().applyQuaternion(flight!.grip!.nooks![1].turn).negate()
+    heading = back
+    for (let i = 0; i < 400 && !(game.up.dot(game.gravity) < -0.9 && game.position.distanceTo(star) < 0.5); i++) {
+      heading = march(game, heading)
+      game.update(DT)
+    }
+    assert.ok(game.up.dot(game.gravity) < -0.9, 'no llega al techo')
     game.thrust(true)
     run(game, 2)
     assert.ok(game.up.dot(game.gravity) > 0.9 && !game.flight!.airborne)
