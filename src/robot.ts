@@ -36,6 +36,7 @@ export const PAINT = {
   gasket: { color: '#15181f', roughness: 0.9 },
 }
 export const BODY_HEIGHT = 0.29 * SIZE
+const SLEEP_HEIGHT = 0.2 * SIZE
 /** Hueco mínimo entre el centro del cuerpo y cualquier pared. */
 const BODY_CLEARANCE = 0.25 * SIZE
 /** Agachado, el cuerpo puede acercarse más. */
@@ -53,6 +54,13 @@ const STEP_LIFT = 0.13
 
 /** Segundos que tardan en cerrarse o en abrirse las cortinas de los dibujos de la cara. */
 const LID_TIME = 0.11
+/** Al morir tiembla un momento y después sale despedido. */
+const SHOCK_TIME = 0.35
+const FLIGHT_TIME = 0.9
+/** El rayo lo sacude un poco más y luego salta en pedazos. */
+const JOLT_TIME = 0.5
+const BURST_TIME = 0.8
+
 /** Lo que un pie busca apoyo hacia arriba y hacia abajo. */
 const FOOT_SEARCH = 0.42
 /** Pisa las paredes algo más abajo de donde topa con ellas. */
@@ -84,6 +92,16 @@ const LEG_REACH = (THIGH + SHIN) * 0.985
 /** Sitio que necesita la tobera entre el pie y el suelo. */
 const JET_ROOM = 0.07
 
+export type Mood = 'normal' | 'asleep' | 'happy' | 'dead' | 'shocked'
+/** Trozo suelto cuando el rayo lo destruye. */
+interface Piece {
+  part: Object3D
+  from: Vector3
+  size: Vector3
+  velocity: Vector3
+  spin: Vector3
+}
+
 interface Leg {
   /** Dirección de la pata respecto al cuerpo (z = delante). */
   side: Vector3
@@ -112,10 +130,10 @@ export class Robot {
   readonly object = new Group()
   /** Punto de la superficie sobre el que está el cuerpo. */
   readonly position = new Vector3()
-  /** Ha ganado: da vueltas y brinca con los ojos entornados. */
-  happy = false
-  /** Lo que se ve en su cara. */
-  face: Face = 'eyes'
+  /** Contento da vueltas y brinca; dormido se apaga; `dead` y `shocked` son los dos finales en los que acaba destruido. */
+  mood: Mood = 'normal'
+  /** Cara fija, para los retratos; si no hay, depende del ánimo. */
+  face?: Face
   /** Balanceo del cuerpo sobre las patas, para los retratos. */
   readonly sway = new Euler()
   /** Carga de 0 a 1; se ve en el color de los ojos. */
@@ -163,12 +181,20 @@ export class Robot {
   private heave = 0
   /** Se está dando la vuelta en el aire: se ha soltado del techo o de una pared. */
   private tumbling = false
+  /** Segundos desde que empezó a destruirse. */
+  private deadTime = 0
+  private pieces: Piece[] = []
+  /** Lo que se ilumina cuando le da el rayo. */
+  private readonly skin: MeshStandardMaterial[]
 
   constructor({ surface, core = surface, path = surface }: Pick<Level, 'surface' | 'core' | 'path'>) {
     this.surface = surface
     this.core = core
     this.path = path
     const paint = paintMaterial()
+    this.skin = [paint, this.screen.material]
+    for (const material of this.skin) material.emissive.set('#8a6bff')
+    this.shine(0)
     const add = (parent: Object3D, shape: keyof typeof shapes, material = paint) => {
       const mesh = new Mesh(shapes[shape], material)
       mesh.castShadow = true
@@ -212,7 +238,7 @@ export class Robot {
     this.heading.copy(facing).projectOnPlane(normal).normalize()
     this.height = BODY_HEIGHT
     this.nudge.set(0, 0, 0)
-    this.happy = false
+    this.mood = 'normal'
     this.charge = 1
     this.thrusting = this.airborne = false
     this.lifted = this.thrust = 0
@@ -223,8 +249,15 @@ export class Robot {
     this.motion.set(0, 0, 0)
     this.heave = 0
     this.tumbling = false
+    this.deadTime = 0
+    for (const { part, size } of this.pieces) part.scale.copy(size)
+    this.pieces = []
+    this.shine(0)
     this.squint = 1
     this.lids = 1
+    this.object.position.set(0, 0, 0)
+    this.object.quaternion.identity()
+    this.object.scale.setScalar(1)
     for (const leg of this.legs) {
       leg.planted.copy(this.home(leg))
       leg.step = 1
@@ -260,6 +293,14 @@ export class Robot {
   /** `look`: dirección (en el espacio de la forma) hacia la que debe mirar. */
   update(dt: number, look: Vector3) {
     this.time += dt
+    if (this.isDestroyed) {
+      for (const { jet } of this.legs) jet.update(dt, false, 0)
+      if (this.mood === 'dead') this.die(dt)
+      else this.burst(dt)
+      this.lids = 1
+      this.showFace()
+      return
+    }
     const velocity = this.position.clone().sub(this.lastPosition).divideScalar(dt)
     this.velocity.lerp(velocity, 1 - Math.exp(-14 * dt))
     this.lastPosition.copy(this.position)
@@ -311,12 +352,85 @@ export class Robot {
     return plane.lengthSq() > 1e-6 && plane.dot(this.up) > 0 && plane.normalize().dot(normal) > 0.8 ? plane : normal
   }
 
+  /** Lo que toca ver en la pantalla. */
+  private get shown(): Face {
+    return this.face ?? (this.mood === 'asleep' ? 'crosses' : this.isDestroyed ? 'skulls' : 'eyes')
+  }
+
+  private showFace() {
+    this.screen.show(this.shown, { charge: this.charge, squint: this.squint, lids: this.lids })
+  }
+
+  /** Mueve el robot entero, con la postura que tenía, alrededor del centro del cuerpo. */
+  private die(dt: number) {
+    this.deadTime += dt
+    const center = this.body.position
+    const flight = MathUtils.clamp((this.deadTime - SHOCK_TIME) / FLIGHT_TIME, 0, 1)
+    const side = this.up.clone().cross(this.heading)
+    const offset = this.up.clone().multiplyScalar(flight * 1.1)
+    if (flight === 0) offset.addScaledVector(side, Math.sin(this.deadTime * 95) * 0.035)
+    this.object.scale.setScalar(1 - flight ** 2)
+    this.object.quaternion.setFromAxisAngle(side, -flight * 7)
+    const turned = center.clone().multiply(this.object.scale).applyQuaternion(this.object.quaternion)
+    this.object.position.copy(center).add(offset).sub(turned)
+  }
+
+  /** Se sacude echando chispas y sus piezas salen volando, cada una por su lado. */
+  private burst(dt: number) {
+    this.deadTime += dt
+    const time = this.deadTime - JOLT_TIME
+    if (time < 0) {
+      const side = this.up.clone().cross(this.heading)
+      this.object.position.copy(side).multiplyScalar(Math.sin(this.deadTime * 95) * 0.045)
+        .addScaledVector(this.up, Math.abs(Math.sin(this.deadTime * 41)) * 0.05)
+      this.shine(0.35 + 0.3 * Math.sin(this.deadTime * 38))
+      return
+    }
+    if (!this.pieces.length) this.breakUp()
+    this.shine(0.5 * Math.max(0, 1 - time * 4))
+    const left = 1 - Math.min(1, time / BURST_TIME) ** 3
+    for (const { part, from, size, velocity, spin } of this.pieces) {
+      part.position.copy(from).addScaledVector(velocity, time).addScaledVector(this.up, -2.6 * time * time)
+      part.rotateOnAxis(spin, 9 * dt)
+      part.scale.copy(size).multiplyScalar(left)
+    }
+  }
+
+  private breakUp() {
+    this.object.position.set(0, 0, 0)
+    const random = () => new Vector3().randomDirection()
+    const parts = [this.body, ...this.legs.flatMap(({ foot, knee, thigh, shin }) => [foot, knee, thigh, shin])]
+    this.pieces = parts.map((part) => ({
+      part,
+      from: part.position.clone(),
+      size: part.scale.clone(),
+      velocity: part.position.clone().sub(this.body.position).setLength(part === this.body ? 0 : 1.3)
+        .addScaledVector(this.up, 2).addScaledVector(random(), 0.5),
+      spin: random(),
+    }))
+  }
+
+  private shine(intensity: number) {
+    for (const material of this.skin) material.emissiveIntensity = intensity
+  }
+
+  /** Ha terminado la animación de su final: ya se ha apagado, ha salido despedido o se ha hecho pedazos. */
+  get settled(): boolean {
+    if (this.mood === 'dead') return this.deadTime >= SHOCK_TIME + FLIGHT_TIME
+    if (this.mood === 'shocked') return this.deadTime >= JOLT_TIME + BURST_TIME
+    return this.mood !== 'asleep' || (!this.loose && this.height - SLEEP_HEIGHT < 0.01)
+  }
+
+  private get isDestroyed(): boolean {
+    return this.mood === 'dead' || this.mood === 'shocked'
+  }
+
   private turn(dt: number, look: Vector3) {
     this.heading.projectOnPlane(this.up).normalize()
     const target = look.clone().projectOnPlane(this.up)
-    if (this.happy) {
+    if (this.mood === 'happy') {
       this.heading.applyAxisAngle(this.up, 5 * dt)
-    } else if (target.length() > 0.15) {
+    } else if (this.mood === 'normal' && target.length() > 0.15) {
       target.normalize()
       const angle = Math.atan2(this.heading.clone().cross(target).dot(this.up), this.heading.dot(target))
       this.heading.applyAxisAngle(this.up, angle * (1 - Math.exp(-7 * dt)))
@@ -424,19 +538,20 @@ export class Robot {
   private poseBody(dt: number) {
     const crouch = this.thrusting && !this.airborne
     this.level += ((this.airborne ? 0 : this.midLevel * 0.7) - this.level) * (1 - Math.exp(-10 * dt))
+    const target = this.mood === 'asleep' ? SLEEP_HEIGHT : BODY_HEIGHT
     if (crouch) {
       this.height += (BODY_HEIGHT * CROUCH - this.height) * (1 - Math.exp(-32 * dt))
     } else {
-      this.heave = (this.heave + (BODY_HEIGHT - this.height) * CUSHION.stiffness * dt) * Math.exp(-CUSHION.damping * dt)
-      this.height = Math.max(BODY_HEIGHT * CUSHION.least, this.height + this.heave * dt)
+      this.heave = (this.heave + (target - this.height) * CUSHION.stiffness * dt) * Math.exp(-CUSHION.damping * dt)
+      this.height = Math.max(Math.min(target, BODY_HEIGHT * CUSHION.least), this.height + this.heave * dt)
     }
     const speed = this.velocity.length() * (1 - this.lifted)
-    let bob = Math.sin(this.time * 2.6) * 0.007
+    let bob = Math.sin(this.time * (this.mood === 'asleep' ? 1.6 : 2.6)) * 0.007
     bob += Math.sin(this.time * 21) * 0.01 * Math.min(1, speed)
-    if (this.happy) bob += Math.abs(Math.sin(this.time * 7)) * 0.09
+    if (this.mood === 'happy') bob += Math.abs(Math.sin(this.time * 7)) * 0.09
     const at = this.position.clone().addScaledVector(this.tumbling ? this.righted : this.up, this.height + bob + this.level)
     const clear = at.clone()
-    keepClear(this.surface, clear, Math.min(BODY_CLEARANCE, Math.max(BODY_LOW, this.height * 0.95)))
+    if (this.mood !== 'asleep') keepClear(this.surface, clear, Math.min(BODY_CLEARANCE, Math.max(BODY_LOW, this.height * 0.95)))
     // En un rincón cerrado la salida cambia de lado de golpe: se suaviza para que el cuerpo no tiemble.
     this.nudge.lerp(clear.sub(at), 1 - Math.exp(-NUDGE_SPEED * dt))
     this.body.position.copy(at).add(this.nudge)
@@ -450,11 +565,11 @@ export class Robot {
 
   private poseFace(dt: number) {
     this.nextBlink -= dt
-    if (this.nextBlink < (this.face === 'eyes' ? -0.12 : -0.17)) this.nextBlink = 1.5 + Math.random() * 3
-    const open = this.happy ? 0.45 : this.nextBlink < 0 ? 0.1 : 1
+    if (this.nextBlink < (this.shown === 'eyes' ? -0.12 : -0.17)) this.nextBlink = 1.5 + Math.random() * 3
+    const open = this.mood === 'happy' ? 0.45 : this.nextBlink < 0 ? 0.1 : 1
     this.squint += (open - this.squint) * (1 - Math.exp(-30 * dt))
     this.lids = MathUtils.clamp(this.lids + (this.nextBlink < 0 ? -dt : dt) / LID_TIME, 0, 1)
-    this.screen.show(this.face, { charge: this.charge, squint: this.squint, lids: this.lids })
+    this.showFace()
   }
 
   private poseLeg(leg: Leg) {

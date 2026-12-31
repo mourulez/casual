@@ -87,6 +87,12 @@ export class Flight {
     this.burning = null
   }
 
+  /** Apaga los motores: si está en el aire, cae. */
+  cut() {
+    this.burning = null
+    this.held = false
+  }
+
   /** Va a despegar en este fotograma. */
   leaving(dt: number): boolean {
     return !this.airborne && this.burning !== null && this.burning + dt >= 0

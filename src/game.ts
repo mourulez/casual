@@ -6,7 +6,9 @@ import { HEIGHT as STAR_HEIGHT, STAR_RADIUS } from './star.ts'
 import { signedDistance } from './surface.ts'
 import type { Surface, SurfacePoint } from './surface.ts'
 
-type Phase = 'playing' | 'won'
+/** Formas de perder: sin batería, quemado o electrocutado. */
+export type Defeat = 'lost' | 'dead' | 'shocked'
+type Phase = 'playing' | 'won' | Defeat
 
 /** Distancia a la que toca la bandera: basta con que la alcance una pata. */
 const REACH = 0.45
@@ -27,6 +29,9 @@ const LEAP = { speed: 7, ease: 6, least: 0.8, brake: 0.2, rise: 0.35 }
 /** Para agarrarse tiene que ir hacia la pared, no solo pasar rozando. */
 const TOWARD = 1e-3
 
+/** Parte de la batería que devuelve la recarga de emergencia. */
+const EMERGENCY = 0.2
+
 /** Reglas del nivel, sin nada de dibujo: así se pueden probar solas. */
 export class Game {
   readonly level: Level
@@ -34,6 +39,8 @@ export class Game {
   /** Dónde pisa. En el aire, dónde están sus pies. */
   readonly position = new Vector3()
   phase: Phase = 'playing'
+  /** La recarga de emergencia solo se puede usar una vez por intento. */
+  recharged = false
   /** Estrellas ya recogidas. */
   taken: boolean[] = []
   /** Acaba de soltarse de una pared o del techo, o de agarrarse a una pared: tiene que darse la vuelta. */
@@ -99,6 +106,7 @@ export class Game {
 
   reset() {
     this.phase = 'playing'
+    this.recharged = false
     this.taken = this.level.stars.map(() => false)
     this.position.copy(this.level.start)
     this.last.copy(this.position)
@@ -106,6 +114,21 @@ export class Game {
     this.flight.reset()
     this.tumbled = this.letGo = false
     this.leaping = null
+  }
+
+  /** Pierde la partida. Ninguna regla lo usa todavía: está listo, con sus animaciones y sus cajas, para el juego que venga. */
+  lose(how: Defeat) {
+    if (this.phase !== 'playing') return
+    this.phase = how
+    this.flight.cut()
+  }
+
+  /** Sigue donde se quedó sin batería, con un poco más. */
+  recharge() {
+    if (this.phase !== 'lost' || this.recharged) return
+    this.recharged = true
+    this.flight.battery = EMERGENCY
+    this.phase = 'playing'
   }
 
   /** El dedo sigue puesto, o se ha levantado: enciende o apaga los micromotores. */
@@ -131,6 +154,12 @@ export class Game {
     this.tumbled = false
     if (this.phase === 'won') {
       this.settleOnGoal(dt)
+      return
+    }
+    if (this.phase !== 'playing') {
+      // Sin batería en el aire, cae.
+      if (this.phase === 'lost' && this.flight.airborne) this.fly(dt)
+      this.last.copy(this.position)
       return
     }
     this.fly(dt)

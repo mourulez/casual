@@ -4,6 +4,7 @@ import {
 import { Confetti } from './confetti.ts'
 import { Controls } from './controls.ts'
 import { Game } from './game.ts'
+import type { Defeat } from './game.ts'
 import { Ghost } from './ghost.ts'
 import { levels } from './level.ts'
 import { Menu } from './menu.ts'
@@ -51,8 +52,8 @@ const controls = new Controls(renderer.domElement, (on) => {
   if (!on || !paused) game.thrust(on)
 })
 
-/** Ya ha empezado la celebración. */
-let celebrated = false
+/** Ya ha empezado el final, bueno o malo. */
+let ended = false
 /** Ya ha salido la caja del final. */
 let announced = false
 let paused = false
@@ -111,8 +112,12 @@ const confetti = new Confetti($<HTMLCanvasElement>('#confetti'))
 const portrait = new Portrait($<HTMLCanvasElement>('#portrait'))
 let panelTimers: number[] = []
 
-/** La misma caja sirve para la pausa y el final. */
-function openPanel(kind: 'pause' | 'won') {
+const TITLES = { pause: 'Pausa', won: '¡Nivel superado!', lost: '¡Sin batería!', dead: '¡Achicharrado!', shocked: '¡Electrocutado!' }
+/** Consejo para la próxima vez. */
+const ADVICE = { dead: 'La lava mata. Crúzala volando.', shocked: 'El rayo va y viene. Espera cerca y cruza en cuanto se apague.' }
+
+/** La misma caja sirve para la pausa, el final y las derrotas. */
+function openPanel(kind: 'pause' | 'won' | Defeat) {
   // Si otra caja aún se estaba cerrando, su temporizador escondería esta.
   clearPanelEffects()
   const panel = $('#panel')
@@ -122,19 +127,21 @@ function openPanel(kind: 'pause' | 'won') {
   const won = kind === 'won'
   const ahead = levelIndex + 1
   const nextOpen = canOpen(ahead)
-  const note = won && !nextOpen ? whyClosed(ahead) : ''
-  $('#panel-title').textContent = won ? '¡Nivel superado!' : 'Pausa'
+  const note = kind === 'dead' || kind === 'shocked' ? ADVICE[kind] : won && !nextOpen ? whyClosed(ahead) : ''
+  const canRecharge = kind === 'lost' && !game.recharged
+  $('#panel-title').textContent = TITLES[kind]
   $('#panel p').textContent = note
   $('#panel p').hidden = !note
-  $('#continue').hidden = won
-  // También en pausa, si se está repitiendo un nivel ya superado.
+  $('#continue').hidden = kind !== 'pause'
+  $('#recharge').hidden = !canRecharge
+  // También en pausa o al perder, si se está repitiendo un nivel ya superado.
   $('#next').hidden = !nextOpen
   // Un solo botón destacado, que va el primero.
-  const main = !won ? 'continue' : nextOpen ? 'next' : 'retry'
+  const main = kind === 'pause' ? 'continue' : canRecharge ? 'recharge' : won && nextOpen ? 'next' : 'retry'
   for (const button of document.querySelectorAll('.body button')) button.classList.toggle('main', button.id === main)
   panel.hidden = false
-  if (won) countStars()
-  else portrait.show()
+  if (kind === 'won') countStars()
+  else portrait.show(kind)
   panel.focus({ preventScroll: true })
 }
 
@@ -213,7 +220,8 @@ function setPaused(value: boolean) {
 }
 
 function restart() {
-  celebrated = announced = false
+  ended = announced = false
+  document.body.classList.remove('dark')
   game.reset()
   robot.place(game.level.start, new Vector3(0.3, 0, 1))
   world.reset()
@@ -227,6 +235,18 @@ function restart() {
 
 /** Aquí irá el anuncio en vídeo. Mientras no haya proveedor de anuncios, las estrellas son gratis. */
 async function watchVideo() {}
+
+async function recharge() {
+  await watchVideo()
+  game.recharge()
+  if (game.phase !== 'playing') return
+  ended = announced = false
+  robot.mood = 'normal'
+  document.body.classList.remove('dark')
+  $('#battery').classList.add('charging')
+  setTimeout(() => $('#battery').classList.remove('charging'), 900)
+  setPaused(false)
+}
 
 async function buyStar() {
   await watchVideo()
@@ -261,7 +281,7 @@ function update(dt: number) {
     }
   }
   if (game.phase === 'playing') follow(1 - Math.exp(-14 * dt))
-  else celebrate()
+  else finish(game.phase)
 
   const { ground } = game
   if (!airborne && flight.airborne) {
@@ -290,18 +310,20 @@ function update(dt: number) {
   updateBattery()
 }
 
-/** Ha llegado a la bandera. La caja del final sale cuando queda centrado en ella. */
-function celebrate() {
-  if (!celebrated) {
-    celebrated = true
-    robot.happy = true
-    progress.record(levelIndex, game.stars)
-    world.celebrate(game.position)
+/** Ha llegado a la bandera o ha perdido. La caja sale en cuanto acaba su animación, y al ganar, cuando queda centrado. */
+function finish(how: 'won' | Defeat) {
+  if (!ended) {
+    ended = true
+    robot.mood = how === 'won' ? 'happy' : how === 'lost' ? 'asleep' : how
+    if (how === 'won') {
+      progress.record(levelIndex, game.stars)
+      world.celebrate(game.position)
+    } else document.body.classList.add('dark')
     $('#pause').hidden = true
   }
-  if (!announced && game.centered) {
+  if (!announced && robot.settled && (how !== 'won' || game.centered)) {
     announced = true
-    openPanel('won')
+    openPanel(how)
   }
 }
 
@@ -426,6 +448,7 @@ document.addEventListener('fullscreenchange', () => {
   fullscreen.ariaPressed = String(document.fullscreenElement !== null)
 })
 $('#next').addEventListener('click', () => startLevel(levelIndex + 1))
+$('#recharge').addEventListener('click', recharge)
 $('#levels').addEventListener('click', openMenu)
 $('#back').addEventListener('click', closeMenu)
 $('#buy').addEventListener('click', buyStar)
@@ -455,7 +478,7 @@ renderer.setAnimationLoop((now) => {
   // El listado tapa la escena entera.
   if (dt <= 0 || menu.isOpen) return
   if (!paused) update(dt)
-  if (!$('#panel').hidden && $('#panel').dataset.kind === 'pause') portrait.update(dt)
+  if (!$('#panel').hidden && $('#panel').dataset.kind !== 'won') portrait.update(dt)
   frame()
   silhouette.prepare(renderer, world.object, game.position)
   ghost.prepare(renderer, camera)

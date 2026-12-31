@@ -72,7 +72,11 @@ button:focus-visible { outline: 3px solid #2b3350; outline-offset: 3px; }
 #hint.off { opacity: 0; }
 @media (max-height: 560px) { #hint { inset: calc(env(safe-area-inset-top) + 16px) auto auto 20px; width: 170px; text-align: left; font-size: 15px; } }
 
-/* Caja central: la misma para la pausa y el final. Solo cambia `data-kind`. */
+/* Al quedarse sin batería o morir, la escena se apaga antes de que salga la caja. */
+body::after { content: ''; position: fixed; inset: 0; background: #1b1f3a; opacity: 0; pointer-events: none; transition: opacity 0.9s; }
+body.dark::after { opacity: 0.5; }
+
+/* Caja central: la misma para la pausa, el final y las derrotas. Solo cambia `data-kind`. */
 #panel { position: fixed; inset: 0; z-index: 1; padding: 20px; display: grid; place-items: center; animation: fade 0.25s; }
 #panel[data-kind='pause'] { background: #2b335066; }
 #panel[data-kind='won'] { background: #fff3; }
@@ -97,12 +101,22 @@ button:focus-visible { outline: 3px solid #2b3350; outline-offset: 3px; }
 .body .main, #buy { background: #ffc93d; box-shadow: 0 5px 0 #dd9a12; }
 .body button:active, #buy:active { transform: translateY(4px); box-shadow: 0 1px 0 #cbc3cf; }
 .body .main:active, #buy:active { box-shadow: 0 1px 0 #dd9a12; }
+#recharge { display: flex; align-items: center; justify-content: center; gap: 12px; }
 .video { flex: none; width: 38px; }
+#recharge b { font-weight: 700; white-space: nowrap; }
 
 [data-kind='pause'] .art { background: linear-gradient(#a5d3f0, #74aede); }
 [data-kind='won'] .art { background: linear-gradient(#ffb48f, #f27f86); }
+[data-kind='lost'] .art { background: radial-gradient(#8b86bd, #4c4a80); }
+[data-kind='dead'] .art { background: radial-gradient(#c22a35, #7d1030); }
+/* Dos olas de lava, la de detrás más oscura. Cada dibujo empalma consigo mismo al desplazarse. */
+[data-kind='dead'] .art::before, [data-kind='dead'] .art::after { content: ''; position: absolute; left: -240px; right: 0; bottom: 0; background: repeat-x 0 0 / 240px 100%; animation: flow 7s linear infinite; }
+[data-kind='dead'] .art::before { height: 104px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 118' preserveAspectRatio='none'%3E%3Cpath d='M0 30C40 30 40 6 80 6s40 36 80 36 40-12 80-12v88H0z' fill='%23d93a24'/%3E%3C/svg%3E"); animation-duration: 11s; animation-direction: reverse; }
+[data-kind='dead'] .art::after { height: 56px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 74' preserveAspectRatio='none'%3E%3Cpath d='M0 22C30 22 34 4 70 4s44 30 86 30 50-12 84-12v52H0z' fill='%23ffb545'/%3E%3Cpath d='M0 29C30 29 34 11 70 11s44 30 86 30 50-12 84-12v45H0z' fill='%23f2602a'/%3E%3Ccircle cx='66' cy='38' r='7' fill='%23ffb545'/%3E%3Ccircle cx='186' cy='56' r='5' fill='%23ffb545'/%3E%3Ccircle cx='128' cy='60' r='3.5' fill='%23ffb545'/%3E%3C/svg%3E"); }
+[data-kind='shocked'] .art { background: radial-gradient(#8f74ff, #4a2fc4); }
+[data-kind='shocked'] .art::before { content: ''; position: absolute; inset: 0; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 340 172'%3E%3Cg fill='%23ffe873'%3E%3Cpath d='M62-8 26 74h30L22 152l78-98H66l36-62z'/%3E%3Cpath d='M296 14l-32 66h27l-26 78 66-90h-29l28-54z'/%3E%3C/g%3E%3C/svg%3E") center / cover; }
 #stars, #portrait { display: none; }
-[data-kind='pause'] #portrait { display: block; object-fit: contain; }
+.card:not([data-kind='won'] *) #portrait { display: block; object-fit: contain; }
 
 /* Rayos que giran detrás de las estrellas. */
 [data-kind='won'] .art::before { content: ''; position: absolute; left: 50%; top: 50%; width: 520px; height: 520px; margin: -260px; background: repeating-conic-gradient(#fff3 0 15deg, #fff0 15deg 30deg); animation: spin 24s linear infinite; }
@@ -152,6 +166,7 @@ button:focus-visible { outline: 3px solid #2b3350; outline-offset: 3px; }
 #buy .gold { width: 30px; fill: #fff3b8; stroke: #2b3350; }
 
 #confetti { z-index: 2; pointer-events: none; }
+#battery.charging i { transition: width 0.8s cubic-bezier(0.3, 1.4, 0.5, 1); }
 
 /* Con cuatro botones, la caja tiene que caber también en pantallas bajas. */
 @media (max-height: 680px) {
@@ -172,6 +187,7 @@ button:focus-visible { outline: 3px solid #2b3350; outline-offset: 3px; }
   #stars { zoom: 0.9; }
 }
 
+@keyframes flow { to { transform: translateX(240px); } }
 @keyframes fade { from { opacity: 0; } }
 @keyframes vanish { to { opacity: 0; } }
 @keyframes pop { from { transform: scale(0.4) rotate(-5deg); opacity: 0; } }

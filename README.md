@@ -8,7 +8,7 @@ Ahora mismo es un lienzo limpio: el control del robot, los menús y el progreso 
 - **Deja pulsado** sin mover y salen micromotores de las pezuñas: el robot sube hasta un tope, contado desde donde despegó, y se queda ahí hasta que sueltes o se agote la batería. Con el mismo dedo lo diriges mientras tanto. Si sueltas y vuelves a pulsar enseguida, despega en carrera. Volver a dejar pulsado en el aire da otro empujón.
 - **La batería** es el combustible: solo la gastan los motores y vuelve a llenarse al pisar suelo. Si se agota en el aire, el robot cae; no se pierde la partida.
 - **Las estrellas** se cogen al tocarlas, andando o volando. Son opcionales, y durante la partida el juego no dice cuántas faltan.
-- **Ganas** al pisar junto a la bandera.
+- **Ganas** al pisar junto a la bandera. De momento no se puede perder: las tres derrotas (sin batería, quemado y electrocutado), con sus animaciones, sus cajas y la recarga de emergencia, están listas pero ninguna regla las activa. Basta con llamar a `game.lose('lost' | 'dead' | 'shocked')`; en `npm run dev` se ven desde la consola con `casual.game.lose('dead')`.
 - **La sombra** del robot cae siempre recta: marca dónde va a caer.
 
 El control también sabe andar por paredes y techos, saltar desde una pared, agarrarse a ella volando y soltarse del techo. En una esfera no hace falta; está listo para niveles que tengan algo encima (`core` y `path` en `src/level.ts`) y lo comprueba `tests/walls.test.ts`.
@@ -56,4 +56,4 @@ Cada subida a `main` se publica en GitHub Pages con `.github/workflows/deploy.ym
 - `src/star.ts` y `src/flag.ts`: las estrellas y la bandera, con su palo flexible.
 - `src/world.ts` y `src/main.ts`: la escena, la cámara y la interfaz.
 - `src/progress.ts` y `src/menu.ts`: el progreso, las reglas que abren los niveles y el listado.
-- `src/confetti.ts` y `src/portrait.ts`: el confeti y el retrato vivo del robot en la pausa.
+- `src/confetti.ts` y `src/portrait.ts`: el confeti y el retrato vivo del robot en la pausa y en las derrotas.
