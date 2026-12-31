@@ -26,9 +26,9 @@ const REACH_IN_BEAM = 0.15
 const ROBOT_RADIUS = 0.5
 /**
  * Qué es una pared, según lo que mire hacia arriba: 1 es el suelo, 0 una pared a plomo y -1 un techo. Con holgura: vale
- * desde una rampa de 60 grados hasta una pared que se echa encima casi 40.
+ * desde una rampa de 60 grados hasta una pared que se echa encima casi 40. Ya agarrado, se salta desde algo más: `hung`.
  */
-const WALL = { floor: 0.5, ceiling: -0.6 }
+const WALL = { floor: 0.5, ceiling: -0.6, hung: -0.7 }
 const isWall = (lean: number) => lean < WALL.floor && lean > WALL.ceiling
 /** El salto desde una pared: velocidad, lo que frena al final, lo que sale como poco y lo que sube de paso. */
 const LEAP = { speed: 7, ease: 6, least: 0.8, brake: 0.2, rise: 0.35 }
@@ -196,7 +196,7 @@ export class Game {
   thrust(on: boolean) {
     if (!this.flight || (on && this.phase !== 'playing')) return
     // Del techo no despega: se suelta.
-    if (on && this.clings && !this.flight.airborne && this.up.dot(this.gravity) <= WALL.ceiling) this.letGo = true
+    if (on && this.clings && !this.flight.airborne && this.up.dot(this.gravity) <= WALL.hung) this.letGo = true
     else this.flight.hold(on)
   }
 
@@ -405,7 +405,7 @@ export class Game {
     if (this.letGo) {
       this.letGo = false
       this.turnOver(() => flight.drop())
-    } else if (this.clings && flight.leaving(dt) && isWall(this.up.dot(this.gravity))) this.leap(flight)
+    } else if (this.clings && flight.leaving(dt) && this.up.dot(this.gravity) < WALL.floor) this.leap(flight)
     if (flight.airborne) this.away(flight, dt)
     const { up } = this
     const altitude = signedDistance(this.level.flight!.core, this.position)
