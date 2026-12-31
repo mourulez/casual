@@ -2,6 +2,7 @@ import {
   Box3, BufferGeometry, CircleGeometry, Color, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, Matrix4,
   Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, RingGeometry, Vector3,
 } from 'three'
+import type { WebGLProgramParametersWithUniforms } from 'three'
 import { BeachBall } from './beach-ball.ts'
 import type { Beam } from './beam.ts'
 import { beltAttribute, BELT_SPEED, paintBelt } from './belt.ts'
@@ -9,10 +10,12 @@ import { Bolt } from './bolt.ts'
 import { Flag } from './flag.ts'
 import { lavaLift, Lava, paintGlow } from './lava.ts'
 import type { Level } from './level.ts'
+import { Magma, MAGMA_SWELL } from './magma.ts'
 import { meshSurface } from './mesh.ts'
 import { pathLength, pointAlong } from './path.ts'
 import { Block, PLATFORM_SIZE, summit } from './platform.ts'
 import type { Platform } from './platform.ts'
+import { paintRind } from './rind.ts'
 import { Star } from './star.ts'
 import type { Surface, SurfacePoint } from './surface.ts'
 import { Gel, paintWet } from './water.ts'
@@ -57,7 +60,7 @@ export class World {
   private readonly hazard: Level['hazard']
   private readonly gel?: Gel
   readonly ball?: BeachBall
-  private readonly lava?: Lava
+  private readonly lava?: Lava | Magma
   private readonly bolt?: Bolt
   private readonly stars: Star[]
   /** Las que flotan en el aire. */
@@ -78,9 +81,10 @@ export class World {
 
   constructor(level: Level) {
     const surface = (this.surface = level.surface)
+    const body = level.body ?? surface
     this.hazard = level.hazard
     this.shape = new Mesh(
-      shapeGeometry(level),
+      shapeGeometry({ ...level, surface: body }),
       shapeMaterial(),
     )
     if (level.water) {
@@ -92,7 +96,9 @@ export class World {
       }
     }
     if (level.hazard) {
-      this.lava = new Lava(level.hazard, this.shape.geometry, this.alarm)
+      this.lava = level.magma
+        ? new Magma(level.magma, body, MESH_CELL, this.alarm, level.platform)
+        : new Lava(level.hazard, this.shape.geometry, this.alarm)
       this.object.add(this.lava.object)
     }
     this.belt = level.belt
@@ -136,6 +142,14 @@ export class World {
       this.radius = Math.max(this.radius, summit(level.platform).length() + RIDER_HEIGHT)
       const block = shapeGeometry({ surface: new Block(level.platform.wall) }, PLATFORM_CELL).translate(0, -PLATFORM_SIZE / 2, 0)
       this.platform = new Mesh(block, shapeMaterial())
+      if (level.rind) {
+        const { material } = this.platform
+        material.onBeforeCompile = (shader) => {
+          passPlace(shader)
+          paintRind(shader, PLATFORM_SIZE)
+        }
+        material.customProgramCacheKey = () => 'rind block'
+      }
       this.platform.castShadow = true
       this.platform.receiveShadow = true
       this.object.add(this.platform)
@@ -149,6 +163,16 @@ export class World {
     this.marker = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ color: '#ffffff', side: DoubleSide }))
     this.marker.visible = false
     this.object.add(this.marker)
+  }
+
+  /** Lo que se puede tocar y lo que puede tapar al robot. */
+  get solids(): Mesh[] {
+    return [this.shape, this.platform, this.pulp].filter((mesh) => mesh !== undefined)
+  }
+
+  /** La lava maciza, si la hay. */
+  private get pulp(): Mesh | undefined {
+    return this.lava instanceof Magma ? this.lava.mesh : undefined
   }
 
   dispose() {
@@ -225,6 +249,7 @@ export class World {
 
   movePlatform({ position }: Platform) {
     this.platform?.position.copy(position)
+    if (this.lava instanceof Magma) this.lava.movePlatform(position)
   }
 
   updateBeam(beam: Beam, dt: number) {
@@ -265,30 +290,27 @@ export class World {
     if (this.platform) this.platform.material.emissiveIntensity = this.shine
   }
 
-  /** Añade al sombreador de la forma lo que tenga el nivel: el resplandor de la lava, cinta y partes bajo el agua. */
-  private paint({ hazard, belt }: Level) {
+  /** Añade al sombreador de la forma lo que tenga el nivel: el resplandor de la lava, corteza, cinta y partes bajo el agua. */
+  private paint({ hazard, belt, rind }: Level) {
     const { gel, alarm } = this
-    if (!hazard && !belt && !gel) return
+    if (!hazard && !belt && !gel && !rind) return
     const { material } = this.shape
     material.onBeforeCompile = (shader) => {
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', `#include <common>
-          varying vec3 vPlace;`)
-        .replace('#include <begin_vertex>', `#include <begin_vertex>
-          vPlace = position;`)
-      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
-        varying vec3 vPlace;`)
+      passPlace(shader)
+      if (rind) paintRind(shader, rind)
       if (hazard) paintGlow(shader, alarm)
       if (belt) paintBelt(shader, belt, this.beltClock)
       if (gel) paintWet(shader, gel.time)
     }
     // Sin esto, three.js reutilizaría el mismo programa para niveles con añadidos distintos.
-    material.customProgramCacheKey = () => `${Boolean(hazard)} ${belt?.length} ${belt?.halfWidth} ${belt?.waves} ${belt?.drip} ${Boolean(gel)}`
+    material.customProgramCacheKey = () => `${Boolean(hazard)} ${belt?.length} ${belt?.halfWidth} ${belt?.waves} ${belt?.drip} ${Boolean(gel)} ${rind?.radius} ${rind?.halfThickness}`
   }
 
   /** Lo que hay que subir un dibujo pegado a la forma para que la lava no lo tape. */
   private lift(point: Vector3) {
-    return this.hazard ? lavaLift(this.hazard(point)) : 0
+    const depth = this.hazard ? this.hazard(point) : 0
+    if (this.pulp) return depth > 0 ? MAGMA_SWELL : 0
+    return lavaLift(depth)
   }
 
   private deadly(point: Vector3) {
@@ -314,6 +336,17 @@ export class World {
     geometry.computeBoundingSphere()
     return geometry
   }
+}
+
+/** Lleva a los dos sombreadores el punto que se pinta, en los ejes de la forma. */
+function passPlace(shader: WebGLProgramParametersWithUniforms) {
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', `#include <common>
+      varying vec3 vPlace;`)
+    .replace('#include <begin_vertex>', `#include <begin_vertex>
+      vPlace = position;`)
+  shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
+    varying vec3 vPlace;`)
 }
 
 function points({ attributes: { position } }: BufferGeometry): Vector3[] {

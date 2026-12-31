@@ -2,6 +2,7 @@ import {
   BufferGeometry, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Mesh, Quaternion, ShaderMaterial, SphereGeometry, Vector3,
 } from 'three'
 import type { WebGLProgramParametersWithUniforms } from 'three'
+import type { SurfacePoint } from './surface.ts'
 import { NET } from './water.ts'
 
 /** Lo que sobresale la lava de la forma. */
@@ -22,6 +23,14 @@ export function lavaLift(depth: number): number {
   return (HEIGHT + 0.03) * Math.min(1, Math.max(0, depth / 0.04))
 }
 
+/** Lo que comparten los sombreadores de la lava. */
+export type LavaUniforms = Record<'time' | 'alarm' | 'gulp', { value: number }> & { robot: { value: Vector3 } }
+
+/** Temblor de la lava cuando han pasado `seconds` desde que se tragó al robot. */
+export function gulpAt(seconds: number): number {
+  return seconds < 3 ? Math.sin(seconds * 13) * Math.exp(-seconds * 2.6) : 0
+}
+
 interface Bubble {
   spot: number
   size: number
@@ -29,15 +38,67 @@ interface Bubble {
   life: number
 }
 
+/** Burbujas que crecen y revientan sobre la lava. */
+export class Bubbles {
+  readonly mesh: InstancedMesh<SphereGeometry, ShaderMaterial>
+  /** Dónde pueden salir: punto y normal. */
+  private readonly spots: SurfacePoint[]
+  /** Altura de la lava sobre esos puntos. */
+  private readonly height: number
+  private readonly bubbles: Bubble[] = []
+
+  constructor(spots: SurfacePoint[], height: number, uniforms: LavaUniforms) {
+    this.spots = spots
+    this.height = height
+    this.mesh = new InstancedMesh(
+      new SphereGeometry(1, 16, 10), new ShaderMaterial({ vertexShader: BUBBLE_VERTEX, fragmentShader: BUBBLE_FRAGMENT, uniforms }), BUBBLES,
+    )
+    this.mesh.frustumCulled = false
+    for (let i = 0; i < BUBBLES && spots.length; i++) {
+      const bubble = this.sprout()
+      bubble.age = Math.random() * bubble.life
+      this.bubbles.push(bubble)
+    }
+    this.mesh.count = this.bubbles.length
+    this.pose()
+  }
+
+  update(dt: number) {
+    this.bubbles.forEach((bubble, i) => {
+      bubble.age += dt
+      if (bubble.age > bubble.life) this.bubbles[i] = this.sprout()
+    })
+    this.pose()
+  }
+
+  private sprout(): Bubble {
+    return { spot: Math.floor(Math.random() * this.spots.length), size: 0.035 + Math.random() ** 2 * 0.055, age: 0, life: 1.6 + Math.random() * 2.4 }
+  }
+
+  private pose() {
+    this.bubbles.forEach(({ spot, size, age, life }, i) => {
+      const { point, normal } = this.spots[spot]
+      const t = age / life
+      // Al reventar se ensancha y se aplasta.
+      const pop = Math.max(0, (t - POP) / (1 - POP))
+      const grown = size * Math.min(1, t / POP) ** 0.6
+      const wide = grown * (1 + pop * 0.5)
+      const tall = grown * (1 - pop)
+      const place = point.clone().addScaledVector(normal, this.height + grown * 0.25 * (1 - pop * 2))
+      this.mesh.setMatrixAt(i, new Matrix4().compose(place, new Quaternion().setFromUnitVectors(Y, normal), new Vector3(wide, Math.max(tall, 1e-4), wide)))
+    })
+    this.mesh.instanceMatrix.needsUpdate = true
+  }
+}
+
 /** La lava que cubre las zonas de muerte: una gelatina espesa pegada a la forma, de la familia del agua. */
 export class Lava {
   readonly object = new Group()
 
-  private readonly uniforms: Record<'time' | 'alarm' | 'gulp', { value: number }> & { robot: { value: Vector3 } }
-  /** Dónde puede salir una burbuja: punto y normal. */
-  private readonly spots: { point: Vector3; normal: Vector3 }[] = []
-  private readonly bubbles: Bubble[] = []
-  private readonly spheres: InstancedMesh<SphereGeometry, ShaderMaterial>
+  private readonly uniforms: LavaUniforms
+  /** Dónde puede salir una burbuja. */
+  private readonly spots: SurfacePoint[] = []
+  private readonly bubbles: Bubbles
   private burning = Infinity
 
   /** `ground`: la malla de la forma, hecha de cuadriláteros. `alarm`: brillo de aviso. */
@@ -46,22 +107,12 @@ export class Lava {
     const { uniforms } = this
     const mesh = new Mesh(this.cover(hazard, ground), new ShaderMaterial({ vertexShader: SWELL + VERTEX, fragmentShader: SWELL + FRAGMENT, uniforms }))
     mesh.frustumCulled = false
-    this.spheres = new InstancedMesh(
-      new SphereGeometry(1, 16, 10), new ShaderMaterial({ vertexShader: BUBBLE_VERTEX, fragmentShader: BUBBLE_FRAGMENT, uniforms }), BUBBLES,
-    )
-    this.spheres.frustumCulled = false
-    this.object.add(mesh, this.spheres)
-    for (let i = 0; i < BUBBLES && this.spots.length; i++) {
-      const bubble = this.sprout()
-      bubble.age = Math.random() * bubble.life
-      this.bubbles.push(bubble)
-    }
-    this.spheres.count = this.bubbles.length
-    this.poseBubbles()
+    this.bubbles = new Bubbles(this.spots, HEIGHT, uniforms)
+    this.object.add(mesh, this.bubbles.mesh)
   }
 
   dispose() {
-    this.spheres.dispose()
+    this.bubbles.mesh.dispose()
   }
 
   /** El robot la ha tocado: da un sorbo y tiembla. */
@@ -78,12 +129,8 @@ export class Lava {
     this.uniforms.time.value += dt
     this.uniforms.robot.value.copy(robot)
     this.burning += dt
-    this.uniforms.gulp.value = this.burning < 3 ? Math.sin(this.burning * 13) * Math.exp(-this.burning * 2.6) : 0
-    this.bubbles.forEach((bubble, i) => {
-      bubble.age += dt
-      if (bubble.age > bubble.life) this.bubbles[i] = this.sprout()
-    })
-    this.poseBubbles()
+    this.uniforms.gulp.value = gulpAt(this.burning)
+    this.bubbles.update(dt)
   }
 
   /** Malla fina sobre la parte de la forma que mata. */
@@ -145,25 +192,6 @@ export class Lava {
     geometry.setAttribute('slope', new Float32BufferAttribute(slopes, 3))
     geometry.setIndex(triangles)
     return geometry
-  }
-
-  private sprout(): Bubble {
-    return { spot: Math.floor(Math.random() * this.spots.length), size: 0.035 + Math.random() ** 2 * 0.055, age: 0, life: 1.6 + Math.random() * 2.4 }
-  }
-
-  private poseBubbles() {
-    this.bubbles.forEach(({ spot, size, age, life }, i) => {
-      const { point, normal } = this.spots[spot]
-      const t = age / life
-      // Al reventar se ensancha y se aplasta.
-      const pop = Math.max(0, (t - POP) / (1 - POP))
-      const grown = size * Math.min(1, t / POP) ** 0.6
-      const wide = grown * (1 + pop * 0.5)
-      const tall = grown * (1 - pop)
-      const place = point.clone().addScaledVector(normal, HEIGHT + grown * 0.25 * (1 - pop * 2))
-      this.spheres.setMatrixAt(i, new Matrix4().compose(place, new Quaternion().setFromUnitVectors(Y, normal), new Vector3(wide, Math.max(tall, 1e-4), wide)))
-    })
-    this.spheres.instanceMatrix.needsUpdate = true
   }
 }
 
