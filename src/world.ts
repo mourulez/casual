@@ -18,6 +18,8 @@ import { pathLength, pointAlong } from './path.ts'
 import { Block, PLATFORM_SIZE, summit } from './platform.ts'
 import type { Platform } from './platform.ts'
 import { paintRind } from './rind.ts'
+import { newShade, paintShade } from './shade.ts'
+import type { Shade } from './shade.ts'
 import { Star } from './star.ts'
 import type { Surface, SurfacePoint } from './surface.ts'
 import { Gel, paintWet } from './water.ts'
@@ -72,9 +74,8 @@ export class World {
   private readonly marker: Mesh<BufferGeometry, MeshBasicMaterial>
   private readonly dots = new InstancedMesh(new CircleGeometry(0.026, 16), new MeshBasicMaterial(), MAX_DOTS)
   private readonly puffs?: Puffs
-  /** Dónde caería el robot: sombra y aro. */
-  private readonly landing?: Mesh<BufferGeometry, MeshBasicMaterial>
-  private readonly shade?: Mesh<BufferGeometry, MeshBasicMaterial>
+  /** Sombra que marca dónde caería el robot. */
+  private readonly shade?: Shade
   private smoke = 0
   private time = 0
   private shine = 0
@@ -90,6 +91,7 @@ export class World {
     const surface = (this.surface = level.surface)
     const body = level.body ?? surface
     this.hazard = level.hazard
+    if (level.flight) this.shade = newShade()
     this.shape = new Mesh(
       shapeGeometry({ ...level, surface: body }, level.cell, Boolean(level.flight)),
       shapeMaterial(),
@@ -105,7 +107,7 @@ export class World {
     if (level.hazard) {
       this.lava = level.magma
         ? new Magma(level.magma, body, MESH_CELL, this.alarm, level.platform)
-        : new Lava(level.hazard, this.shape.geometry, this.alarm)
+        : new Lava(level.hazard, this.shape.geometry, this.alarm, this.shade)
       this.object.add(this.lava.object)
     }
     this.belt = level.belt
@@ -173,29 +175,23 @@ export class World {
 
     if (level.flight) {
       this.puffs = new Puffs()
-      this.landing = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ color: '#ffffff', side: DoubleSide }))
-      this.shade = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ color: '#2b3350', side: DoubleSide, transparent: true, opacity: 0.3, depthWrite: false }))
-      this.landing.visible = this.shade.visible = false
-      this.object.add(this.puffs.mesh, this.landing, this.shade)
+      this.object.add(this.puffs.mesh)
     }
   }
 
-  /** El robot vuela: marca dónde caería. El aro se cierra según baja y se pone rojo sobre la lava. */
-  showLanding(point: Vector3, height: number) {
-    const { landing, shade } = this
-    if (!landing || !shade) return
-    landing.visible = shade.visible = true
-    const radius = 0.24 + 0.2 * Math.min(1, height / CEILING)
-    landing.geometry.dispose()
-    landing.geometry = this.ringGeometry(point, radius, radius + 0.055, 0.02, 1)
-    landing.material.color.set(this.lift(point) > 0 ? this.deadly(point) : '#ffffff')
-    shade.geometry.dispose()
-    shade.geometry = this.ringGeometry(point, 0, radius - 0.02, 0.014, 2)
+  /** El robot vuela: su única sombra es esta, justo donde caería. Según baja se encoge y se oscurece. */
+  showLanding(point: Vector3, up: Vector3, height: number) {
+    const { shade } = this
+    if (!shade) return
+    const far = Math.min(1, height / CEILING)
+    shade.spot.value.copy(point)
+    shade.up.value.copy(up)
+    shade.size.value = 0.36 + 0.12 * far
+    shade.strength.value = 0.85 - 0.2 * far
   }
 
   hideLanding() {
-    if (this.landing) this.landing.visible = false
-    if (this.shade) this.shade.visible = false
+    if (this.shade) this.shade.strength.value = 0
   }
 
   /** Humo a ras de suelo, al despegar o al aterrizar. */
@@ -339,8 +335,8 @@ export class World {
 
   /** Añade al sombreador de la forma lo que tenga el nivel: el resplandor de la lava, corteza, cinta y partes bajo el agua. */
   private paint({ hazard, belt, rind }: Level) {
-    const { gel, alarm } = this
-    if (!hazard && !belt && !gel && !rind) return
+    const { gel, alarm, shade } = this
+    if (!hazard && !belt && !gel && !rind && !shade) return
     const { material } = this.shape
     material.onBeforeCompile = (shader) => {
       passPlace(shader)
@@ -348,9 +344,10 @@ export class World {
       if (hazard) paintGlow(shader, alarm)
       if (belt) paintBelt(shader, belt, this.beltClock)
       if (gel) paintWet(shader, gel.time)
+      if (shade) paintShade(shader, shade, '#include <opaque_fragment>')
     }
     // Sin esto, three.js reutilizaría el mismo programa para niveles con añadidos distintos.
-    material.customProgramCacheKey = () => `${Boolean(hazard)} ${belt?.length} ${belt?.halfWidth} ${belt?.waves} ${belt?.drip} ${Boolean(gel)} ${rind?.radius} ${rind?.halfThickness}`
+    material.customProgramCacheKey = () => `${Boolean(hazard)} ${belt?.length} ${belt?.halfWidth} ${belt?.waves} ${belt?.drip} ${Boolean(gel)} ${rind?.radius} ${rind?.halfThickness} ${Boolean(shade)}`
   }
 
   /** Lo que hay que subir un dibujo pegado a la forma para que la lava no lo tape. */

@@ -128,6 +128,7 @@ export class Robot {
   /** Los micromotores empujan, o están a punto. */
   thrusting = false
   airborne = false
+  private casters?: Mesh[]
   /** Altura a la que planea hacia el suelo; infinita si está subiendo. */
   falling = Infinity
   /** Radianes que ha girado sobre sí mismo para mirar en la última actualización. */
@@ -265,6 +266,16 @@ export class Robot {
   roam(turn: Quaternion) {
     this.up.applyQuaternion(turn)
     this.heading.applyQuaternion(turn)
+  }
+
+  /** Si da sombra con la luz. En el aire no: la que guía hasta el suelo es otra. */
+  castShadow(on: boolean) {
+    if (!this.casters) {
+      const casters: Mesh[] = []
+      this.object.traverse((child) => child instanceof Mesh && child.castShadow && casters.push(child))
+      this.casters = casters
+    }
+    for (const mesh of this.casters) mesh.castShadow = on
   }
 
   /** Amortigua el golpe con las patas. */

@@ -17,7 +17,7 @@ Hay tres niveles de prueba que no están en el listado ni cuentan para el progre
 
 - **Arrastra** y el planeta gira bajo el robot, que camina por él sin moverse del sitio. Aquí no se toca para caminar.
 - **Deja pulsado** y salen micromotores de las pezuñas: el robot sube hasta un tope, contado desde donde despegó, y se queda ahí hasta que sueltes o se agote la batería. Con el mismo dedo puedes mover la forma mientras tanto.
-- En el aire, arrastrar lo mueve igual, más deprisa, mientras planea. El aro marca dónde va a caer, y se oscurece sobre la lava.
+- En el aire, arrastrar lo mueve igual, más deprisa, mientras planea. Su única sombra marca dónde va a caer.
 - Volver a dejar pulsado en el aire da otro empujón. La batería es el combustible: vuelve a llenarse al pisar suelo.
 
 ## Niveles y estrellas
@@ -65,7 +65,7 @@ Con `#reset` se borra el progreso guardado en ese navegador y se empieza por el 
 - `src/rind.ts`: los colores de corteza de sandía del nivel 4.
 - `src/surface.ts`, `src/mesh.ts` y `src/path.ts`: las formas, su malla y el camino más corto sobre ellas.
 - `src/game.ts`: las reglas, sin dibujo.
-- `src/flight.ts` y `src/jet.ts`: las reglas del vuelo (`flight` en el nivel), y los micromotores y el humo.
+- `src/flight.ts`, `src/jet.ts` y `src/shade.ts`: las reglas del vuelo (`flight` en el nivel), los micromotores y el humo, y la sombra guía.
 - `src/robot.ts`: el robot, con pasos e IK calculados por código.
 - `src/screen.ts`: la pantalla led de su cara y todo lo que se dibuja en ella.
 - `src/robot-mesh.ts`: sus piezas ya modeladas. Las genera `npm run robot` (`tools/robot.ts`); solo hace falta tras cambiar su forma.

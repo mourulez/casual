@@ -427,10 +427,11 @@ function fly(dt: number) {
     robot.land()
     world.puff(ground, 0.9)
   }
-  if (flight.airborne) world.showLanding(ground.point, flight.height)
+  if (flight.airborne) world.showLanding(ground.point, game.up, flight.height)
   else world.hideLanding()
   if (flight.airborne && flight.thrusting) world.exhaust(dt, game.position, ground.normal)
   robot.airborne = flight.airborne
+  robot.castShadow(!flight.airborne)
   robot.thrusting = flight.thrusting
   robot.falling = flight.airborne && !flight.thrusting && flight.speed <= 0 ? flight.height : Infinity
   controls.drive = game.phase !== 'playing' ? null : flight.airborne ? 'fly' : 'walk'

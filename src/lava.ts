@@ -2,6 +2,8 @@ import {
   BufferGeometry, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Mesh, Quaternion, ShaderMaterial, SphereGeometry, Vector3,
 } from 'three'
 import type { WebGLProgramParametersWithUniforms } from 'three'
+import { paintShade } from './shade.ts'
+import type { Shade } from './shade.ts'
 import type { SurfacePoint } from './surface.ts'
 import { NET } from './water.ts'
 
@@ -101,11 +103,13 @@ export class Lava {
   private readonly bubbles: Bubbles
   private burning = Infinity
 
-  /** `ground`: la malla de la forma, hecha de cuadriláteros. `alarm`: brillo de aviso. */
-  constructor(hazard: (point: Vector3) => number, ground: BufferGeometry, alarm: { value: number }) {
+  /** `ground`: la malla de la forma, hecha de cuadriláteros. `alarm`: brillo de aviso. `shade`: sombra guía, donde se vuela. */
+  constructor(hazard: (point: Vector3) => number, ground: BufferGeometry, alarm: { value: number }, shade?: Shade) {
     this.uniforms = { time: { value: 0 }, alarm, gulp: { value: 0 }, robot: { value: new Vector3(0, 99, 0) } }
     const { uniforms } = this
-    const mesh = new Mesh(this.cover(hazard, ground), new ShaderMaterial({ vertexShader: SWELL + VERTEX, fragmentShader: SWELL + FRAGMENT, uniforms }))
+    const material = new ShaderMaterial({ vertexShader: SWELL + VERTEX, fragmentShader: SWELL + FRAGMENT, uniforms })
+    if (shade) material.onBeforeCompile = (shader) => paintShade(shader, shade, 'gl_FragColor = vec4(color, 1.0);')
+    const mesh = new Mesh(this.cover(hazard, ground), material)
     mesh.frustumCulled = false
     this.bubbles = new Bubbles(this.spots, HEIGHT, uniforms)
     this.object.add(mesh, this.bubbles.mesh)
