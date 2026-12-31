@@ -8,7 +8,7 @@ import type { Level } from './level.ts'
 import { meshes } from './robot-mesh.ts'
 import { Screen } from './screen.ts'
 import type { Face } from './screen.ts'
-import { keepClear } from './surface.ts'
+import { keepClear, signedDistance } from './surface.ts'
 import type { Surface } from './surface.ts'
 
 // Tamaño general del robot; el resto de medidas están a escala 1. Las exportadas también dan forma a sus piezas,
@@ -63,6 +63,8 @@ const BURST_TIME = 0.8
 
 /** Lo que un pie busca apoyo hacia arriba y hacia abajo. */
 const FOOT_SEARCH = 0.42
+/** Pisa las paredes algo más abajo de donde topa con ellas. */
+const WALL_DROP = 0.2
 /** Puntos del suelo con los que decide cómo inclinarse. */
 const STANCE = 8
 /** Lo que se agacha al encender los motores y al aterrizar. */
@@ -530,11 +532,15 @@ export class Robot {
 
   /** Dónde pisar cerca de un punto. Con el paso firme busca el rellano de debajo, no la pared de un escalón. */
   private foothold(p: Vector3): Vector3 {
-    if (this.steady) {
-      const { point, normal } = below(this.surface, p.clone().addScaledVector(this.up, FOOT_SEARCH), this.up)
-      if (normal.dot(this.up) > 0.6 && Math.abs(point.clone().sub(p).dot(this.up)) < FOOT_SEARCH) return point
-    }
-    return this.surface.project(p).point
+    if (!this.steady) return this.surface.project(p).point
+    // La pata sale del cuerpo: si por el camino hay una pared, pisa en ella y no al otro lado.
+    const from = this.position.clone().addScaledVector(this.up, BODY_HEIGHT)
+    const over = p.clone().addScaledVector(this.up, FOOT_SEARCH)
+    const seen = reachable(this.surface, from, over)
+    if (seen.distanceTo(over) > 1e-3) return this.surface.project(seen.addScaledVector(this.up, -WALL_DROP)).point
+    const { point, normal } = below(this.surface, over, this.up)
+    if (normal.dot(this.up) > 0.6 && Math.abs(point.clone().sub(p).dot(this.up)) < FOOT_SEARCH) return point
+    return this.surface.project(reachable(this.surface, over, p)).point
   }
 
   private updateSteps(dt: number) {
@@ -598,11 +604,14 @@ export class Robot {
   private poseLeg(leg: Leg) {
     if (leg.step < 1) {
       const t = MathUtils.smoothstep(leg.step, 0, 1)
-      leg.planted.copy(this.surface.project(leg.from.clone().lerp(this.home(leg), t)).point)
+      const between = leg.from.clone().lerp(this.home(leg), t)
+      // Al pasar de una cara a otra, por delante de la pared y no por dentro.
+      leg.planted.copy(this.surface.project(this.steady ? reachable(this.surface, this.body.position, between) : between).point)
     }
     const ground = this.surface.project(leg.planted)
     const lift = leg.step < 1 ? Math.sin(leg.step * Math.PI) * STEP_LIFT : 0
     leg.foot.position.copy(ground.point).addScaledVector(ground.normal, lift)
+    if (this.steady && lift > 0) leg.foot.position.copy(reachable(this.surface, this.body.position, leg.foot.position))
     leg.foot.quaternion.copy(basis(ground.normal, leg.toe))
     if (this.lifted > 0.01) this.hangFoot(leg)
     const sole = new Vector3(0, 1, 0).applyQuaternion(leg.foot.quaternion)
@@ -629,6 +638,8 @@ export class Robot {
     const ankle = this.up.clone().multiplyScalar(FOOT_RADIUS * SIZE * 0.8)
     const at = hang.clone().applyQuaternion(turn).add(this.body.position).addScaledVector(this.up, shake)
     at.add(ankle).sub(from).clampLength((THIGH + SHIN) * SLACK * (1 - this.brace), LEG_REACH).add(from).sub(ankle)
+    // Ni atraviesa la pared de al lado.
+    if (this.steady) at.copy(reachable(this.surface, this.body.position, at))
     // Junto al suelo aún no hay sitio para estirarse: la pata se despliega según sube.
     keepClear(this.surface, at, JET_ROOM * (1 - this.brace))
     // La pezuña acompaña a la pata, y la llama con ella.
@@ -638,6 +649,23 @@ export class Robot {
     foot.position.lerp(at, this.lifted * (1 - contact))
     foot.quaternion.slerp(basis(up, side.clone().applyQuaternion(turn)), this.lifted * (1 - contact))
   }
+}
+
+/** Hasta dónde se llega en línea recta de un punto a otro sin entrar en la forma. */
+function reachable(surface: Surface, from: Vector3, to: Vector3): Vector3 {
+  const way = to.clone().sub(from)
+  const length = way.length()
+  if (length < 1e-6) return to.clone()
+  way.divideScalar(length)
+  const at = from.clone()
+  for (let gone = 0; gone < length; ) {
+    const room = signedDistance(surface, at)
+    if (room < 4e-3) return at
+    const step = Math.min(length - gone, Math.max(4e-3, room * 0.95))
+    at.addScaledVector(way, step)
+    gone += step
+  }
+  return at
 }
 
 /** IK de dos huesos: posición de la rodilla, doblada hacia `bend`. */
