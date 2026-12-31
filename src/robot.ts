@@ -60,12 +60,14 @@ const BURST_TIME = 0.8
 
 /** Lo que se agacha al encender los motores y al aterrizar. */
 const CROUCH = 0.68
-/** En el aire: lo que se abren las patas y lo que cuelgan los pies. Al subir van sueltas, casi estiradas; al planear, abiertas. */
-const HANG = { thrust: { reach: 0.74, drop: 1.64 }, glide: { reach: 0.88, drop: 0.84 } }
-/** Las patas cuelgan como de un muelle flojo: se quedan atrás al arrancar y se balancean al cortar. Cada diagonal, a su ritmo. */
-const LOOSE = { stiffness: [95, 135], damping: 7 }
-/** Más estirada, la pata quedaría recta. */
-const MAX_DROP = 1.74
+/** En el aire las patas cuelgan sueltas: lo que se abren y lo que bajan los pies. */
+const HANG = { reach: 0.72, drop: 1.56 }
+/** Cada pata es un péndulo flojo: se queda atrás al arrancar, se balancea al frenar y la arrastra el aire. Cada diagonal, a su ritmo. */
+const LOOSE = { stiffness: [52, 78], damping: 3.4, drag: 0.1, most: 0.24 }
+/** Al ir a tocar suelo se tensan y vuelven a la postura de pie: empiezan a la primera altura y están listas en la segunda. */
+const BRACE = { stiffness: 150, damping: 19, from: 0.52, ready: 0.24 }
+/** Lo que alcanza la pata sin quedar recta. */
+const LEG_REACH = (THIGH + SHIN) * 0.985
 /** Sitio que necesita la tobera entre el pie y el suelo. */
 const JET_ROOM = 0.07
 
@@ -97,8 +99,9 @@ interface Leg {
   thigh: Mesh
   shin: Mesh
   jet?: Jet
-  /** Lo que se abre y lo que cuelga en el aire, y a qué velocidad cambian. */
-  hang: { reach: number; drop: number; reachSpeed: number; dropSpeed: number }
+  /** En el aire, el pie respecto al cuerpo (y = arriba) y su velocidad. */
+  hang: Vector3
+  swing: Vector3
 }
 
 /** Robot de cuatro patas. Todo el movimiento se calcula aquí; no hay clips de animación. */
@@ -120,6 +123,8 @@ export class Robot {
   /** Los micromotores empujan, o están a punto. */
   thrusting = false
   airborne = false
+  /** Altura a la que planea hacia el suelo; infinita si está subiendo. */
+  falling = Infinity
   /** Radianes que ha girado sobre sí mismo para mirar en la última actualización. */
   turned = 0
 
@@ -146,6 +151,10 @@ export class Robot {
   /** Cuánto cuelga de los motores en vez de apoyarse, y cuánto empujan, de 0 a 1. */
   private lifted = 0
   private thrust = 0
+  /** Lo tensas que están las patas para aterrizar, de 0 a 1. */
+  private brace = 0
+  /** Velocidad sobre el suelo, en ejes del robot. */
+  private readonly drift = new Vector3()
   private deadTime = 0
   private pieces: Piece[] = []
   /** Lo que se ilumina cuando le da el rayo. */
@@ -185,7 +194,8 @@ export class Robot {
         thigh: add(this.object, 'thigh'),
         shin: add(this.object, 'shin'),
         jet: flight ? new Jet() : undefined,
-        hang: standing(),
+        hang: new Vector3(),
+        swing: new Vector3(),
       }
     })
     for (const { foot, jet } of this.legs) if (jet) foot.add(jet.object)
@@ -207,6 +217,9 @@ export class Robot {
     this.float = 0
     this.thrusting = this.airborne = false
     this.lifted = this.thrust = 0
+    this.brace = 1
+    this.falling = Infinity
+    this.drift.set(0, 0, 0)
     this.deadTime = 0
     for (const { part, size } of this.pieces) part.scale.copy(size)
     this.pieces = []
@@ -375,13 +388,18 @@ export class Robot {
   private updateFlight(dt: number) {
     this.lifted += (Number(this.airborne) - this.lifted) * (1 - Math.exp(-(this.airborne ? 9 : 18) * dt))
     this.thrust += (Number(this.thrusting) - this.thrust) * (1 - Math.exp(-10 * dt))
+    const brace = this.airborne ? 1 - MathUtils.smoothstep(this.falling, BRACE.ready, BRACE.from) : 1
+    this.brace += (brace - this.brace) * (1 - Math.exp(-14 * dt))
     for (const leg of this.legs) {
       leg.jet?.update(dt, this.airborne || this.thrusting, this.thrusting ? 1 : 0.42)
       if (!this.airborne) {
-        if (this.lifted < 0.01) leg.hang = standing()
+        if (this.lifted < 0.01) {
+          leg.hang.copy(this.standing(leg))
+          leg.swing.set(0, 0, 0)
+        }
         continue
       }
-      this.swing(leg, dt)
+      this.dangle(leg, dt)
       // Los pies ya apuntan a donde caerían.
       leg.step = 1
       leg.planted.copy(this.surface.project(this.position.clone().addScaledVector(leg.side.clone().applyMatrix4(this.frame()), FOOT_REACH)).point)
@@ -389,13 +407,24 @@ export class Robot {
     }
   }
 
-  private swing({ hang, pair }: Leg, dt: number) {
-    const target = this.thrusting ? HANG.thrust : HANG.glide
-    const stiffness = LOOSE.stiffness[pair]
-    hang.reachSpeed += ((target.reach - hang.reach) * stiffness - hang.reachSpeed * LOOSE.damping) * dt
-    hang.dropSpeed += ((target.drop - hang.drop) * stiffness - hang.dropSpeed * LOOSE.damping) * dt
-    hang.reach += hang.reachSpeed * dt
-    hang.drop = Math.min(MAX_DROP, hang.drop + hang.dropSpeed * dt)
+  /** Dónde queda el pie, respecto al cuerpo, con el robot de pie. */
+  private standing({ side }: Leg): Vector3 {
+    return side.clone().multiplyScalar(FOOT_REACH).setY(-BODY_HEIGHT)
+  }
+
+  private dangle(leg: Leg, dt: number) {
+    const { side, pair, hang, swing } = leg
+    const { brace } = this
+    // Nunca se quedan quietas: cada una va un poco a su aire.
+    const wander = (speed: number, shift: number) => Math.sin(this.time * speed + side.x * 1.7 + side.z * 2.9 + shift)
+    const loose = side.clone().multiplyScalar(HANG.reach * FOOT_REACH).setY(-HANG.drop * BODY_HEIGHT)
+      .add(new Vector3(wander(2.7, 0) * 0.06, wander(3.4, 1) * 0.04, wander(2.2, 2) * 0.06))
+      .add(this.drift.clone().multiplyScalar(-LOOSE.drag).clampLength(0, LOOSE.most))
+    const target = loose.lerp(this.standing(leg), brace)
+    const stiffness = MathUtils.lerp(LOOSE.stiffness[pair], BRACE.stiffness, brace)
+    const damping = MathUtils.lerp(LOOSE.damping, BRACE.damping, brace)
+    swing.addScaledVector(target.sub(hang), stiffness * dt).multiplyScalar(Math.exp(-damping * dt))
+    hang.addScaledVector(swing, dt)
   }
 
   private updateSteps(dt: number) {
@@ -434,7 +463,7 @@ export class Robot {
     this.body.position.copy(at).add(this.nudge)
     const lean = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.min(speed, 1.5) * 0.1)
     // Volando se inclina hacia donde va, como un dron.
-    const drift = this.velocity.clone().projectOnPlane(this.up).applyQuaternion(new Quaternion().setFromRotationMatrix(this.frame()).invert())
+    const drift = this.drift.copy(this.velocity).projectOnPlane(this.up).applyQuaternion(new Quaternion().setFromRotationMatrix(this.frame()).invert())
     const tilt = Math.min(drift.length(), 3) * 0.13 * this.lifted
     if (tilt > 1e-4) lean.multiply(new Quaternion().setFromAxisAngle(new Vector3(drift.z, 0, -drift.x).normalize(), tilt))
     this.body.quaternion.setFromRotationMatrix(this.frame()).multiply(lean).multiply(new Quaternion().setFromEuler(this.sway))
@@ -459,14 +488,14 @@ export class Robot {
     const lift = leg.step < 1 ? Math.sin(leg.step * Math.PI) * STEP_LIFT : 0
     leg.foot.position.copy(ground.point).addScaledVector(ground.normal, lift)
     leg.foot.quaternion.copy(basis(ground.normal, leg.toe))
-    if (this.lifted > 0.01) this.hang(leg)
+    if (this.lifted > 0.01) this.hangFoot(leg)
     const sole = new Vector3(0, 1, 0).applyQuaternion(leg.foot.quaternion)
 
     const out = leg.side.clone().applyQuaternion(this.body.quaternion)
     const hip = this.body.position.clone().add(leg.hip.clone().applyQuaternion(this.body.quaternion))
     const ankle = leg.foot.position.clone().addScaledVector(sole, FOOT_RADIUS * SIZE * 0.8)
     // Colgando, la rodilla deja de tirar hacia arriba y cae hacia fuera.
-    const bend = out.addScaledVector(this.up, 1 - 0.75 * this.lifted * this.thrust).normalize()
+    const bend = out.addScaledVector(this.up, 1 - 0.8 * this.lifted * (1 - this.brace)).normalize()
     const knee = solveKnee(hip, ankle, bend.clone())
     keepClear(this.surface, knee, KNEE_CLEARANCE)
     leg.knee.position.copy(knee)
@@ -476,23 +505,22 @@ export class Robot {
     stretch(leg.shin, knee, ankle, crook)
   }
 
-  /** En el aire los pies cuelgan del cuerpo. */
-  private hang({ foot, side, pair, hang }: Leg) {
-    const sway = Math.sin(this.time * 4.3 + pair * 2.2 + side.x) * (0.018 + 0.016 * this.thrust)
+  /** En el aire los pies cuelgan del cuerpo, pero no se inclinan con él: tiran hacia abajo. */
+  private hangFoot({ foot, side, hang, hip }: Leg) {
+    const turn = new Quaternion().setFromRotationMatrix(this.frame())
     const shake = Math.sin(this.time * 83 + side.x * 2 + side.z) * 0.004 * this.thrust
-    const at = side.clone().multiplyScalar(hang.reach * FOOT_REACH).addScaledVector(new Vector3(-side.z, 0, side.x), sway)
-      .setY(shake - hang.drop * BODY_HEIGHT).applyQuaternion(this.body.quaternion).add(this.body.position)
+    const from = this.body.position.clone().add(hip.clone().applyQuaternion(this.body.quaternion))
+    const ankle = this.up.clone().multiplyScalar(FOOT_RADIUS * SIZE * 0.8)
+    const at = hang.clone().applyQuaternion(turn).add(this.body.position).addScaledVector(this.up, shake)
+    at.add(ankle).sub(from).clampLength(0, LEG_REACH).add(from).sub(ankle)
     // Junto al suelo aún no hay sitio para estirarse: la pata se despliega según sube.
     keepClear(this.surface, at, JET_ROOM)
-    // La llama apunta un poco hacia fuera.
-    const up = new Vector3(0, 1, 0).addScaledVector(side, -0.22).applyQuaternion(this.body.quaternion).normalize()
+    // La pezuña acompaña a la pata, y la llama con ella.
+    const up = from.sub(at).normalize().multiplyScalar(0.8 * (1 - this.brace)).add(this.up).normalize()
     foot.position.lerp(at, this.lifted)
-    foot.quaternion.slerp(basis(up, side.clone().applyQuaternion(this.body.quaternion)), this.lifted)
+    foot.quaternion.slerp(basis(up, side.clone().applyQuaternion(turn)), this.lifted)
   }
 }
-
-/** Con los pies en el suelo. */
-const standing = (): Leg['hang'] => ({ reach: 1, drop: 1, reachSpeed: 0, dropSpeed: 0 })
 
 /** IK de dos huesos: posición de la rodilla, doblada hacia `bend`. */
 function solveKnee(hip: Vector3, ankle: Vector3, bend: Vector3): Vector3 {

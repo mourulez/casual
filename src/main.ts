@@ -408,6 +408,7 @@ function fly(dt: number) {
   if (flight.airborne && flight.thrusting) world.exhaust(dt, game.position, ground.normal)
   robot.airborne = flight.airborne
   robot.thrusting = flight.thrusting
+  robot.falling = flight.airborne && !flight.thrusting && flight.speed <= 0 ? flight.height : Infinity
   controls.heavy = flight.airborne
   lastTurn.copy(pivot.quaternion)
 }
