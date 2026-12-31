@@ -45,6 +45,8 @@ export interface Level {
   flight?: {
     /** El planeta sin lo que tenga encima: hacia él tira la gravedad en el aire. */
     core: Surface
+    /** Cuántas veces más lejos se pone la cámara, para que quepa un mapa más grande. */
+    zoom?: number
   }
   /** Lo fina que es la malla de la forma; si no se dice, la de siempre. */
   cell?: number
@@ -312,7 +314,7 @@ export const flightTest: Level = {
 }
 
 /** Medio lado del cubo de los escalones. */
-const SIDE = 1.35
+const SIDE = 2.1
 const slabCube = new RoundedBox(new Vector3(SIDE, SIDE, SIDE), 0.3)
 
 /** Une volúmenes con los rincones en media caña de radio `edge`, sin engordar nada más. */
@@ -331,23 +333,23 @@ const onSide = (axis: Vector3, turns: number, ...fields: Field[]) => fields.map(
 const [xAxis, zAxis] = [new Vector3(1, 0, 0), new Vector3(0, 0, 1)]
 
 /** Losa que flota sobre el fondo de la cara de arriba: solo se llega volando. */
-const FLOAT = { center: new Vector3(0.5, SIDE + 1.02, -0.5), half: new Vector3(0.62, 0.15, 0.62) }
-const steps = new Sculpture(new Vector3(1.95, 2.6, 1.95), either(
+const FLOAT = { center: new Vector3(0.9, SIDE + 1.02, -0.85), half: new Vector3(0.62, 0.15, 0.62) }
+const steps = new Sculpture(new Vector3(SIDE + 0.6, SIDE + 1.25, SIDE + 0.6), either(
   joined(
     0.09,
     filled(slabCube),
     // Arriba, una escalera de tres peldaños: 0,18 cada uno.
-    riser(-0.65, -0.35, [0.42, 0.72], 0.18),
-    riser(-0.65, -0.58, [0.42, 0.49], 0.36),
-    riser(-0.65, -0.81, [0.42, 0.26], 0.54),
+    riser(-1, -0.7, [0.42, 0.72], 0.18),
+    riser(-1, -0.93, [0.42, 0.49], 0.36),
+    riser(-1, -1.16, [0.42, 0.26], 0.54),
     // Delante, listones bajos que cruzan de lado a lado.
-    ...onSide(xAxis, 1, riser(0, -0.62, [0.95, 0.1], 0.09), riser(0, -0.12, [0.95, 0.1], 0.14), riser(0, 0.38, [0.95, 0.1], 0.2)),
+    ...onSide(xAxis, 1, riser(0, -1.1, [1.5, 0.1], 0.09), riser(0, -0.15, [1.5, 0.1], 0.14), riser(0, 0.8, [1.5, 0.1], 0.2)),
     // A la derecha, bloques sueltos de alturas distintas.
-    ...onSide(zAxis, -1, riser(-0.55, 0.5, [0.27, 0.27], 0.15), riser(0.15, 0.5, [0.27, 0.27], 0.22), riser(-0.2, -0.2, [0.27, 0.27], 0.18), riser(0.5, -0.3, [0.27, 0.27], 0.28), riser(-0.1, -0.8, [0.4, 0.18], 0.1)),
+    ...onSide(zAxis, -1, riser(-0.95, 0.9, [0.27, 0.27], 0.15), riser(0.35, 0.95, [0.27, 0.27], 0.22), riser(-0.35, -0.2, [0.27, 0.27], 0.18), riser(0.95, -0.35, [0.27, 0.27], 0.28), riser(-0.2, -1.3, [0.4, 0.18], 0.1)),
     // A la izquierda, una pirámide de dos pisos.
     ...onSide(zAxis, 1, riser(0, 0, [0.85, 0.85], 0.2), riser(0, 0, [0.45, 0.45], 0.42)),
     // Detrás, un solo escalón que ocupa media cara.
-    ...onSide(xAxis, -1, riser(0, 0.45, [0.95, 0.5], 0.28)),
+    ...onSide(xAxis, -1, riser(0, 0.75, [1.5, 0.75], 0.28)),
   ),
   place(FLOAT.center, block(FLOAT.half, 0.13)),
 ))
@@ -355,10 +357,10 @@ const steps = new Sculpture(new Vector3(1.95, 2.6, 1.95), either(
 /** Cubo con escalones de todo tipo, para ver cómo apoya los pies el robot, y una plataforma a la que hay que volar. */
 export const stepsTest: Level = {
   surface: steps,
-  start: on(steps, 0.25, SIDE, 0.75),
+  start: on(steps, 0.35, SIDE, 1.1),
   goal: on(steps, 0, -SIDE, 0),
   stars: [FLOAT.center.clone().setY(FLOAT.center.y + FLOAT.half.y)],
-  flight: { core: slabCube },
+  flight: { core: slabCube, zoom: 1.6 },
   // Para que los cantos de los escalones salgan limpios.
   cell: 0.058,
   view: [0.45, 0],

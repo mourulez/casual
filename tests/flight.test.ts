@@ -139,15 +139,16 @@ test('a la plataforma se llega volando, no andando por debajo, y al salirse de e
     if (fell && !game.flight!.airborne) break
   }
   assert.ok(fell)
-  assert.ok(game.position.y < 1.9)
+  assert.ok(game.position.y < star.y - 0.3)
   assert.equal(game.phase, 'playing')
 })
 
 test('subiendo desde debajo de la plataforma da con la cabeza y no la atraviesa', () => {
+  const [star] = stepsTest.stars
   const game = new Game(stepsTest)
-  game.position.copy(stepsTest.surface.project(new Vector3(0.6, 1.36, -0.4)).point)
+  game.position.copy(stepsTest.surface.project(new Vector3(star.x + 0.1, star.y - 1.1, star.z + 0.1)).point)
   game.thrust(true)
-  run(game, 1.2, () => assert.ok(game.position.y < 1.9))
+  run(game, 1.2, () => assert.ok(game.position.y < star.y - 0.3))
 })
 
 test('mientras se mantiene pulsado sigue en lo más alto aunque se mueva la forma, hasta soltar o agotar la batería', () => {

@@ -91,7 +91,7 @@ export class World {
     const body = level.body ?? surface
     this.hazard = level.hazard
     this.shape = new Mesh(
-      shapeGeometry({ ...level, surface: body }, level.cell),
+      shapeGeometry({ ...level, surface: body }, level.cell, Boolean(level.flight)),
       shapeMaterial(),
     )
     if (level.water) {
@@ -405,8 +405,8 @@ function shapeMaterial(): MeshStandardMaterial {
   return new MeshStandardMaterial({ vertexColors: true, roughness: 0.75, emissive: '#ffdf9e', emissiveIntensity: 0 })
 }
 
-function shapeGeometry({ surface, hazard, belt }: Pick<Level, 'surface' | 'hazard' | 'belt'>, cell = MESH_CELL): BufferGeometry {
-  const { vertices, quads } = meshSurface(surface, cell)
+function shapeGeometry({ surface, hazard, belt }: Pick<Level, 'surface' | 'hazard' | 'belt'>, cell = MESH_CELL, skim = false): BufferGeometry {
+  const { vertices, quads } = meshSurface(surface, cell, skim)
   const colors: number[] = []
   for (const { normal } of vertices) {
     const color = new Color(0, 0, 0)

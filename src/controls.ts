@@ -30,6 +30,8 @@ export class Controls {
   private pressed = 0
   /** Cómo se mueve el robot al girar la forma; nada si solo se gira la vista. Entonces tampoco se puede dejar pulsado. */
   drive: keyof typeof DRIVES | null = null
+  /** En un mapa más grande, girar lo mismo es andar más: cuánto hay que frenarlo para que el robot no corra más de la cuenta. */
+  pace = 1
   /** Eje del giro al arrastrar de lado. */
   readonly axis = Y.clone()
   private holding = false
@@ -109,7 +111,7 @@ export class Controls {
       return
     }
     if (drive && this.pointer !== null && this.dragging) {
-      const wanted = this.pending.clone().multiplyScalar(7).clampLength(0, drive.speed)
+      const wanted = this.pending.clone().multiplyScalar(7).clampLength(0, drive.speed * (this.drive === 'walk' ? this.pace : 1))
       const ease = 1 - Math.exp(-18 * dt)
       this.spin.x += (wanted.x - this.spin.x) * ease
       this.spin.y += (wanted.y - this.spin.y) * ease

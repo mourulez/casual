@@ -39,8 +39,10 @@ sun.castShadow = true
 sun.shadow.mapSize.set(2048, 2048)
 sun.shadow.radius = 4
 sun.shadow.normalBias = 0.03
-Object.assign(sun.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3, near: 3, far: 15 })
 scene.add(sun)
+
+/** Medio lado de lo que abarcan las sombras. */
+const SHADOW_REACH = 3
 
 /** Lo que el jugador gira con el dedo; dentro va el nivel actual. */
 const pivot = new Group()
@@ -300,6 +302,11 @@ function restart() {
   controls.stop()
   controls.drive = null
   controls.axis.set(0, 1, 0)
+  const zoom = game.level.flight?.zoom ?? 1
+  controls.pace = 1 / zoom
+  const reach = SHADOW_REACH * zoom
+  Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 3, far: 15 })
+  sun.shadow.camera.updateProjectionMatrix()
   if (game.flight) {
     // De lado, el suelo que pisa pasa recto bajo él, sin hacerlo pivotar.
     controls.axis.set(0, FLIGHT_VIEW.z, -FLIGHT_VIEW.y)
@@ -438,7 +445,11 @@ function resize() {
   const center = Math.min(innerHeight / 2, bottom - size / 2)
   const angle = Math.atan((size / innerHeight) * Math.tan(MathUtils.degToRad(camera.fov / 2)))
   // Volando sube por encima de la forma: en apaisado hay que alejarse para que no se salga por arriba.
-  const radius = game.flight ? Math.max(Math.min(world.radius, FLIGHT_WIDE), (FLIGHT_TOP * size) / 2 / (center - margin)) : world.radius
+  const zoom = game.level.flight?.zoom ?? 1
+  const wide = Math.min(world.radius, FLIGHT_WIDE * zoom)
+  // El robot sube lo mismo en un mapa grande: arriba solo crece el propio mapa.
+  const top = FLIGHT_TOP + FLIGHT_WIDE * (zoom - 1)
+  const radius = game.flight ? Math.max(wide, (top * size) / 2 / (center - margin)) : world.radius
   camera.position.z = (radius + VIEW_MARGIN) / Math.sin(angle)
   camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight / 2 - center, innerWidth, innerHeight)
   camera.updateProjectionMatrix()
