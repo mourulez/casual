@@ -15,7 +15,7 @@ Juego 3D de una sola pantalla para móvil. Un robot de cuatro patas camina por t
 
 Hay tres niveles de prueba que no están en el listado ni cuentan para el progreso: `#cubo`, con escalones de todo tipo y dos plataformas a las que hay que volar (a la alta, solo desde la baja); `#esfera`, el mismo recorrido sobre un planeta redondo, y `#vuelo`, un planeta partido por un mar de lava. Se definen en `trials` (`src/level.ts`).
 
-- **Desliza el dedo** y el planeta gira hacia ese lado bajo el robot, que camina por él sin moverse del sitio. Es un pad invisible: donde apoyas es el centro, cuanto más te apartas más corre, y sigue hasta que sueltas. Aquí no se toca para caminar.
+- **Desliza el dedo** y el robot camina hacia ese lado; el planeta gira bajo él para que no se mueva del sitio. Es un pad invisible: donde apoyas es el centro, cuanto más te apartas más corre, y sigue hasta que sueltas. Aquí no se toca para caminar.
 - **Deja pulsado** y salen micromotores de las pezuñas: el robot sube hasta un tope, contado desde donde despegó, y se queda ahí hasta que sueltes o se agote la batería. Con el mismo dedo lo diriges mientras tanto. Si sueltas y vuelves a pulsar enseguida, despega en carrera.
 - En el aire, el pad lo mueve igual y a la misma velocidad. Su sombra cae siempre recta: marca dónde va a caer.
 - Volver a dejar pulsado en el aire da otro empujón. La batería es el combustible: vuelve a llenarse al pisar suelo.

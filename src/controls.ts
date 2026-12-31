@@ -11,8 +11,8 @@ const STILL = 3
 /** Velocidad del robot con el pad a tope: la misma andando que volando, esté donde esté. */
 export const PAD_SPEED = 2.4
 /**
- * Donde el dedo mueve al robot es un pad invisible: donde se apoya es el centro, y la forma pasa bajo el robot hacia
- * donde se aparta, tanto más deprisa cuanto más lejos, y sigue mientras no se suelte. `friction` es lo que frena al
+ * Donde el dedo mueve al robot es un pad invisible: donde se apoya es el centro, y el robot va hacia donde se
+ * aparta, tanto más deprisa cuanto más lejos, y sigue mientras no se suelte. `friction` es lo que frena al
  * soltar: en el aire tiene más inercia.
  */
 const DRIVES = {
@@ -33,7 +33,7 @@ const Y = new Vector3(0, 1, 0)
 /** Arrastrar gira el objeto (con inercia); un toque corto avisa con su posición en pantalla. */
 export class Controls {
   private readonly target: Object3D
-  /** Giro por segundo, o lo que corre la forma bajo el robot donde el dedo lo mueve a él. */
+  /** Giro por segundo, o velocidad del robot donde el dedo lo mueve a él. */
   private readonly spin = { x: 0, y: 0 }
   private pointer: number | null = null
   private dragging = false
@@ -133,7 +133,7 @@ export class Controls {
     if (!drive) this.rotate(this.spin.x * dt, this.spin.y * dt)
   }
 
-  /** Velocidad a la que tiene que pasar la forma bajo el robot, hacia la derecha y hacia abajo de la pantalla. */
+  /** Velocidad que lleva el robot, hacia la derecha y hacia abajo de la pantalla. */
   get flow(): { x: number; y: number } {
     return this.spin
   }

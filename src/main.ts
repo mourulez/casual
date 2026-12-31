@@ -409,9 +409,9 @@ function fly(dt: number) {
   const flight = game.flight!
   const { airborne } = flight
   if (game.phase === 'playing') {
-    // Hacia el lado contrario que la forma: a la derecha de la pantalla es x, y hacia arriba, alejarse por el suelo.
+    // Va hacia donde se aparta el dedo: a la derecha de la pantalla es x, y hacia arriba, alejarse por el suelo.
     const { x, y } = controls.flow
-    const heading = new Vector3(-x, y * FLIGHT_VIEW.z, -y * FLIGHT_VIEW.y)
+    const heading = new Vector3(x, -y * FLIGHT_VIEW.z, y * FLIGHT_VIEW.y)
     game.move(heading.applyQuaternion(pivot.quaternion.clone().invert()), Math.hypot(x, y) * dt)
   }
   game.update(dt)
