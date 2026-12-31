@@ -78,16 +78,18 @@ const play = (level: Level, ...stops: Stop[]) => follow(new Game(level), stops)
 const [right, back, left] = level1.stars
 
 /** En la escalera, la boca del pasillo que sube por la espalda y un lateral para rodearla. */
-const stair = (x: number, y: number, z: number) => level4.surface.project(new Vector3(x, y, z)).point
+const stair = (x: number, y: number, z: number) => level6.surface.project(new Vector3(x, y, z)).point
 const mouth = stair(0, -1.35, -1.3)
 const flank = stair(1.3, 0, -0.9)
-const [front, under, spine] = level4.stars
+const [front, under, spine] = level6.stars
 
 /** En la cinta hay que ir por etapas: el camino directo atajaría por un lateral. */
 const around = (...turns: number[]) => turns.map((turn) => ribbon.at(turn))
 const [behind, below, beyond] = level3.stars
 const [lure, hidden, bottom] = level5.stars
-const [, backside, outside] = level6.stars
+const [, backside, outside] = level4.stars
+/** Lo más bajo de la corteza: por aquí se rodea la lava para ir a la bandera. */
+const underside = level4.surface.project(new Vector3(0, -2.3, 0)).point
 const [sunken, near, far] = level7.stars
 const [inGel, topLeft, topRight] = level2.stars
 /** El borde de la piscina, junto a la primera estrella: por aquí se sale del agua para rodearla. */
@@ -110,9 +112,9 @@ const routes: { direct: Stop[]; perfect: Stop[] }[] = [
     direct: [...around(0.25, 0.5, 0.75), level3.goal],
     perfect: [behind, ...around(0.14), below, ...around(0.54), beyond, level3.goal],
   },
-  { direct: [level4.goal], perfect: [front, under, mouth, spine, mouth, flank, level4.goal] },
+  { direct: [underside, level4.goal], perfect: [backside, 'ride', outside, level4.goal] },
   { direct: [level5.goal], perfect: [bottom, hidden, lure, level5.goal] },
-  { direct: [level6.goal], perfect: [backside, 'ride', outside, level6.goal] },
+  { direct: [level6.goal], perfect: [front, under, mouth, spine, mouth, flank, level6.goal] },
   { direct: [level7.goal], perfect: [far, sunken, near, level7.goal] },
   { direct: [brink, 'calm', level8.goal], perfect: [behindBall, brink, 'calm', visible, top, level8.goal] },
   { direct: [level9.goal], perfect: [{ drift: lower }, lower, { drift: upper }, upper, { drift: level9.goal }, level9.goal] },
@@ -190,7 +192,7 @@ routes.forEach((_, index) => {
 
 test('un mal orden no consigue las tres estrellas', () => {
   assert.ok(play(level1, left, right, back, level1.goal).stars < 3)
-  assert.equal(play(level4, mouth, spine, mouth, front, level4.goal).phase, 'lost')
+  assert.equal(play(level6, mouth, spine, mouth, front, level6.goal).phase, 'lost')
   const wrongWay = play(level3, ...around(0.2), below, ...around(0.17), behind, ...around(0.14, 0.36, 0.54), beyond, level3.goal)
   assert.equal(wrongWay.phase, 'lost')
   // En la gota solo sale a cuenta un orden de los seis.
@@ -227,7 +229,7 @@ test('nada se recoge a través del grosor de la cinta', () => {
 })
 
 test('la escalera se proyecta bien cerca de rincones y aristas', () => {
-  const { surface } = level4
+  const { surface } = level6
   for (const { point, normal } of meshSurface(surface, 0.15).vertices) {
     for (const height of [-0.1, 0.2, 0.4]) {
       const on = surface.project(point.clone().addScaledVector(normal, height))
@@ -307,13 +309,13 @@ test('atajar por el lateral de la cinta mata y reiniciar lo deshace', () => {
 })
 
 test('de la estrella de la espalda solo se sale por donde se entra', () => {
-  const game = play(level4, mouth, spine)
+  const game = play(level6, mouth, spine)
   assert.equal(game.phase, 'playing')
   assert.equal(game.taken[2], true)
-  for (const exit of [level4.goal, flank, stair(-1.3, 0, -0.9)]) {
-    assert.equal(play(level4, mouth, spine, exit).phase, 'dead')
+  for (const exit of [level6.goal, flank, stair(-1.3, 0, -0.9)]) {
+    assert.equal(play(level6, mouth, spine, exit).phase, 'dead')
   }
-  assert.equal(play(level4, mouth, spine, mouth).phase, 'playing')
+  assert.equal(play(level6, mouth, spine, mouth).phase, 'playing')
 })
 
 test('cambiar de rumbo antes de la zona de muerte salva al robot', () => {
@@ -397,7 +399,7 @@ test('la recarga de emergencia sigue la partida con un 20 %, una vez por intento
 })
 
 test('la herradura se proyecta bien', () => {
-  const { surface } = level6
+  const surface = level4.body!
   for (const { point, normal } of meshSurface(surface, 0.15).vertices) {
     for (const height of [-0.1, 0.2, 0.35]) {
       const on = surface.project(point.clone().addScaledVector(normal, height))
@@ -413,14 +415,14 @@ test('subirse a la plataforma lo primero no deja batería para las tres estrella
     [outside, 'ride', backside], [outside, backside, 'ride'], [backside, outside, 'ride'],
   ]
   for (const order of orders) {
-    const game = play(level6, ...order, level6.goal)
+    const game = play(level4, ...order, level4.goal)
     assert.ok(game.phase === 'lost' || game.stars < 3)
   }
 })
 
 test('la estrella que flota solo se coge desde la plataforma, y el viaje no gasta batería', () => {
-  const game = new Game(level6)
-  const { docks } = level6.platform!
+  const game = new Game(level4)
+  const { docks } = level4.platform!
   game.walkTo(docks[0].edge)
   while (game.path.length) game.update(1 / 60)
   assert.equal(game.taken[0], false)
@@ -437,8 +439,8 @@ test('la estrella que flota solo se coge desde la plataforma, y el viaje no gast
 })
 
 test('si llega tarde, el robot se queda en el borde y no se cae', () => {
-  const game = new Game(level6)
-  const { edge } = level6.platform!.docks[0]
+  const game = new Game(level4)
+  const { edge } = level4.platform!.docks[0]
   game.walkTo(edge)
   while (game.path.length || game.platform!.next === 0) game.update(1 / 60)
   game.board()
@@ -450,22 +452,22 @@ test('si llega tarde, el robot se queda en el borde y no se cae', () => {
 })
 
 test('un destino tocado en pleno viaje se cumple al parar', () => {
-  const game = new Game(level6)
+  const game = new Game(level4)
   const platform = game.platform!
   while (!game.aboard || platform.docked) {
     if (!game.path.length && !game.aboard) game.board()
     game.update(1 / 60)
   }
-  const target = level6.surface.project(new Vector3(1.7, -0.4, 0.75)).point
+  const target = level4.surface.project(new Vector3(1.7, -0.4, 0.75)).point
   game.walkTo(target)
-  assert.ok(game.path[0].distanceTo(level6.platform!.docks[1].edge) < 1e-6)
+  assert.ok(game.path[0].distanceTo(level4.platform!.docks[1].edge) < 1e-6)
   while (game.path.length) game.update(1 / 60)
   assert.equal(game.aboard, false)
   assert.ok(game.position.distanceTo(target) < 1e-6)
 })
 
 test('quedarse sin batería al subir se puede recargar y seguir', () => {
-  const game = new Game(level6)
+  const game = new Game(level4)
   while (!game.aboard) {
     if (!game.path.length) game.board()
     game.update(1 / 60)
@@ -480,7 +482,7 @@ test('quedarse sin batería al subir se puede recargar y seguir', () => {
   assert.equal(game.ahead, undefined)
   game.reset()
   assert.equal(game.aboard, false)
-  assert.ok(game.position.equals(level6.start))
+  assert.ok(game.position.equals(level4.start))
 })
 
 test('bajo el agua va a la mitad de velocidad y cada paso gasta el doble', () => {
@@ -578,8 +580,36 @@ test('por cualquiera de las dos orillas de la piscina se llega con las tres, y s
   }
 })
 
+test('en la sandía, subirse a la plataforma y rodear la corteza no roza la lava', () => {
+  const { docks } = level4.platform!
+  const finder = new PathFinder(level4.surface)
+  const legs: [Vector3, Vector3][] = [
+    [level4.start, docks[0].edge], [level4.start, backside], [backside, docks[0].edge], [docks[1].edge, outside],
+    [outside, level4.goal], [docks[1].edge, level4.goal],
+  ]
+  for (const [from, to] of legs) assert.ok(finder.find(from, to).every((p) => level4.hazard!(p) < -0.05))
+})
+
+test('el camino cruza la lava de la sandía por encima, a la vista, y mata al tocarla', () => {
+  for (const target of [level4.goal, new Vector3(0, -0.5, 0.75), new Vector3(0.3, 0.1, 0)]) {
+    const game = new Game(level4)
+    game.walkTo(target)
+    // Desde el principio hay tiempo de arrepentirse.
+    assert.ok(game.hazardAhead > 0.8 && game.hazardAhead < Infinity, `${game.hazardAhead}`)
+    for (const p of game.path) assert.ok(depthAt(level4.magma!, p) < 0.02)
+    while (game.path.length) game.update(1 / 60)
+    assert.equal(game.phase, 'dead')
+  }
+})
+
+test('sobre la plataforma, el robot queda por encima de la lava', () => {
+  for (const { center, edge } of level4.platform!.docks) {
+    for (const p of [center, edge]) assert.ok(level4.hazard!(p) < -0.1)
+  }
+})
+
 test('la plataforma encaja en la pared de las dos paradas sin atravesarla', () => {
-  const { surface, platform } = level6
+  const { body, platform } = level4
   const block = new Block(platform!.wall)
   const { vertices } = meshSurface(block, PLATFORM_CELL)
   platform!.docks.forEach(({ center }, i) => {
@@ -588,7 +618,7 @@ test('la plataforma encaja en la pared de las dos paradas sin atravesarla', () =
       .filter(({ normal }) => normal.x * side > 0.75 && normal.y < 1e-6 && Math.abs(normal.z) < 1e-6)
       .map(({ point }) => {
         const at = point.clone().add(center).setY(point.y + center.y - PLATFORM_SIZE / 2)
-        const on = surface.project(at)
+        const on = body!.project(at)
         return at.sub(on.point).dot(on.normal)
       })
     assert.ok(gaps.length > 20)
@@ -597,7 +627,7 @@ test('la plataforma encaja en la pared de las dos paradas sin atravesarla', () =
 })
 
 test('la plataforma se proyecta bien, también en los cantos de abajo', () => {
-  const block = new Block(level6.platform!.wall)
+  const block = new Block(level4.platform!.wall)
   for (const { point, normal } of meshSurface(block, 0.05).vertices) {
     for (const height of [-0.05, 0.2, 0.35]) {
       const on = block.project(point.clone().addScaledVector(normal, height))
@@ -608,12 +638,14 @@ test('la plataforma se proyecta bien, también en los cantos de abajo', () => {
 })
 
 test('el robot y la plataforma se esperan y nunca se atraviesan', () => {
-  const { surface, platform: route } = level6
+  // Sin la lava, para poder caminar por donde se arrima la plataforma.
+  const dry: Level = { ...level4, surface: level4.body!, hazard: undefined }
+  const { surface, platform: route } = dry
   const at = (x: number, y: number) => surface.project(new Vector3(x, y, 0)).point
   const [low, wall] = [at(0, -1.3), at(-1.3, 0)]
   // Se prueba a salir en distintos momentos del vaivén.
   for (let delay = 0; delay < 600; delay += 60) {
-    const game = new Game(level6, 100)
+    const game = new Game(dry, 100)
     for (let i = 0; i < delay; i++) game.update(1 / 60)
     for (const stop of [low, wall, low, route!.docks[1].edge, route!.docks[0].edge]) {
       game.walkTo(stop)

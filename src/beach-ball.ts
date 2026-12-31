@@ -2,7 +2,7 @@ import { Color, Float32BufferAttribute, Mesh, MeshStandardMaterial, Quaternion, 
 import type { BufferGeometry, Matrix4 } from 'three'
 import { signedDistance } from './surface.ts'
 import type { Surface } from './surface.ts'
-import type { Water } from './water.ts'
+import type { Volume } from './water.ts'
 
 export const BALL_RADIUS = 0.27
 /** Parte del radio que queda por encima de la gelatina, contada desde el centro. */
@@ -31,7 +31,7 @@ const MARGIN = 0.9
 export class BeachBall {
   readonly mesh = new Mesh(ballGeometry(), new MeshStandardMaterial({ vertexColors: true, roughness: 0.4 }))
   readonly velocity = new Vector3()
-  private readonly water: Water
+  private readonly water: Volume
   private readonly surface: Surface
   private readonly home: Vector3
   /** Punto de la superficie del agua sobre el que flota y hacia dónde es arriba allí. */
@@ -46,7 +46,7 @@ export class BeachBall {
   private readonly lastDrift = new Vector3()
 
   /** `home`: hacia dónde queda, sobre el agua, el sitio en el que empieza. */
-  constructor(home: Vector3, water: Water, surface: Surface) {
+  constructor(home: Vector3, water: Volume, surface: Surface) {
     this.home = home
     this.water = water
     this.surface = surface

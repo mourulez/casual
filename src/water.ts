@@ -10,16 +10,16 @@ import { signedDistance } from './surface.ts'
 import type { Surface, SurfacePoint } from './surface.ts'
 
 /**
- * Agua que no se derrama, como gelatina. Es un volumen con sus propios límites: vale cualquier forma
+ * Agua o lava que no se derrama, como gelatina. Es un volumen con sus propios límites: vale cualquier forma
  * cerrada, puede sobresalir y no cambia por dónde se pisa. Lo que quede enterrado en la forma del nivel no se ve.
  */
-export interface Water {
+export interface Volume {
   shape: Surface
   center: Vector3
 }
 
-/** Profundidad de un punto bajo la superficie del agua; negativa fuera. */
-export function depthAt({ shape, center }: Water, p: Vector3): number {
+/** Profundidad de un punto bajo la superficie del agua o de la lava; negativa fuera. */
+export function depthAt({ shape, center }: Volume, p: Vector3): number {
   return -signedDistance(shape, p.clone().sub(center))
 }
 
@@ -45,7 +45,7 @@ export class Gel {
   /** Puntos de la superficie del agua que quedan al aire. */
   readonly open: Vector3[]
 
-  private readonly water: Water
+  private readonly water: Volume
   private readonly material: ShaderMaterial
   private readonly bubbles: Bubble[] = []
   private readonly spheres = new InstancedMesh(new SphereGeometry(1, 12, 8), new MeshBasicMaterial({ color: '#c9fbff' }), BUBBLES)
@@ -61,7 +61,7 @@ export class Gel {
   private wasIn = false
 
   /** Añade a `ground`, la malla de la forma, los datos que necesita `paintWet`. */
-  constructor(water: Water, surface: Surface, ground: BufferGeometry, cell: number) {
+  constructor(water: Volume, surface: Surface, ground: BufferGeometry, cell: number) {
     this.water = water
     const { vertices, quads } = meshSurface(water.shape, cell)
     const places = vertices.map((v) => v.point.clone().add(water.center))
@@ -240,7 +240,7 @@ export const NET = /* glsl */ `
       float net = pow(1.0 - abs(sin(q.x + q.y + q.z)), 5.0);`
 
 /** Guarda en cada vértice si está bajo el agua (`wet`) y a cuánto queda la superficie que se ve (`murk`). */
-function addWetness(ground: BufferGeometry, water: Water, open: Vector3[]) {
+function addWetness(ground: BufferGeometry, water: Volume, open: Vector3[]) {
   const position = ground.attributes.position
   const wet: number[] = []
   const murk: number[] = []

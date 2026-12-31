@@ -1,5 +1,5 @@
 import {
-  DirectionalLight, Group, HemisphereLight, MathUtils, Mesh, PerspectiveCamera, Quaternion, Raycaster, Scene, Vector2, Vector3,
+  DirectionalLight, Group, HemisphereLight, MathUtils, PerspectiveCamera, Quaternion, Raycaster, Scene, Vector2, Vector3,
   WebGLRenderer,
 } from 'three'
 import { Confetti } from './confetti.ts'
@@ -74,7 +74,7 @@ const controls = new Controls(renderer.domElement, pivot, (x, y) => {
   $('#hint').classList.add('off')
 })
 
-const solids = () => solidsOf(world)
+const solids = () => world.solids
 
 /** La estrella o la bandera visible más cercana al dedo: sobresalen de la superficie, así que el toque puede caer detrás o fuera de la forma. */
 function pickPending(x: number, y: number, reach: number): Target | undefined {
@@ -125,16 +125,11 @@ function browserStorage() {
   }
 }
 
-/** Lo que se puede tocar y lo que puede tapar al robot. */
-function solidsOf({ shape, platform }: World): Mesh[] {
-  return platform ? [shape, platform] : [shape]
-}
-
 function build() {
   const level = levels[levelIndex]
   document.body.style.setProperty('--sky', colorOf(levelIndex))
   const [game, world, robot] = [new Game(level), new World(level), new Robot(level)]
-  const ghost = new Ghost(robot.object, solidsOf(world))
+  const ghost = new Ghost(robot.object, world.solids)
   const parts = { game, world, robot, ghost }
   parts.world.object.add(parts.robot.object)
   pivot.add(parts.world.object)

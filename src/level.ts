@@ -4,15 +4,21 @@ import { Frosting, RingBelt } from './belt.ts'
 import type { Belt } from './belt.ts'
 import { figures11to25 } from './figures-11-25.ts'
 import { figures26to50 } from './figures-26-50.ts'
-import { common, egg as oval, filled, invert, rounded, Sculpture } from './sculpt.ts'
+import { blend, common, egg as oval, filled, invert, rod, rounded, Sculpture, slab } from './sculpt.ts'
+import { MAGMA_SWELL } from './magma.ts'
 import { PLATFORM_SIZE, summit } from './platform.ts'
 import type { PlatformRoute } from './platform.ts'
+import type { Rind } from './rind.ts'
 import { Egg, Gourd, Horseshoe, Moebius, Pebble, RoundedBox, stairs, Torus, TunnelDrop } from './surface.ts'
 import type { Surface } from './surface.ts'
-import type { Water } from './water.ts'
+import { depthAt } from './water.ts'
+import type { Volume } from './water.ts'
 
 export interface Level {
+  /** Por donde se puede caminar. */
   surface: Surface
+  /** Lo que se dibuja como forma, si es solo una parte de `surface`: la lava maciza va aparte. */
+  body?: Surface
   start: Vector3
   /** Dónde está la bandera. */
   goal: Vector3
@@ -20,10 +26,14 @@ export interface Level {
   stars: Vector3[]
   /** Zonas de muerte: positivo en los puntos de la superficie que matan al robot y negativo fuera. */
   hazard?: (point: Vector3) => number
+  /** Lava con volumen propio. `surface` tiene que incluirla, para que los caminos la crucen por encima, y `hazard`, marcarla. Sin ella, la lava es una capa sobre la forma. */
+  magma?: Volume
+  /** Pinta la forma, que tiene que ser una herradura de estas medidas, como corteza de sandía. */
+  rind?: Rind
   /** Plataforma que se desliza por el aire entre dos puntos de la forma. */
   platform?: PlatformRoute
   /** Agua gelatinosa: el robot se sumerge en ella, avanza más despacio y gasta más batería. */
-  water?: Water
+  water?: Volume
   /** Dónde empieza una pelota de playa que flota en el agua. Es solo un adorno: las reglas no la tienen en cuenta. */
   ball?: Vector3
   /** Rayo que se enciende y se apaga entre dos terminales y destruye al robot si lo toca. */
@@ -99,23 +109,60 @@ const level3: Level = {
   view: [0.05, 0.12],
 }
 
-// Los rincones en curva y el tamaño de los peldaños dejan sitio al cuerpo del robot.
-const staircase = stairs(3, 1.15, 0.9, 2.6)
+// Un gajo de sandía: la herradura es la corteza y la lava, la pulpa. El hueco entre los brazos deja sitio a la plataforma en cada lado y al robot de pie en el fondo.
+const RIND: Rind = { radius: 1.7, halfThickness: 0.47 }
+const horseshoe = new Horseshoe(RIND.radius, RIND.halfThickness, 0.75, 0.3, 0.28)
+
+/** Altura de la lava: por debajo de las cimas, para que el robot suba a la plataforma sin tocarla. */
+const PULP_TOP = 0.08
+
+/** Radio de la cara interior, contando la rendija que queda entre la pared y la plataforma. */
+const inner = RIND.radius - RIND.halfThickness - 0.03
+
+const dock = (side: number) => {
+  const edge = horseshoe.top(side, -0.15)
+  return { center: new Vector3(side * (inner - PLATFORM_SIZE / 2), edge.y, 0), edge }
+}
+const bridge: PlatformRoute = {
+  docks: [dock(-1), dock(1)],
+  rise: 1,
+  // La cara interior de la herradura: brazo recto y medio aro.
+  wall: { straight: 0.3, radius: inner },
+}
+
+/**
+ * La pulpa llena el hueco hasta casi las cimas y queda a ras de los lados. Se mete un poco en la corteza para no dejar rendija.
+ */
+const pulp = new Sculpture(new Vector3(1.5, 1.5, 0.78), rounded(
+  0.14,
+  common(0.02, rod(new Vector3(0, 0, 1), RIND.radius - RIND.halfThickness + 0.2), slab(new Vector3(0, PULP_TOP - 5, 0), new Vector3(0, 1, 0), 5)),
+  slab(new Vector3(), new Vector3(0, 0, 1), 0.72),
+))
+const magma: Volume = { shape: pulp, center: new Vector3() }
+/** Corteza y pulpa de una pieza. */
+const watermelon = new Sculpture(horseshoe.half.clone().addScalar(0.05), blend(0.02, filled(horseshoe), filled(pulp)))
 
 const level4: Level = {
-  surface: staircase,
-  start: on(staircase, -0.3, -0.45, 1.2),
-  // En el lateral, al lado de la espalda: desde la última estrella parece que se llega cruzando la lava.
-  goal: on(staircase, 1.3, -0.5, -0.7),
-  stars: [on(staircase, 0.6, -1.2, 1.6), on(staircase, 0.3, -1.35, -0.6), on(staircase, 0, -0.4, -1.8)],
-  // La mejor ruta con las tres estrellas mide 8,8; ir antes a la espalda que a la del frente pasa de 12.
-  // La espalda mata, salvo un pasillo que sube desde abajo hasta la estrella: hay que entrar y volver por él.
-  hazard: ({ x, y, z }) => {
-    const outsidePath = y < 0 ? Math.abs(x) - 0.42 : Infinity
-    const outsideEnd = Math.hypot(x, y) - 0.6
-    return Math.min(-1.6 - z, outsidePath, outsideEnd)
-  },
-  view: [0.5, -0.55],
+  surface: watermelon,
+  body: horseshoe,
+  // En la piel y no junto a la pulpa: quien empiece tocando la lava tiene tiempo de arrepentirse.
+  start: on(horseshoe, -2.2, -0.35, 0.3),
+  goal: on(horseshoe, 1.5, -1.5, 0),
+  stars: [
+    // Flota en lo más alto del viaje: se recoge al pasar.
+    summit(bridge).add(new Vector3(0, 0.3, 0)),
+    // Detrás del brazo del que sale el robot: hay que buscarla antes de subirse.
+    on(horseshoe, -1.5, -0.7, -0.9),
+    on(horseshoe, 2.1, -0.79, 0.1),
+  ],
+  // La mejor ruta con las tres estrellas mide 7,1; subirse lo primero, que es lo que pide el cuerpo, no llega.
+  // El camino recto a la bandera cruza la lava: hay que dar la vuelta por debajo.
+  platform: bridge,
+  // La plataforma sale de la lava, cruza por encima y se vuelve a hundir al otro lado.
+  magma,
+  hazard: (p) => depthAt(magma, p) + MAGMA_SWELL,
+  rind: RIND,
+  view: [0.35, 0.5],
 }
 
 // El túnel sube de izquierda a derecha y deja sitio para que el robot quepa de pie.
@@ -132,37 +179,23 @@ const level5: Level = {
   view: [0.2, 0],
 }
 
-// El hueco entre los brazos deja sitio a la plataforma en cada lado y al robot de pie en el fondo.
-const horseshoe = new Horseshoe(1.7, 0.47, 0.75, 0.3, 0.28)
-
-/** Radio de la cara interior, contando la rendija que queda entre la pared y la plataforma. */
-const inner = 1.7 - 0.47 - 0.03
-
-const dock = (side: number) => {
-  const edge = horseshoe.top(side, -0.15)
-  return { center: new Vector3(side * (inner - PLATFORM_SIZE / 2), edge.y, 0), edge }
-}
-const bridge: PlatformRoute = {
-  docks: [dock(-1), dock(1)],
-  rise: 1,
-  // La cara interior de la herradura: brazo recto y medio aro.
-  wall: { straight: 0.3, radius: inner },
-}
+// Los rincones en curva y el tamaño de los peldaños dejan sitio al cuerpo del robot.
+const staircase = stairs(3, 1.15, 0.9, 2.6)
 
 const level6: Level = {
-  surface: horseshoe,
-  start: on(horseshoe, -1.4, -0.8, 0.9),
-  goal: on(horseshoe, 1.5, -1.5, 0),
-  stars: [
-    // Flota en lo más alto del viaje: se recoge al pasar.
-    summit(bridge).add(new Vector3(0, 0.3, 0)),
-    // Detrás del brazo del que sale el robot: hay que buscarla antes de subirse.
-    on(horseshoe, -1.5, -0.7, -0.9),
-    on(horseshoe, 2.1, -0.79, 0.1),
-  ],
-  // La mejor ruta con las tres estrellas mide 7,5; subirse lo primero, que es lo que pide el cuerpo, pasa de 12.
-  platform: bridge,
-  view: [0.35, -0.35],
+  surface: staircase,
+  start: on(staircase, -0.3, -0.45, 1.2),
+  // En el lateral, al lado de la espalda: desde la última estrella parece que se llega cruzando la lava.
+  goal: on(staircase, 1.3, -0.5, -0.7),
+  stars: [on(staircase, 0.6, -1.2, 1.6), on(staircase, 0.3, -1.35, -0.6), on(staircase, 0, -0.4, -1.8)],
+  // La mejor ruta con las tres estrellas mide 8,8; ir antes a la espalda que a la del frente pasa de 12.
+  // La espalda mata, salvo un pasillo que sube desde abajo hasta la estrella: hay que entrar y volver por él.
+  hazard: ({ x, y, z }) => {
+    const outsidePath = y < 0 ? Math.abs(x) - 0.42 : Infinity
+    const outsideEnd = Math.hypot(x, y) - 0.6
+    return Math.min(-1.6 - z, outsidePath, outsideEnd)
+  },
+  view: [0.5, -0.55],
 }
 
 // Un cubo macizo con un bloque de gelatina pegado a una cara, bastante grueso para que el robot se hunda entero.
