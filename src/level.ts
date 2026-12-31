@@ -407,7 +407,7 @@ const [xAxis, zAxis] = [new Vector3(1, 0, 0), new Vector3(0, 0, 1)]
  */
 const FLOATS = [
   { x: 0.9, z: -0.85, half: 0.62, top: 1.4 },
-  { x: -1, z: 0.95, half: 0.5, top: 2.85 },
+  { x: -1, z: 0.95, half: 0.5, top: 3.2 },
 ]
 const FLOAT_THICKNESS = 0.3
 
@@ -418,7 +418,7 @@ function course({ core, riser, over }: Ground): Level {
     return place(at, block(new Vector3(half, FLOAT_THICKNESS / 2, half), 0.13), turn)
   })
   const reach = core.half.y
-  const surface = new Sculpture(new Vector3(reach + 0.6, reach + 3, reach + 0.6), either(
+  const surface = new Sculpture(new Vector3(reach + 0.6, reach + 3.35, reach + 0.6), either(
     joined(
       0.09,
       filled(core),
@@ -478,7 +478,7 @@ const WORLD = 3
 const roundWorld = new RoundedBox(new Vector3(WORLD, WORLD, WORLD), WORLD)
 /** Donde el techo se apoya en las paredes, y lo que mide de grueso, desde el centro del planeta. */
 const EAVES = 4.75
-const SLAB = 0.54
+const SLAB = 0.9
 /** Lo hondo que se clavan las paredes, para que no asomen por debajo aunque el suelo se curve. */
 const BURIED = 1.7
 const wall = (x: number, z: number, halfX: number, halfZ: number, turn: Quaternion, color: string): Piece => ({
@@ -502,7 +502,7 @@ const pieces: Piece[] = [
 ]
 /** Las piezas con los cantos a este radio. */
 const built = (edge: number) => pieces.map(({ at, half, turn }) => place(at, block(half, edge), turn))
-const reach = new Vector3(4, 5.7, 5.7)
+const reach = new Vector3(4, 6.1, 6.1)
 const blocksWorld = new Sculpture(reach, either(filled(roundWorld), ...built(PIECE_EDGE)))
 const ontoBox = (x: number, y: number, z: number) => on(blocksWorld, ...new Vector3(x, y, z).applyQuaternion(boxTurn).toArray())
 export const planetoidTest: Level = {

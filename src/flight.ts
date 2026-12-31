@@ -5,18 +5,20 @@ import type { Surface, SurfacePoint } from './surface.ts'
 /** Lo que tardan los micromotores en salir de las pezuñas antes de levantar al robot. */
 const WARM_UP = 0.06
 /** Aunque se suelte enseguida, empujan esto: el despegue más corto ya es un salto. */
-const MIN_BURN = 0.07
+const MIN_BURN = 0.04
 /** Arranca de golpe y llega frenando: `EASE` dice desde cuánto antes del tope. */
-const THRUST = 60
-const RISE = 7.5
-const EASE = 1.7
+const THRUST = 80
+const RISE = 10
+const EASE = 1.5
+/** El golpe con el que sale del suelo. */
+const KICK = 3.5
 /** Lo que sube como mucho sobre el sitio del que despegó, pase por donde pase: ahí los motores ya solo lo sostienen. */
-export const CEILING = 1.8
+export const CEILING = 2.15
 const GRAVITY = 14
 /** Al soltar mientras sube frena así de rápido: la altura depende de cuánto se mantiene pulsado. */
-const BRAKE = 45
+const BRAKE = 120
 /** No cae más deprisa que esto: da tiempo a elegir dónde. */
-const FALL = 3.2
+const FALL = 3.7
 /** Si algo lo ha empujado por encima de su tope, vuelve a él así de despacio. */
 const SINK = 1.2
 /** Batería por segundo con los motores a tope, y la que recupera por segundo al pisar suelo. */
@@ -92,6 +94,7 @@ export class Flight {
     if (this.burning !== null) {
       this.burning += dt
       if (this.burning >= 0) {
+        if (!this.airborne) this.speed = KICK
         this.airborne = true
         battery = Math.max(0, battery - BURN * dt)
         if (battery === 0 || (!this.held && this.burning > MIN_BURN)) this.burning = null
@@ -104,7 +107,9 @@ export class Flight {
       const top = Math.max(-SINK, RISE * Math.min(1, (this.limit - altitude) * EASE))
       this.speed = Math.min(top, this.speed + THRUST * dt)
     } else {
-      this.speed = Math.max(-FALL, this.speed - (this.speed > 0 ? BRAKE : GRAVITY) * dt)
+      // Ni con el impulso que lleva pasa del tope.
+      const coast = Math.sqrt(2 * BRAKE * Math.max(0, this.limit - altitude))
+      this.speed = Math.max(-FALL, Math.min(coast, this.speed) - (this.speed > 0 ? BRAKE : GRAVITY) * dt)
     }
     this.height = height + this.speed * dt
     // También toca suelo si es una loma la que viene hacia él.

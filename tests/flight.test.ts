@@ -370,3 +370,14 @@ test('en el planetoide se anda por todo sin saltos, y a los dos techos se llega 
     assert.ok(game.up.dot(game.gravity) > 0.9 && !game.flight!.airborne)
   }
 })
+
+test('en el planetoide no se llega volando desde el suelo a lo alto de una construcción', () => {
+  const { surface, goal, flight } = planetoidTest
+  const up = goal.clone().normalize()
+  const side = new Vector3(1, 0, 0).cross(up).normalize()
+  for (let i = 0; i < 12; i++) {
+    const from = up.clone().multiplyScalar(3).addScaledVector(side.clone().applyAxisAngle(up, (i * Math.PI) / 6), 3)
+    const { point } = surface.project(flight!.core.project(from).point)
+    assert.ok(!jump(planetoidTest, point, goal), `desde la dirección ${i}`)
+  }
+})
