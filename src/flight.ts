@@ -2,14 +2,16 @@ import { Vector3 } from 'three'
 import type { SurfacePoint } from './surface.ts'
 
 /** Lo que tardan los micromotores en salir de las pezuñas antes de levantar al robot. */
-const WARM_UP = 0.16
+const WARM_UP = 0.06
 /** Aunque se suelte enseguida, empujan esto: el despegue más corto ya es un salto. */
-const MIN_BURN = 0.2
-const THRUST = 6.5
-const RISE = 1.7
+const MIN_BURN = 0.13
+const THRUST = 16
+const RISE = 3
 /** A esta altura los motores ya solo lo sostienen. */
 export const CEILING = 1.35
 const GRAVITY = 4.5
+/** Al soltar mientras sube frena así de rápido: la altura depende de cuánto se mantiene pulsado. */
+const BRAKE = 12
 /** Planeando cae siempre así de despacio. */
 const GLIDE = 0.5
 /** Batería por segundo con los motores a tope, y la que recupera por segundo al pisar suelo. */
@@ -68,7 +70,7 @@ export class Flight {
       const top = RISE * Math.min(1, Math.max(0, (CEILING - height) * 3))
       this.speed = Math.min(top, this.speed + THRUST * dt)
     } else {
-      this.speed = Math.max(-GLIDE, this.speed - GRAVITY * dt)
+      this.speed = Math.max(-GLIDE, this.speed - (this.speed > 0 ? BRAKE : GRAVITY) * dt)
     }
     this.height = height + this.speed * dt
     // También toca suelo si es una loma la que viene hacia él.

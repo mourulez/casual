@@ -397,7 +397,7 @@ export class Robot {
   private poseBody(dt: number) {
     const crouch = this.thrusting && !this.airborne
     const target = this.mood === 'asleep' ? SLEEP_HEIGHT : BODY_HEIGHT * (crouch ? CROUCH : 1)
-    this.height += (target - this.height) * (1 - Math.exp(-(crouch ? 16 : this.lifted > 0.01 ? 9 : 5) * dt))
+    this.height += (target - this.height) * (1 - Math.exp(-(crouch ? 32 : this.lifted > 0.01 ? 9 : 5) * dt))
     const speed = this.velocity.length() * (1 - this.lifted)
     let bob = Math.sin(this.time * (this.mood === 'asleep' ? 1.6 : 2.6)) * 0.007
     bob += Math.sin(this.time * 21) * 0.01 * Math.min(1, speed)

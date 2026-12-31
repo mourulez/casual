@@ -4,8 +4,8 @@ import type { Object3D } from 'three'
 const TAP_DISTANCE = 10
 const TAP_TIME = 400
 /** Lo que hay que mantener el dedo quieto para despegar, y para volver a dar gas en el aire. */
-const HOLD_TIME = 230
-const BOOST_TIME = 130
+const HOLD_TIME = 170
+const BOOST_TIME = 100
 /** Con el dedo ya mantenido hay que moverlo un poco más para que cuente como arrastrar. */
 const HOLD_SLACK = 18
 /** En el aire la forma pesa: sigue al dedo con retraso, no pasa de esta velocidad y conserva el impulso. */

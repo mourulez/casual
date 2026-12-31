@@ -44,7 +44,7 @@ export class Jet {
 
   update(dt: number, out: boolean, power: number) {
     this.time += dt
-    this.out = MathUtils.clamp(this.out + (out ? dt / 0.14 : -dt / 0.22), 0, 1)
+    this.out = MathUtils.clamp(this.out + (out ? dt / 0.08 : -dt / 0.22), 0, 1)
     this.power += ((out ? power : 0) - this.power) * (1 - Math.exp(-16 * dt))
     this.object.visible = this.out > 0
     // Sale con un pequeño rebote.
