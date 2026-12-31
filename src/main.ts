@@ -7,7 +7,7 @@ import { Controls } from './controls.ts'
 import { Game } from './game.ts'
 import type { Phase } from './game.ts'
 import { Ghost } from './ghost.ts'
-import { flightTest, levels } from './level.ts'
+import { levels, trials } from './level.ts'
 import { Menu } from './menu.ts'
 import { Portrait } from './portrait.ts'
 import { colorOf, gateOf, groupOf, Progress } from './progress.ts'
@@ -49,13 +49,15 @@ scene.add(pivot)
 const progress = new Progress(browserStorage())
 /** Con `#debug` se puede entrar a todos los niveles desde el listado. Lo demás funciona como siempre. */
 let debug = false
-/** Con `#vuelo` se juega el nivel de prueba del vuelo, que no está en el listado ni cuenta para el progreso. */
-let trial = false
+/** Nombre del nivel de prueba que se está jugando, si es uno: `#cubo`, `#vuelo`… No están en el listado ni cuentan para el progreso. */
+let trial = ''
 const TRIAL_SKY = '#8fc3ea'
 /** Donde girar la forma mueve al robot, él se queda aquí: de frente y algo de perfil, para apreciar la altura. */
 const FLIGHT_VIEW = new Vector3(0, Math.sin(0.72), Math.cos(0.72))
 /** Hasta dónde llega el robot en lo alto del vuelo, medido desde el centro de la pantalla. */
 const FLIGHT_TOP = 3.2
+/** Lo que se ve a los lados: una plataforma alta puede salirse, porque el robot está siempre en el centro. */
+const FLIGHT_WIDE = 2.1
 const GROUND_HINT = $('#hint').innerHTML
 const FLIGHT_HINT = 'Arrastra el planeta para que el robot camine.<br />Deja pulsado para despegar y sigue arrastrando para volar.'
 let levelIndex = levelFromAddress()
@@ -123,7 +125,8 @@ function levelFromAddress() {
     // Se quita de la dirección: recargar después no debe borrar otra vez.
     history.replaceState(null, '', '#1')
   }
-  trial = location.hash === '#vuelo'
+  const name = location.hash.slice(1)
+  trial = Object.hasOwn(trials, name) ? name : ''
   const [, flag, number] = /^#(debug)?\/?(\d*)$/.exec(location.hash) ?? []
   debug = Boolean(flag)
   const index = Number(number) - 1
@@ -142,7 +145,7 @@ function browserStorage() {
 }
 
 function build() {
-  const level = trial ? flightTest : levels[levelIndex]
+  const level = trial ? trials[trial] : levels[levelIndex]
   document.body.style.setProperty('--sky', trial ? TRIAL_SKY : colorOf(levelIndex))
   const [game, world, robot] = [new Game(level), new World(level), new Robot(level)]
   const ghost = new Ghost(robot.object, world.solids)
@@ -154,14 +157,14 @@ function build() {
 
 /** Del listado siempre se sale a un nivel normal. */
 function openLevel(index: number) {
-  trial = false
+  trial = ''
   startLevel(index)
 }
 
 function startLevel(index: number) {
   closeMenu()
   levelIndex = index
-  history.replaceState(null, '', trial ? '#vuelo' : `#${debug ? 'debug/' : ''}${index + 1}`)
+  history.replaceState(null, '', trial ? `#${trial}` : `#${debug ? 'debug/' : ''}${index + 1}`)
   world.dispose()
   ghost.dispose()
   ;({ game, world, robot, ghost } = build())
@@ -184,7 +187,7 @@ function openPanel(kind: PanelKind) {
   panel.classList.remove('closing')
   for (const element of [$('.card'), $('#panel-title')]) element.classList.remove('hit')
   const won = kind === 'won'
-  $('#panel h1').textContent = { pause: 'Pausa', won: trial ? '¡Aterrizaje perfecto!' : '¡Nivel superado!', lost: '¡Sin batería!', dead: '¡Achicharrado!', shocked: '¡Electrocutado!' }[kind]
+  $('#panel h1').textContent = { pause: 'Pausa', won: trial ? '¡Has llegado!' : '¡Nivel superado!', lost: '¡Sin batería!', dead: '¡Achicharrado!', shocked: '¡Electrocutado!' }[kind]
   const advice = {
     dead: trial ? 'La lava mata. Crúzala volando: el aro marca dónde vas a aterrizar.' : 'La lava mata. Si se enciende al marcar el camino, toca otro sitio antes de que llegue.',
     shocked: 'El rayo va y viene. Espera cerca y cruza en cuanto se apague.',
@@ -199,11 +202,12 @@ function openPanel(kind: PanelKind) {
   $('#continue').hidden = kind !== 'pause'
   $('#recharge').hidden = !canRecharge
   // Sale en todas las cajas, también al perder repitiendo un nivel ya superado.
-  $('#next').hidden = !nextOpen
+  $('#next').hidden = !nextOpen && !trial
+  $('#next').textContent = trial ? 'Otro nivel de prueba' : 'Siguiente nivel'
   // Un solo botón destacado, que va el primero.
   const main = kind === 'pause' ? 'continue' : canRecharge ? 'recharge' : won && nextOpen ? 'next' : 'retry'
   for (const button of document.querySelectorAll('.body button')) button.classList.toggle('main', button.id === main)
-  panel.classList.toggle('landed', won && trial)
+  panel.classList.toggle('landed', won && Boolean(trial))
   if (kind !== 'won') portrait.show(kind)
   else if (trial) portrait.show('landed')
   panel.hidden = false
@@ -363,7 +367,7 @@ function update(dt: number) {
   const flown = game.position.clone().sub(before)
   const look = game.ahead
     ? game.ahead.clone().sub(game.position)
-    : game.flight && flown.projectOnPlane(game.footing.project(game.position).normal).length() > 0.25 * dt
+    : game.flight && flown.projectOnPlane(game.ground.normal).length() > 0.25 * dt
     ? flown
     : world.object.worldToLocal(camera.position.clone()).sub(game.position)
   robot.surface = game.footing
@@ -382,7 +386,7 @@ function update(dt: number) {
   }
   if (game.platform) world.movePlatform(game.platform)
   if (game.beam) world.updateBeam(game.beam, dt)
-  world.update(dt, game.footing.project(game.position))
+  world.update(dt, game.ground)
   updateBattery()
 }
 
@@ -404,7 +408,7 @@ function fly(dt: number) {
     face(1 - Math.exp(-8 * dt))
   }
   game.update(dt)
-  const ground = game.footing.project(game.position)
+  const { ground } = game
   if (!airborne && flight.airborne) {
     world.puff(ground, 1.5)
     $('#hint').classList.add('off')
@@ -434,7 +438,7 @@ function resize() {
   const center = Math.min(innerHeight / 2, bottom - size / 2)
   const angle = Math.atan((size / innerHeight) * Math.tan(MathUtils.degToRad(camera.fov / 2)))
   // Volando sube por encima de la forma: en apaisado hay que alejarse para que no se salga por arriba.
-  const radius = game.flight ? Math.max(world.radius, (FLIGHT_TOP * size) / 2 / (center - margin)) : world.radius
+  const radius = game.flight ? Math.max(Math.min(world.radius, FLIGHT_WIDE), (FLIGHT_TOP * size) / 2 / (center - margin)) : world.radius
   camera.position.z = (radius + VIEW_MARGIN) / Math.sin(angle)
   camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight / 2 - center, innerWidth, innerHeight)
   camera.updateProjectionMatrix()
@@ -463,7 +467,12 @@ document.addEventListener('fullscreenchange', () => {
   fullscreen.ariaPressed = String(document.fullscreenElement !== null)
 })
 $('#recharge').addEventListener('click', recharge)
-$('#next').addEventListener('click', () => openLevel(levelIndex + 1))
+$('#next').addEventListener('click', () => {
+  if (!trial) return openLevel(levelIndex + 1)
+  const names = Object.keys(trials)
+  trial = names[(names.indexOf(trial) + 1) % names.length]
+  startLevel(levelIndex)
+})
 $('#levels').addEventListener('click', openMenu)
 $('#back').addEventListener('click', closeMenu)
 $('#buy').addEventListener('click', buyStar)

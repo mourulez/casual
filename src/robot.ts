@@ -130,6 +130,8 @@ export class Robot {
 
   /** Lo que pisa: la forma o una plataforma. */
   surface: Surface
+  /** En el aire, la gravedad tira hacia aquí. */
+  private readonly core: Surface
   private readonly hazard: Level['hazard']
   private readonly body = new Group()
   private readonly screen = new Screen()
@@ -162,6 +164,7 @@ export class Robot {
 
   constructor({ surface, hazard, flight }: Pick<Level, 'surface' | 'hazard' | 'flight'>) {
     this.surface = surface
+    this.core = flight?.core ?? surface
     this.hazard = hazard
     const paint = paintMaterial()
     this.skin = [paint, this.screen.material]
@@ -274,7 +277,7 @@ export class Robot {
 
     // Mira un poco por delante para inclinarse a tiempo al entrar en un rincón o cruzar una arista.
     const ahead = this.position.clone().addScaledVector(this.velocity, LOOK_AHEAD)
-    this.up.lerp(this.surface.project(ahead).normal, 1 - Math.exp(-14 * dt)).normalize()
+    this.up.lerp((this.airborne ? this.core : this.surface).project(ahead).normal, 1 - Math.exp(-14 * dt)).normalize()
     this.turn(dt, look)
     this.updateFlight(dt)
     if (!this.airborne) this.updateSteps(dt)

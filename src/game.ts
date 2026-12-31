@@ -1,12 +1,12 @@
-import { Vector3 } from 'three'
-import type { Quaternion } from 'three'
+import { Quaternion, Vector3 } from 'three'
 import { Beam } from './beam.ts'
 import { BELT_SPEED, onBelt } from './belt.ts'
-import { Flight } from './flight.ts'
+import { below, Flight } from './flight.ts'
 import type { Level } from './level.ts'
 import { PathFinder, pathLength, pointAlong } from './path.ts'
 import { join, Platform } from './platform.ts'
-import type { Surface } from './surface.ts'
+import { signedDistance } from './surface.ts'
+import type { Surface, SurfacePoint } from './surface.ts'
 import { depthAt } from './water.ts'
 
 export type Phase = 'playing' | 'won' | 'lost' | 'dead' | 'shocked'
@@ -24,6 +24,8 @@ const REACH_IN_BEAM = 0.15
 /** Las patas delanteras tocan una zona de muerte antes que el cuerpo. */
 const FEET = 0.32
 const HAZARD_STEP = 0.03
+/** Donde se vuela, caminar más allá de un borde con al menos esta caída es despegar los pies y planear. */
+const CLIFF = 0.62
 /** Donde se vuela, en la orilla de una zona de muerte se perdona esto. */
 const SHORE = 0.06
 /** Altura del centro del cuerpo del robot y hueco que necesita alrededor. */
@@ -175,8 +177,43 @@ export class Game {
   /** La forma ha girado bajo el robot, que camina o vuela sin moverse del sitio. `turn`: lo que gira él respecto a la forma. */
   roam(turn: Quaternion) {
     if (this.phase !== 'playing' || !this.flight) return
-    this.position.applyQuaternion(turn)
-    if (!this.flight.airborne) this.position.copy(this.level.surface.project(this.position).point)
+    const moved = this.position.clone().applyQuaternion(turn)
+    if (this.flight.airborne) {
+      this.position.copy(moved)
+      return
+    }
+    // El paso se da a lo largo de lo que pisa: contra la pared de un escalón, hacia arriba.
+    const { surface } = this.level
+    const { normal } = surface.project(this.position)
+    const step = moved.sub(this.position).applyQuaternion(new Quaternion().setFromUnitVectors(this.position.clone().normalize(), normal))
+    const { point } = surface.project(this.position.clone().add(step))
+    this.position.copy(point)
+    if (step.lengthSq() > 1e-10) this.stepOff(this.flight)
+  }
+
+  /** Si se ha asomado a un borde sin nada cerca debajo, se deja caer. */
+  private stepOff(flight: Flight) {
+    const { surface } = this.level
+    const { up } = this
+    const { normal } = surface.project(this.position)
+    if (normal.dot(up) > 0.45) return
+    const outside = this.position.clone().addScaledVector(normal, 0.3)
+    if (outside.distanceTo(below(surface, outside, up).point) < CLIFF) return
+    // Una pared que llega hasta el suelo se baja andando.
+    const under = this.position.clone().addScaledVector(up, -0.4)
+    if (signedDistance(surface, under) < 0.05) return
+    this.position.copy(outside)
+    flight.airborne = true
+  }
+
+  /** Hacia arriba en el aire. */
+  get up(): Vector3 {
+    return (this.level.flight?.core ?? this.level.surface).project(this.position).normal
+  }
+
+  /** Lo que tiene debajo: lo que pisa o, en el aire, donde caería. */
+  get ground(): SurfacePoint {
+    return this.flight?.airborne ? below(this.level.surface, this.position, this.up) : this.footing.project(this.position)
   }
 
   walkTo(target: Vector3) {
@@ -228,10 +265,25 @@ export class Game {
     if (this.phase === 'playing' && this.beam && this.inBeam(this.beam)) this.finish('shocked')
   }
 
+  /** En el aire, el cuerpo no atraviesa nada: resbala por los lados y, si da con la cabeza, deja de subir. */
+  private bump(flight: Flight, up: Vector3) {
+    const body = this.position.clone().addScaledVector(up, BODY_HEIGHT)
+    const { point, normal } = this.level.surface.project(body)
+    const gap = body.sub(point).dot(normal)
+    if (gap >= BODY_GAP) return
+    this.position.addScaledVector(normal, BODY_GAP - gap)
+    if (normal.dot(up) < -0.5) flight.speed = Math.min(flight.speed, 0)
+  }
+
   private fly(flight: Flight, dt: number) {
-    const { surface, hazard, goal } = this.level
-    this.battery = flight.update(dt, this.position, surface.project(this.position), this.battery, this.capacity)
-    if (flight.airborne) return
+    const { hazard, goal } = this.level
+    const { up } = this
+    const altitude = signedDistance(this.level.flight!.core, this.position)
+    this.battery = flight.update(dt, this.position, this.ground, up, altitude, this.battery, this.capacity)
+    if (flight.airborne) {
+      this.bump(flight, up)
+      return
+    }
     // Andando y al aterrizar cuenta lo mismo.
     if (hazard && hazard(this.position) > SHORE) this.finish('dead')
     else if (this.near(goal, this.position, REACH)) this.finish('won')

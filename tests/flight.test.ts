@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Quaternion, Vector3 } from 'three'
 import { CEILING } from '../src/flight.ts'
+import { signedDistance } from '../src/surface.ts'
 import { BATTERY, Game } from '../src/game.ts'
-import { flightTest, levels } from '../src/level.ts'
+import { flightTest, levels, stepsTest } from '../src/level.ts'
 
 const DT = 1 / 60
 
@@ -83,4 +84,68 @@ test('caer en la lava mata, y caminar hasta la bandera también', () => {
 
 test('en los niveles del listado no se vuela', () => {
   assert.ok(levels.every((level) => !level.flight))
+})
+
+/** Arrastra siempre en la misma dirección de la pantalla. Devuelve hacia dónde va ahora. */
+function march(game: Game, heading: Vector3, speed = 1.2): Vector3 {
+  const out = game.position.clone().normalize()
+  const ahead = heading.clone().projectOnPlane(out).normalize()
+  const turn = new Quaternion().setFromAxisAngle(out.cross(ahead), speed * DT)
+  game.roam(turn)
+  return ahead.applyQuaternion(turn)
+}
+
+test('en el cubo sube y baja cualquier escalón andando, sin atascarse', () => {
+  const { surface, start } = stepsTest
+  for (let i = 0; i < 12; i++) {
+    const game = new Game(stepsTest)
+    let heading = new Vector3(Math.cos((i * Math.PI) / 6), 0, Math.sin((i * Math.PI) / 6))
+    let covered = 0
+    let highest = 0
+    for (let frame = 0; frame < 60 * 7 && game.phase === 'playing'; frame++) {
+      const before = game.position.clone()
+      heading = march(game, heading)
+      game.update(DT)
+      covered += game.position.distanceTo(before)
+      assert.ok(game.position.distanceTo(before) < 0.08, `salta en la dirección ${i}`)
+      assert.ok(Math.abs(signedDistance(surface, game.position)) < 1e-3 || game.flight!.airborne)
+      highest = Math.max(highest, game.position.distanceTo(start))
+    }
+    assert.ok(covered > 5 || game.phase === 'won', `dirección ${i}: solo avanza ${covered}`)
+    assert.ok(highest > 1.8, `dirección ${i}: se queda a ${highest}`)
+  }
+})
+
+test('a la plataforma se llega volando, no andando por debajo, y al salirse de ella cae planeando', () => {
+  const [star] = stepsTest.stars
+  const game = new Game(stepsTest)
+  // Primero sube en el sitio y después avanza.
+  game.thrust(true)
+  run(game, 0.9)
+  const over = () => new Vector3(star.x - game.position.x, 0, star.z - game.position.z)
+  for (let i = 0; i < 400 && game.flight!.airborne; i++) {
+    if (over().length() > 0.05) march(game, over(), 0.8)
+    if (over().length() < 0.4) game.thrust(false)
+    game.update(DT)
+  }
+  assert.equal(game.stars, 1)
+  assert.ok(Math.abs(game.position.y - star.y) < 0.02, `cae a ${game.position.y}`)
+  let fell = false
+  let heading = new Vector3(1, 0, 0.2)
+  for (let i = 0; i < 400; i++) {
+    if (!fell) heading = march(game, heading)
+    game.update(DT)
+    fell ||= game.flight!.airborne
+    if (fell && !game.flight!.airborne) break
+  }
+  assert.ok(fell)
+  assert.ok(game.position.y < 1.9)
+  assert.equal(game.phase, 'playing')
+})
+
+test('subiendo desde debajo de la plataforma da con la cabeza y no la atraviesa', () => {
+  const game = new Game(stepsTest)
+  game.position.copy(stepsTest.surface.project(new Vector3(0.6, 1.36, -0.4)).point)
+  game.thrust(true)
+  run(game, 1.2, () => assert.ok(game.position.y < 1.9))
 })

@@ -1,10 +1,11 @@
-import { Vector3 } from 'three'
+import { Quaternion, Vector3 } from 'three'
 import type { BeamSetup } from './beam.ts'
 import { Frosting, RingBelt } from './belt.ts'
 import type { Belt } from './belt.ts'
 import { figures11to25 } from './figures-11-25.ts'
 import { figures26to50 } from './figures-26-50.ts'
-import { ball, blend, common, egg as oval, filled, invert, rod, rounded, Sculpture, slab } from './sculpt.ts'
+import { ball, blend, block, common, either, egg as oval, filled, invert, rod, place, rounded, Sculpture, slab } from './sculpt.ts'
+import type { Field } from './sculpt.ts'
 import { MAGMA_SWELL } from './magma.ts'
 import { PLATFORM_SIZE, summit } from './platform.ts'
 import type { PlatformRoute } from './platform.ts'
@@ -41,7 +42,12 @@ export interface Level {
   /** Cinta transportadora: suma su velocidad a la del robot, también cuando está parado. */
   belt?: Belt
   /** No se toca para caminar: girar la forma mueve al robot, andando o por el aire, y dejar pulsado lo hace despegar. La batería se recupera al pisar suelo. */
-  flight?: boolean
+  flight?: {
+    /** El planeta sin lo que tenga encima: hacia él tira la gravedad en el aire. */
+    core: Surface
+  }
+  /** Lo fina que es la malla de la forma; si no se dice, la de siempre. */
+  cell?: number
   /** Giro inicial de la forma (inclinación y rumbo). */
   view: [number, number]
 }
@@ -289,7 +295,7 @@ const planet = new Sculpture(new Vector3(2.05, 2.05, 2.05), blend(
   hill(-0.6, -1, -0.7, 1.1, 0.7),
 ))
 
-/** Nivel de prueba, fuera del listado: se abre con `#vuelo`. Sin estrellas ni enemigos, para probar el despegue y el planeo. */
+/** Sin estrellas ni enemigos, para probar el despegue y el planeo. */
 export const flightTest: Level = {
   surface: planet,
   start: on(planet, 0, 1.45, 0.8),
@@ -301,9 +307,65 @@ export const flightTest: Level = {
     const shore = 0.36 + 0.07 * Math.sin(3 * heading + 0.6)
     return (shore - Math.abs(latitude + 0.12 - 0.12 * Math.sin(2 * heading))) * PLANET
   },
-  flight: true,
+  flight: { core: planet },
   view: [0.45, 0],
 }
+
+/** Medio lado del cubo de los escalones. */
+const SIDE = 1.35
+const slabCube = new RoundedBox(new Vector3(SIDE, SIDE, SIDE), 0.3)
+
+/** Une volúmenes con los rincones en media caña de radio `edge`, sin engordar nada más. */
+const joined = (edge: number, ...fields: Field[]) => fields.reduce((all, field) => invert(rounded(edge, invert(all), invert(field))))
+
+/** Bloque apoyado en una cara: `x` y `z`, su centro en ella; `half`, su medio ancho y medio fondo; `rise`, lo que sobresale. */
+const riser = (x: number, z: number, half: [number, number], rise: number): Field => {
+  // Se hunde en el cubo: solo asoma lo de arriba.
+  const body = place(new Vector3(x, SIDE + rise / 2 - 0.2, z), block(new Vector3(half[0], rise / 2 + 0.2, half[1]), 0.08))
+  // Desde las demás caras no se nota: no hace falta ni mirarlo.
+  return (p, gradient) => (p.y < SIDE - 0.4 ? Infinity : body(p, gradient))
+}
+
+const quarter = (axis: Vector3, turns: number) => new Quaternion().setFromAxisAngle(axis, (turns * Math.PI) / 2)
+const onSide = (axis: Vector3, turns: number, ...fields: Field[]) => fields.map((field) => place(new Vector3(), field, quarter(axis, turns)))
+const [xAxis, zAxis] = [new Vector3(1, 0, 0), new Vector3(0, 0, 1)]
+
+/** Losa que flota sobre el fondo de la cara de arriba: solo se llega volando. */
+const FLOAT = { center: new Vector3(0.5, SIDE + 1.02, -0.5), half: new Vector3(0.62, 0.15, 0.62) }
+const steps = new Sculpture(new Vector3(1.95, 2.6, 1.95), either(
+  joined(
+    0.09,
+    filled(slabCube),
+    // Arriba, una escalera de tres peldaños: 0,18 cada uno.
+    riser(-0.65, -0.35, [0.42, 0.72], 0.18),
+    riser(-0.65, -0.58, [0.42, 0.49], 0.36),
+    riser(-0.65, -0.81, [0.42, 0.26], 0.54),
+    // Delante, listones bajos que cruzan de lado a lado.
+    ...onSide(xAxis, 1, riser(0, -0.62, [0.95, 0.1], 0.09), riser(0, -0.12, [0.95, 0.1], 0.14), riser(0, 0.38, [0.95, 0.1], 0.2)),
+    // A la derecha, bloques sueltos de alturas distintas.
+    ...onSide(zAxis, -1, riser(-0.55, 0.5, [0.27, 0.27], 0.15), riser(0.15, 0.5, [0.27, 0.27], 0.3), riser(-0.2, -0.2, [0.27, 0.27], 0.22), riser(0.5, -0.3, [0.27, 0.27], 0.4), riser(-0.1, -0.8, [0.4, 0.18], 0.1)),
+    // A la izquierda, una pirámide de dos pisos.
+    ...onSide(zAxis, 1, riser(0, 0, [0.85, 0.85], 0.2), riser(0, 0, [0.45, 0.45], 0.42)),
+    // Detrás, un solo escalón alto que ocupa media cara.
+    ...onSide(xAxis, -1, riser(0, 0.45, [0.95, 0.5], 0.45)),
+  ),
+  place(FLOAT.center, block(FLOAT.half, 0.13)),
+))
+
+/** Cubo con escalones de todo tipo, para ver cómo apoya los pies el robot, y una plataforma a la que hay que volar. */
+export const stepsTest: Level = {
+  surface: steps,
+  start: on(steps, 0.25, SIDE, 0.75),
+  goal: on(steps, 0, -SIDE, 0),
+  stars: [FLOAT.center.clone().setY(FLOAT.center.y + FLOAT.half.y)],
+  flight: { core: slabCube },
+  // Para que los cantos de los escalones salgan limpios.
+  cell: 0.058,
+  view: [0.45, 0],
+}
+
+/** Niveles de prueba, fuera del listado: se abren con su nombre en la dirección, como `#cubo`. */
+export const trials: Record<string, Level> = { cubo: stepsTest, vuelo: flightTest }
 
 /** El progreso se guarda por número de nivel. Si cambia el orden no se convierte: se borra con `#reset`. */
 export const levels: Level[] = [

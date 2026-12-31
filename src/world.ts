@@ -91,7 +91,7 @@ export class World {
     const body = level.body ?? surface
     this.hazard = level.hazard
     this.shape = new Mesh(
-      shapeGeometry({ ...level, surface: body }),
+      shapeGeometry({ ...level, surface: body }, level.cell),
       shapeMaterial(),
     )
     if (level.water) {
