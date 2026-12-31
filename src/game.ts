@@ -1,10 +1,13 @@
-import { Vector3 } from 'three'
+import { Quaternion, Vector3 } from 'three'
 import { Beam } from './beam.ts'
 import { BELT_SPEED, onBelt } from './belt.ts'
+import { below, CEILING, Flight } from './flight.ts'
 import type { Level } from './level.ts'
 import { PathFinder, pathLength, pointAlong } from './path.ts'
 import { join, Platform } from './platform.ts'
-import type { Surface } from './surface.ts'
+import { HEIGHT as STAR_HEIGHT, STAR_RADIUS } from './star.ts'
+import { signedDistance } from './surface.ts'
+import type { Surface, SurfacePoint } from './surface.ts'
 import { depthAt } from './water.ts'
 
 export type Phase = 'playing' | 'won' | 'lost' | 'dead' | 'shocked'
@@ -19,9 +22,25 @@ const SNAP = 0.6
 const REACH = 0.45
 /** Las estrellas que están en la línea del rayo hay que ir a cogerlas: desde aquí, encendido, ya lo alcanza. */
 const REACH_IN_BEAM = 0.15
+/** En los niveles de vuelo, la esfera que envuelve al robot: coge las estrellas que toca. */
+const ROBOT_RADIUS = 0.5
+/**
+ * Qué es una pared, según lo que mire hacia arriba: 1 es el suelo, 0 una pared a plomo y -1 un techo. Con holgura: vale
+ * desde una rampa de 60 grados hasta una pared que se echa encima casi 40. Ya agarrado, se salta desde algo más: `hung`.
+ */
+const WALL = { floor: 0.5, ceiling: -0.6, hung: -0.7 }
+const isWall = (lean: number) => lean < WALL.floor && lean > WALL.ceiling
+/** El salto desde una pared: velocidad, lo que frena al final, lo que sale como poco y lo que sube de paso. */
+const LEAP = { speed: 7, ease: 6, least: 0.8, brake: 0.2, rise: 0.35 }
+/** Para agarrarse tiene que ir hacia la pared, no solo pasar rozando. */
+const TOWARD = 1e-3
 /** Las patas delanteras tocan una zona de muerte antes que el cuerpo. */
 const FEET = 0.32
 const HAZARD_STEP = 0.03
+/** Donde se vuela, caminar más allá de un borde con al menos esta caída es despegar los pies y planear. */
+const CLIFF = 0.62
+/** Donde se vuela, en la orilla de una zona de muerte se perdona esto. */
+const SHORE = 0.06
 /** Altura del centro del cuerpo del robot y hueco que necesita alrededor. */
 const BODY_HEIGHT = 0.39
 const BODY_GAP = 0.32
@@ -59,10 +78,20 @@ export class Game {
   recharged = false
   readonly platform?: Platform
   readonly beam?: Beam
+  /** Solo en los niveles en los que se puede volar. */
+  readonly flight?: Flight
   /** Va sobre la plataforma, o está subiendo o bajando de ella. */
   aboard = false
   /** Lo que la plataforma o la cinta han movido al robot en la última actualización. */
   readonly carried = new Vector3()
+
+  /** Acaba de soltarse de una pared o del techo, o de agarrarse a una pared: tiene que darse la vuelta. */
+  tumbled = false
+  private letGo = false
+  /** Salto desde una pared: hacia dónde, lo que lleva y lo que le queda. */
+  private leaping: { heading: Vector3; gone: number; left: number } | null = null
+  /** Dónde estaba al acabar el fotograma anterior. */
+  private readonly last = new Vector3()
 
   private readonly finder: PathFinder
   private readonly both?: Surface
@@ -81,6 +110,7 @@ export class Game {
     this.capacity = capacity
     this.finder = new PathFinder(level.surface, level.beam?.posts)
     if (level.beam) this.beam = new Beam(level.beam)
+    if (level.flight) this.flight = new Flight()
     this.reaches = level.stars.map((star) => (this.beam && this.touchesBeam(this.beam, star) ? REACH_IN_BEAM : REACH))
     if (level.platform) {
       this.platform = new Platform(level.platform)
@@ -141,10 +171,14 @@ export class Game {
     this.grip = 0
     this.platform?.reset()
     this.beam?.reset()
+    this.flight?.reset()
     this.aboard = false
     this.boarding = false
     this.crossing = null
     this.settling = 0
+    this.tumbled = this.letGo = false
+    this.leaping = null
+    this.last.copy(this.position)
     this.carried.set(0, 0, 0)
   }
 
@@ -158,8 +192,101 @@ export class Game {
     this.beam?.rest()
   }
 
+  /** El dedo sigue puesto, o se ha levantado: enciende o apaga los micromotores. */
+  thrust(on: boolean) {
+    if (!this.flight || (on && this.phase !== 'playing')) return
+    // Del techo no despega: se suelta.
+    if (on && this.clings && !this.flight.airborne && this.up.dot(this.gravity) <= WALL.hung) this.letGo = true
+    else this.flight.hold(on)
+  }
+
+  /** Avanza `distance` hacia `heading`, andando o volando. Por el aire va a la misma altura, siguiendo la forma del planeta. */
+  move(heading: Vector3, distance: number) {
+    if (this.phase !== 'playing' || !this.flight || distance < 1e-6) return
+    const { up } = this
+    const step = heading.clone().projectOnPlane(up)
+    if (step.lengthSq() < 1e-8) return
+    step.setLength(distance)
+    if (this.flight.airborne) {
+      this.glide(step)
+      return
+    }
+    // El paso se da a lo largo de lo que pisa: contra la pared de un escalón, hacia arriba.
+    const { surface } = this.level
+    const { grip } = this.level.flight!
+    if (grip) {
+      const { track } = this
+      const next = track.project(step.add(this.position)).point
+      this.position.copy(grip.bounds ? track.project(grip.bounds.clampPoint(next, next)).point : next)
+      return
+    }
+    const { normal } = surface.project(this.position)
+    step.applyQuaternion(new Quaternion().setFromUnitVectors(up, normal))
+    this.position.copy(surface.project(step.add(this.position)).point)
+    this.stepOff(this.flight)
+  }
+
+  /** Se mueve por el aire a la misma altura. */
+  private glide(step: Vector3) {
+    const { core, grip } = this.level.flight!
+    const altitude = signedDistance(core, this.position)
+    const { point, normal } = core.project(this.position.clone().add(step))
+    this.position.copy(point).addScaledVector(normal, altitude)
+    grip?.bounds?.clampPoint(this.position, this.position)
+  }
+
+  /** Si se ha asomado a un borde sin nada cerca debajo, se deja caer. */
+  private stepOff(flight: Flight) {
+    const { surface } = this.level
+    const { up } = this
+    const { normal } = surface.project(this.position)
+    if (normal.dot(up) > 0.45) return
+    const outside = this.position.clone().addScaledVector(normal, 0.3)
+    if (outside.distanceTo(below(surface, outside, up).point) < CLIFF) return
+    // Una pared que llega hasta el suelo se baja andando.
+    const under = this.position.clone().addScaledVector(up, -0.4)
+    if (signedDistance(surface, under) < 0.05) return
+    this.position.copy(outside)
+    flight.airborne = true
+  }
+
+  /** Hacia dónde queda su cabeza: en el aire, hacia arriba; agarrado, lejos de lo que pisa. */
+  get up(): Vector3 {
+    if (this.clings && !this.flight!.airborne) return this.track.project(this.position).normal
+    return this.gravity
+  }
+
+  /** Por dónde anda. */
+  private get track(): Surface {
+    return this.level.flight?.grip?.path ?? this.level.surface
+  }
+
+  /** Lo contrario de hacia donde se cae. */
+  get gravity(): Vector3 {
+    return (this.level.flight?.core ?? this.level.surface).project(this.position).normal
+  }
+
+  /** Aquí los pies se agarran a todo. */
+  get clings(): boolean {
+    return Boolean(this.level.flight?.grip)
+  }
+
+  /** Dónde cae su sombra y a qué altura está, también colgado del techo. */
+  get shadow(): { point: Vector3; up: Vector3; height: number } {
+    const { ground, gravity, flight } = this
+    if (!this.clings || this.up.dot(gravity) > 0.9) return { point: ground.point, up: gravity, height: flight?.airborne ? flight.height : 0 }
+    const body = this.position.clone().addScaledVector(this.up, BODY_HEIGHT)
+    const { point } = below(this.level.surface, body, gravity)
+    return { point, up: gravity, height: Math.max(0, body.sub(point).dot(gravity) - BODY_HEIGHT) }
+  }
+
+  /** Lo que tiene debajo: lo que pisa o, en el aire, donde caería. */
+  get ground(): SurfacePoint {
+    return this.flight?.airborne ? below(this.level.surface, this.position, this.up) : this.footing.project(this.position)
+  }
+
   walkTo(target: Vector3) {
-    if (this.phase !== 'playing') return
+    if (this.phase !== 'playing' || this.flight) return
     const pending = [this.level.goal, ...this.level.stars.filter((_, i) => !this.taken[i])]
     const snap = pending
       .filter((p) => this.near(p, target, SNAP))
@@ -191,16 +318,106 @@ export class Game {
 
   update(dt: number) {
     this.carried.set(0, 0, 0)
+    this.tumbled = false
     this.beam?.update(dt)
     if (this.phase === 'won') this.settleOnGoal(dt)
     // Sin batería, la cinta lo sigue llevando, pero ya no recoge nada.
     if (this.phase === 'lost' && !this.aboard) this.drift(dt)
     if (this.phase !== 'playing') return
+    if (this.flight) {
+      this.fly(this.flight, dt)
+      this.last.copy(this.position)
+      this.touchStars()
+      return
+    }
     if (this.platform) this.updatePlatform(this.platform, dt)
     if (this.crossing) this.cross(dt)
     else if (!this.aboard && this.path.length) this.walk(dt)
     else if (!this.aboard && this.drift(dt)) this.arrive()
     if (this.phase === 'playing' && this.beam && this.inBeam(this.beam)) this.finish('shocked')
+  }
+
+  /** En el aire, el cuerpo no atraviesa nada: resbala por los lados y, si da con la cabeza, deja de subir. */
+  private bump(flight: Flight, up: Vector3) {
+    const body = this.position.clone().addScaledVector(up, BODY_HEIGHT)
+    const { point, normal } = this.level.surface.project(body)
+    const gap = body.sub(point).dot(normal)
+    if (gap >= BODY_GAP) return
+    this.position.addScaledVector(normal, BODY_GAP - gap)
+    if (normal.dot(up) < -0.5) flight.speed = Math.min(flight.speed, 0)
+  }
+
+  /** Cambia lo que es arriba: el cuerpo se queda donde está y los pies pasan a estar debajo. */
+  private turnOver(change: () => void) {
+    const from = this.position.clone()
+    this.position.addScaledVector(this.up, BODY_HEIGHT)
+    change()
+    this.position.addScaledVector(this.up, -BODY_HEIGHT)
+    this.carried.copy(this.position).sub(from)
+    this.tumbled = true
+  }
+
+  /** Salta desde una pared: hacia delante, alejándose de ella, y solo un poco hacia arriba. */
+  private leap(flight: Flight) {
+    const { up, gravity } = this
+    const altitude = signedDistance(this.level.flight!.core, this.position)
+    this.turnOver(() => flight.leap(altitude, LEAP.rise + CEILING * Math.max(0, up.dot(gravity))))
+    this.leaping = { heading: up.projectOnPlane(gravity).normalize(), gone: 0, left: CEILING }
+  }
+
+  /** Lo que el salto desde la pared lo aleja de ella. Al soltar frena, pero siempre se aparta un mínimo. */
+  private away(flight: Flight, dt: number) {
+    const { leaping } = this
+    if (!leaping) return
+    if (!flight.thrusting) leaping.left = Math.min(leaping.left, Math.max(LEAP.brake, LEAP.least - leaping.gone))
+    const step = Math.min(leaping.left, Math.min(LEAP.speed, leaping.left * LEAP.ease + 0.3) * dt)
+    this.glide(leaping.heading.projectOnPlane(this.up).setLength(step))
+    leaping.gone += step
+    leaping.left -= step
+    if (leaping.left < 1e-3) this.leaping = null
+  }
+
+  /** Si en el aire va contra una pared y la toca, se agarra a ella como quien cae al suelo. */
+  private cling(flight: Flight): boolean {
+    if (!this.clings) return false
+    const { track, gravity } = this
+    const body = this.position.clone().addScaledVector(gravity, BODY_HEIGHT)
+    const { point, normal } = track.project(body)
+    if (body.distanceTo(point) >= BODY_HEIGHT || !isWall(normal.dot(gravity))) return false
+    if (this.position.clone().sub(this.last).dot(normal) > -TOWARD) return false
+    // El canto de abajo de un techo no es una pared: más abajo la forma se mete hacia dentro.
+    const lower = track.project(body.clone().addScaledVector(gravity, -0.25)).normal
+    if (lower.dot(gravity) < normal.dot(gravity) - 0.1) return false
+    const bounds = this.level.flight!.grip!.bounds
+    if (bounds && bounds.distanceToPoint(point) > 0.05) return false
+    this.leaping = null
+    const from = this.position.clone()
+    flight.land()
+    this.position.copy(point)
+    // El cuerpo no se mueve: cambian de sitio los pies.
+    this.carried.copy(point).sub(from)
+    this.tumbled = true
+    return true
+  }
+
+  private fly(flight: Flight, dt: number) {
+    const { hazard, goal } = this.level
+    if (this.letGo) {
+      this.letGo = false
+      this.turnOver(() => flight.drop())
+    } else if (this.clings && flight.leaving(dt) && this.up.dot(this.gravity) < WALL.floor) this.leap(flight)
+    if (flight.airborne) this.away(flight, dt)
+    const { up } = this
+    const altitude = signedDistance(this.level.flight!.core, this.position)
+    this.battery = flight.update(dt, this.position, this.ground, up, altitude, this.battery, this.capacity)
+    if (flight.airborne) {
+      if (!this.cling(flight)) this.bump(flight, up)
+      return
+    }
+    this.leaping = null
+    // Andando y al aterrizar cuenta lo mismo.
+    if (hazard && hazard(this.position) > SHORE) this.finish('dead')
+    else if (this.near(goal, this.position, REACH)) this.finish('won')
   }
 
   /** Si el recorrido del rayo, encendido o no, pasa por donde estaría el cuerpo sobre un punto de la forma. */
@@ -335,6 +552,15 @@ export class Game {
     }
   }
 
+  /** Choque de dos esferas, la del robot y la de la estrella: da igual cómo se mueva o con qué parte la toque. */
+  private touchStars() {
+    const body = this.position.clone().addScaledVector(this.up, BODY_HEIGHT)
+    this.level.stars.forEach((star, i) => {
+      const { point, normal } = this.level.surface.project(star)
+      if (body.distanceTo(point.addScaledVector(normal, STAR_HEIGHT)) < ROBOT_RADIUS + STAR_RADIUS) this.taken[i] = true
+    })
+  }
+
   private collect() {
     this.level.stars.forEach((star, i) => {
       if (this.near(star, this.position, this.reaches[i])) this.taken[i] = true
@@ -378,7 +604,8 @@ export class Game {
   /** El robot ha girado sobre sí mismo. Caminando no cuenta aparte: ya lo cubre la distancia, y así el tramo en rojo es exacto. */
   turn(angle: number) {
     // Sobre la cinta tampoco: gira porque la forma lo pasea, no porque lo pida nadie.
-    if (this.phase !== 'playing' || this.ahead || this.drifting) return
+    // Donde se vuela, la batería vuelve sola al pisar suelo.
+    if (this.phase !== 'playing' || this.ahead || this.drifting || this.flight) return
     this.battery = Math.max(0, this.battery - Math.abs(angle) * TURN_COST)
     if (this.battery <= 1e-6) this.finish('lost')
   }

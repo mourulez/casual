@@ -8,15 +8,21 @@ import type { Beam } from './beam.ts'
 import { beltAttribute, BELT_SPEED, paintBelt } from './belt.ts'
 import { Bolt } from './bolt.ts'
 import { Flag } from './flag.ts'
+import { Puffs } from './jet.ts'
 import { lavaLift, Lava, paintGlow } from './lava.ts'
-import type { Level } from './level.ts'
+import { PIECE_EDGE } from './level.ts'
+import type { Level, Piece } from './level.ts'
 import { Magma, MAGMA_SWELL } from './magma.ts'
 import { meshSurface } from './mesh.ts'
+import type { SurfaceMesh } from './mesh.ts'
 import { pathLength, pointAlong } from './path.ts'
 import { Block, PLATFORM_SIZE, summit } from './platform.ts'
 import type { Platform } from './platform.ts'
 import { paintRind } from './rind.ts'
+import { bakeShade, newShade, paintShade } from './shade.ts'
+import type { Shade } from './shade.ts'
 import { Star } from './star.ts'
+import { RoundedBox } from './surface.ts'
 import type { Surface, SurfacePoint } from './surface.ts'
 import { Gel, paintWet } from './water.ts'
 
@@ -69,7 +75,12 @@ export class World {
   private readonly goal: Vector3
   private readonly marker: Mesh<BufferGeometry, MeshBasicMaterial>
   private readonly dots = new InstancedMesh(new CircleGeometry(0.026, 16), new MeshBasicMaterial(), MAX_DOTS)
+  private readonly puffs?: Puffs
+  /** Sombra del robot, donde se vuela. */
+  readonly shade?: Shade
+  private smoke = 0
   private time = 0
+  private readonly pieces: Mesh[]
   private shine = 0
   /** Brillo de la lava; lo leen su sombreador y el de la forma. */
   private readonly alarm = { value: 0 }
@@ -83,8 +94,9 @@ export class World {
     const surface = (this.surface = level.surface)
     const body = level.body ?? surface
     this.hazard = level.hazard
+    if (level.flight) this.shade = newShade()
     this.shape = new Mesh(
-      shapeGeometry({ ...level, surface: body }),
+      shapeGeometry({ ...level, surface: body }, level.cell, surface),
       shapeMaterial(),
     )
     if (level.water) {
@@ -98,11 +110,14 @@ export class World {
     if (level.hazard) {
       this.lava = level.magma
         ? new Magma(level.magma, body, MESH_CELL, this.alarm, level.platform)
-        : new Lava(level.hazard, this.shape.geometry, this.alarm)
+        : new Lava(level.hazard, this.shape.geometry, this.alarm, this.shade)
       this.object.add(this.lava.object)
     }
     this.belt = level.belt
     this.paint(level)
+    // Comparten material con la forma: las mismas sombras y el mismo brillo.
+    this.pieces = (level.pieces ?? []).map((piece) => new Mesh(pieceGeometry(piece, level), this.shape.material))
+    for (const mesh of this.pieces) this.object.add(mesh)
     this.shape.castShadow = true
     this.shape.receiveShadow = true
     this.object.add(this.shape, this.dots)
@@ -163,11 +178,36 @@ export class World {
     this.marker = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ color: '#ffffff', side: DoubleSide }))
     this.marker.visible = false
     this.object.add(this.marker)
+
+    if (level.flight) {
+      this.puffs = new Puffs()
+      this.object.add(this.puffs.mesh)
+    }
+  }
+
+  /** Pone la sombra del robot donde pisa o donde caería; `height`, lo alto que va. */
+  castShade(point: Vector3, up: Vector3, height: number) {
+    const { shade } = this
+    if (!shade) return
+    shade.spot.value.copy(point)
+    shade.up.value.copy(up)
+    shade.lift.value = height
+  }
+
+  /** Humo a ras de suelo, al despegar o al aterrizar. */
+  puff({ point, normal }: SurfacePoint, strength: number) {
+    this.puffs?.ring(point, normal, 12, strength)
+  }
+
+  /** Humo de los motores mientras empujan. */
+  exhaust(dt: number, feet: Vector3, up: Vector3) {
+    this.smoke += dt * 26
+    for (; this.smoke > 1; this.smoke--) this.puffs?.trail(feet, up)
   }
 
   /** Lo que se puede tocar y lo que puede tapar al robot. */
   get solids(): Mesh[] {
-    return [this.shape, this.platform, this.pulp].filter((mesh) => mesh !== undefined)
+    return [this.shape, ...this.pieces, this.platform, this.pulp].filter((mesh) => mesh !== undefined)
   }
 
   /** La lava maciza, si la hay. */
@@ -218,6 +258,7 @@ export class World {
     this.flag.reset()
     this.lava?.reset()
     this.ball?.reset()
+    this.puffs?.reset()
     for (const star of this.stars) star.reset()
   }
 
@@ -274,6 +315,7 @@ export class World {
     const { point, normal } = robot
     for (const star of this.stars) star.update(dt, point, normal)
     this.flag.update(dt)
+    this.puffs?.update(dt)
     this.ball?.update(dt, point, normal)
     this.gel?.update(dt, robot, this.ball?.mesh.position)
     this.lava?.update(dt, point)
@@ -292,8 +334,8 @@ export class World {
 
   /** Añade al sombreador de la forma lo que tenga el nivel: el resplandor de la lava, corteza, cinta y partes bajo el agua. */
   private paint({ hazard, belt, rind }: Level) {
-    const { gel, alarm } = this
-    if (!hazard && !belt && !gel && !rind) return
+    const { gel, alarm, shade } = this
+    if (!hazard && !belt && !gel && !rind && !shade) return
     const { material } = this.shape
     material.onBeforeCompile = (shader) => {
       passPlace(shader)
@@ -301,9 +343,10 @@ export class World {
       if (hazard) paintGlow(shader, alarm)
       if (belt) paintBelt(shader, belt, this.beltClock)
       if (gel) paintWet(shader, gel.time)
+      if (shade) paintShade(shader, shade, '#include <opaque_fragment>', true)
     }
     // Sin esto, three.js reutilizaría el mismo programa para niveles con añadidos distintos.
-    material.customProgramCacheKey = () => `${Boolean(hazard)} ${belt?.length} ${belt?.halfWidth} ${belt?.waves} ${belt?.drip} ${Boolean(gel)} ${rind?.radius} ${rind?.halfThickness}`
+    material.customProgramCacheKey = () => `${Boolean(hazard)} ${belt?.length} ${belt?.halfWidth} ${belt?.waves} ${belt?.drip} ${Boolean(gel)} ${rind?.radius} ${rind?.halfThickness} ${Boolean(shade)}`
   }
 
   /** Lo que hay que subir un dibujo pegado a la forma para que la lava no lo tape. */
@@ -322,9 +365,9 @@ export class World {
   }
 
   /** Aro que se adapta a la curvatura de la superficie. */
-  private ringGeometry(center: Vector3, inner: number, outer: number, height = 0.01): RingGeometry {
+  private ringGeometry(center: Vector3, inner: number, outer: number, height = 0.01, bands = 3): RingGeometry {
     const { point, normal } = this.surface.project(center)
-    const geometry = new RingGeometry(inner, outer, 48, 3)
+    const geometry = new RingGeometry(inner, outer, 48, bands)
     const turn = new Quaternion().setFromUnitVectors(Z, normal)
     const position = geometry.attributes.position
     for (let i = 0; i < position.count; i++) {
@@ -358,8 +401,24 @@ function shapeMaterial(): MeshStandardMaterial {
   return new MeshStandardMaterial({ vertexColors: true, roughness: 0.75, emissive: '#ffdf9e', emissiveIntensity: 0 })
 }
 
-function shapeGeometry({ surface, hazard, belt }: Pick<Level, 'surface' | 'hazard' | 'belt'>, cell = MESH_CELL): BufferGeometry {
-  const { vertices, quads } = meshSurface(surface, cell)
+/** Lo fina que es la malla de las piezas, y cuánto se nota en su color hacia dónde mira cada cara. */
+const PIECE_CELL = 0.075
+const PIECE_FACES = 0.22
+
+function pieceGeometry({ at, half, turn, color }: Piece, { surface, flight }: Level): BufferGeometry {
+  const mesh = meshSurface(new RoundedBox(half, PIECE_EDGE), PIECE_CELL)
+  for (const { point, normal } of mesh.vertices) {
+    point.applyQuaternion(turn).add(at)
+    normal.applyQuaternion(turn)
+  }
+  return geometryOf(mesh, { surface, flight }, new Color(color))
+}
+
+function shapeGeometry(level: Pick<Level, 'surface' | 'hazard' | 'belt' | 'flight'>, cell = MESH_CELL, whole = level.surface): BufferGeometry {
+  return geometryOf(meshSurface(level.surface, cell, Boolean(level.flight)), { ...level, surface: whole })
+}
+
+function geometryOf({ vertices, quads }: SurfaceMesh, { surface, hazard, belt, flight }: Pick<Level, 'surface' | 'hazard' | 'belt' | 'flight'>, tint?: Color): BufferGeometry {
   const colors: number[] = []
   for (const { normal } of vertices) {
     const color = new Color(0, 0, 0)
@@ -369,6 +428,7 @@ function shapeGeometry({ surface, hazard, belt }: Pick<Level, 'surface' | 'hazar
       color.g += tint.g * weight
       color.b += tint.b * weight
     }
+    if (tint) color.lerp(tint, 1 - PIECE_FACES)
     colors.push(color.r, color.g, color.b)
   }
   const geometry = new BufferGeometry()
@@ -377,6 +437,7 @@ function shapeGeometry({ surface, hazard, belt }: Pick<Level, 'surface' | 'hazar
   geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
   if (hazard) geometry.setAttribute('hazard', new Float32BufferAttribute(vertices.map((v) => hazard(v.point)), 1))
   if (belt) geometry.setAttribute('belt', new Float32BufferAttribute(beltAttribute(belt, vertices.map((v) => v.point)), 4))
+  if (flight) geometry.setAttribute('shade', new Float32BufferAttribute(bakeShade(vertices, surface, flight.core, flight.floats), 4))
   geometry.setIndex(quads.flatMap(([a, b, c, d]) => [a, b, c, a, c, d]))
   geometry.computeBoundingSphere()
   return geometry

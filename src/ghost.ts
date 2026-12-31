@@ -119,7 +119,7 @@ export class Ghost {
 }
 
 /** Las mismas mallas en otra escena, con otro material. */
-class Copies {
+export class Copies {
   readonly scene = new Scene()
   readonly material: ShaderMaterial | MeshBasicMaterial
   private readonly pairs: { source: Mesh; copy: Mesh }[]

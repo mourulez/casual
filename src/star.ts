@@ -3,10 +3,12 @@ import type { BufferGeometry, MeshBasicMaterial } from 'three'
 
 const Y = new Vector3(0, 1, 0)
 /** Altura a la que flota sobre la superficie. */
-const HEIGHT = 0.3
+export const HEIGHT = 0.3
 /** Altura sobre el suelo, encima de la cabeza del robot, a la que acaba al recogerla. */
 const OVERHEAD = 1.05
 const COLLECT_TIME = 0.75
+/** Del centro a la punta. */
+export const STAR_RADIUS = 0.18
 
 /** Estrella que flota y gira; al recogerla vuela sobre el robot y desaparece. */
 export class Star {

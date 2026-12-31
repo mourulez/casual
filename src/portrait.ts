@@ -5,7 +5,7 @@ import { Robot } from './robot.ts'
 import type { Face } from './screen.ts'
 import type { Surface } from './surface.ts'
 
-export type PortraitKind = 'pause' | 'lost' | 'dead' | 'shocked'
+export type PortraitKind = 'pause' | 'lost' | 'dead' | 'shocked' | 'landed'
 
 /** Suelo plano para posar. */
 const floor: Surface = {
@@ -13,7 +13,7 @@ const floor: Surface = {
   project: (p) => ({ point: new Vector3(p.x, 0, p.z), normal: new Vector3(0, 1, 0) }),
 }
 const FRONT = new Vector3(0.12, 0, 1).normalize()
-const FACES: Record<PortraitKind, Face> = { pause: 'bars', lost: 'crosses', dead: 'skulls', shocked: 'skulls' }
+const FACES: Record<PortraitKind, Face> = { pause: 'bars', lost: 'crosses', dead: 'skulls', shocked: 'skulls', landed: 'eyes' }
 
 /** Primer plano del robot, vivo, para la zona de ilustración de la caja. Tiene su propio lienzo 3D. */
 export class Portrait {
@@ -65,7 +65,7 @@ export class Portrait {
     const { sway } = this.robot
     // Empieza de frente y va cogiendo amplitud.
     const ease = Math.min(1, t / 0.8)
-    if (this.kind === 'pause') {
+    if (this.kind === 'pause' || this.kind === 'landed') {
       // Curiosea a los lados mientras espera.
       sway.set(Math.sin(t * 1.3) * 0.12, Math.sin(t * 0.9) * 0.38, Math.sin(t * 0.7) * 0.07)
     } else if (this.kind === 'lost') {

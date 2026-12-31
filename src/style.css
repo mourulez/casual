@@ -118,6 +118,10 @@ body.dark::after { opacity: 0.5; }
 #stars, #portrait { display: none; }
 .card:not([data-kind='won'] *) #portrait { display: block; object-fit: contain; }
 
+/* El nivel de prueba no tiene estrellas: posa el robot. */
+#panel.landed #stars { display: none; }
+#panel.landed #portrait { display: block; object-fit: contain; }
+
 /* Rayos que giran detrás de las estrellas. */
 [data-kind='won'] .art::before { content: ''; position: absolute; left: 50%; top: 50%; width: 520px; height: 520px; margin: -260px; background: repeating-conic-gradient(#fff3 0 15deg, #fff0 15deg 30deg); animation: spin 24s linear infinite; }
 [data-kind='won'] #stars { display: flex; align-items: center; justify-content: center; }

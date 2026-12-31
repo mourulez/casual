@@ -11,6 +11,15 @@ Juego 3D de una sola pantalla para móvil. Un robot de cuatro patas camina por t
 - **La cinta verde** lleva al robot hacia donde van sus olas: si está parado, viaja sin gastar batería; si camina, su velocidad se suma a favor y se resta en contra, así que cada tramo gasta menos o más. De lado no hace nada. Si cubre media forma como un glaseado, gira de una pieza: más despacio cuanto más cerca del centro. El camino más corto no la tiene en cuenta.
 - **Te subes** a una plataforma tocándola. Espera un momento en cada parada; si el robot llega tarde, se queda en el borde y hay que volver a tocarla. Mientras te lleva no gasta batería. Si el robot camina por donde va a parar, uno espera al otro. Para bajar, toca un punto de la forma: el robot sale en la siguiente parada.
 
+## Prueba de vuelo
+
+Hay cinco niveles de prueba que no están en el listado ni cuentan para el progreso: `#planetoide`, un planeta redondo con una C y una caja abierta por un lado, hechas de piezas sueltas (`pieces`), en el que la vista rodea lo justo para que nada tape al robot (`flight.grip.nooks` y `follow` en `src/main.ts`); `#techo`, una C por la que el robot sube andando hasta quedar boca abajo (`flight.grip`: los pies se agarran a todo, la forma no gira con él; dejando pulsado se suelta del techo o salta desde la pared, y volando se agarra a las paredes, con holgura en la inclinación: `WALL` en `src/game.ts`); `#cubo`, con escalones de todo tipo y dos plataformas a las que hay que volar (a la alta, solo desde la baja); `#esfera`, el mismo recorrido sobre un planeta redondo, y `#vuelo`, un planeta partido por un mar de lava. Se definen en `trials` (`src/level.ts`).
+
+- **Desliza el dedo** y el robot camina hacia ese lado; el planeta gira bajo él para que no se mueva del sitio. Es un pad invisible: donde apoyas es el centro, cuanto más te apartas más corre, y sigue hasta que sueltas. Aquí no se toca para caminar.
+- **Deja pulsado** y salen micromotores de las pezuñas: el robot sube hasta un tope, contado desde donde despegó, y se queda ahí hasta que sueltes o se agote la batería. Con el mismo dedo lo diriges mientras tanto. Si sueltas y vuelves a pulsar enseguida, despega en carrera.
+- En el aire, el pad lo mueve igual y a la misma velocidad. Su sombra cae siempre recta: marca dónde va a caer.
+- Volver a dejar pulsado en el aire da otro empujón. La batería es el combustible: vuelve a llenarse al pisar suelo.
+
 ## Niveles y estrellas
 
 El listado se abre desde la pausa y desde cualquier final. Son 50 niveles. Cada cinco niveles cambia el color, que es también el del fondo al jugarlos (`colorOf` en `src/progress.ts`).
@@ -56,6 +65,7 @@ Con `#reset` se borra el progreso guardado en ese navegador y se empieza por el 
 - `src/rind.ts`: los colores de corteza de sandía del nivel 4.
 - `src/surface.ts`, `src/mesh.ts` y `src/path.ts`: las formas, su malla y el camino más corto sobre ellas.
 - `src/game.ts`: las reglas, sin dibujo.
+- `src/flight.ts`, `src/jet.ts` y `src/shade.ts`: las reglas del vuelo (`flight` en el nivel), los micromotores y el humo, y las sombras, que donde se vuela caen siempre rectas hacia el suelo.
 - `src/robot.ts`: el robot, con pasos e IK calculados por código.
 - `src/screen.ts`: la pantalla led de su cara y todo lo que se dibuja en ella.
 - `src/robot-mesh.ts`: sus piezas ya modeladas. Las genera `npm run robot` (`tools/robot.ts`); solo hace falta tras cambiar su forma.
