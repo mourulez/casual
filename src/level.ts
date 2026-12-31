@@ -343,11 +343,11 @@ const steps = new Sculpture(new Vector3(1.95, 2.6, 1.95), either(
     // Delante, listones bajos que cruzan de lado a lado.
     ...onSide(xAxis, 1, riser(0, -0.62, [0.95, 0.1], 0.09), riser(0, -0.12, [0.95, 0.1], 0.14), riser(0, 0.38, [0.95, 0.1], 0.2)),
     // A la derecha, bloques sueltos de alturas distintas.
-    ...onSide(zAxis, -1, riser(-0.55, 0.5, [0.27, 0.27], 0.15), riser(0.15, 0.5, [0.27, 0.27], 0.3), riser(-0.2, -0.2, [0.27, 0.27], 0.22), riser(0.5, -0.3, [0.27, 0.27], 0.4), riser(-0.1, -0.8, [0.4, 0.18], 0.1)),
+    ...onSide(zAxis, -1, riser(-0.55, 0.5, [0.27, 0.27], 0.15), riser(0.15, 0.5, [0.27, 0.27], 0.22), riser(-0.2, -0.2, [0.27, 0.27], 0.18), riser(0.5, -0.3, [0.27, 0.27], 0.28), riser(-0.1, -0.8, [0.4, 0.18], 0.1)),
     // A la izquierda, una pirámide de dos pisos.
     ...onSide(zAxis, 1, riser(0, 0, [0.85, 0.85], 0.2), riser(0, 0, [0.45, 0.45], 0.42)),
-    // Detrás, un solo escalón alto que ocupa media cara.
-    ...onSide(xAxis, -1, riser(0, 0.45, [0.95, 0.5], 0.45)),
+    // Detrás, un solo escalón que ocupa media cara.
+    ...onSide(xAxis, -1, riser(0, 0.45, [0.95, 0.5], 0.28)),
   ),
   place(FLOAT.center, block(FLOAT.half, 0.13)),
 ))

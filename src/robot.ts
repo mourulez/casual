@@ -2,6 +2,7 @@ import {
   BufferAttribute, BufferGeometry, Color, Euler, Group, MathUtils, Matrix4, Mesh, MeshStandardMaterial, Quaternion, Vector3,
 } from 'three'
 import type { Object3D } from 'three'
+import { below } from './flight.ts'
 import { Jet } from './jet.ts'
 import type { Level } from './level.ts'
 import { meshes } from './robot-mesh.ts'
@@ -58,6 +59,10 @@ const FLIGHT_TIME = 0.9
 const JOLT_TIME = 0.5
 const BURST_TIME = 0.8
 
+/** Lo que un pie busca apoyo hacia arriba y hacia abajo. */
+const FOOT_SEARCH = 0.42
+/** Puntos del suelo con los que decide cómo inclinarse. */
+const STANCE = 8
 /** Lo que se agacha al encender los motores y al aterrizar. */
 const CROUCH = 0.68
 /** En el aire las patas cuelgan sueltas: lo que se abren y lo que bajan los pies. */
@@ -132,6 +137,11 @@ export class Robot {
   surface: Surface
   /** En el aire, la gravedad tira hacia aquí. */
   private readonly core: Surface
+  /** Mantiene el cuerpo a la altura media de los pies en vez de seguir cada canto. */
+  private readonly steady: boolean
+  /** Altura media del corro de los pies respecto al punto que pisa, y la que ya ha tomado el cuerpo. */
+  private midLevel = 0
+  private level = 0
   private readonly hazard: Level['hazard']
   private readonly body = new Group()
   private readonly screen = new Screen()
@@ -165,6 +175,7 @@ export class Robot {
   constructor({ surface, hazard, flight }: Pick<Level, 'surface' | 'hazard' | 'flight'>) {
     this.surface = surface
     this.core = flight?.core ?? surface
+    this.steady = Boolean(flight)
     this.hazard = hazard
     const paint = paintMaterial()
     this.skin = [paint, this.screen.material]
@@ -220,6 +231,7 @@ export class Robot {
     this.float = 0
     this.thrusting = this.airborne = false
     this.lifted = this.thrust = 0
+    this.midLevel = this.level = 0
     this.brace = 1
     this.falling = Infinity
     this.drift.set(0, 0, 0)
@@ -277,13 +289,32 @@ export class Robot {
 
     // Mira un poco por delante para inclinarse a tiempo al entrar en un rincón o cruzar una arista.
     const ahead = this.position.clone().addScaledVector(this.velocity, LOOK_AHEAD)
-    this.up.lerp((this.airborne ? this.core : this.surface).project(ahead).normal, 1 - Math.exp(-14 * dt)).normalize()
+    this.up.lerp(this.uprightAt(ahead), 1 - Math.exp(-(this.steady ? 10 : 14) * dt)).normalize()
     this.turn(dt, look)
     this.updateFlight(dt)
     if (!this.airborne) this.updateSteps(dt)
     this.poseBody(dt)
     this.poseFace(dt)
     for (const leg of this.legs) this.poseLeg(leg)
+  }
+
+  /** Hacia dónde queda su espalda en un punto. */
+  private uprightAt(p: Vector3): Vector3 {
+    if (this.airborne) return this.core.project(p).normal
+    const { point, normal } = this.surface.project(p)
+    if (!this.steady) return normal
+    // La perpendicular al corro de puntos donde caen los pies: un escalón lo inclina un poco, no lo tumba contra la pared.
+    const side = new Vector3().crossVectors(this.up, this.heading).normalize()
+    const ring = Array.from({ length: STANCE }, (_, i) => {
+      const angle = (i / STANCE) * Math.PI * 2
+      const at = point.clone().addScaledVector(this.heading, Math.cos(angle) * FOOT_REACH).addScaledVector(side, Math.sin(angle) * FOOT_REACH)
+      return this.surface.project(at).point.sub(point)
+    })
+    const middle = ring.reduce((sum, at) => sum.add(at), new Vector3()).divideScalar(STANCE)
+    this.midLevel = MathUtils.clamp(middle.dot(this.up), -0.2, 0.2)
+    const plane = new Vector3()
+    ring.forEach((at, i) => plane.add(at.clone().cross(ring[(i + 1) % STANCE])))
+    return plane.lengthSq() > 1e-6 && plane.dot(this.up) > 0 ? plane.normalize() : normal
   }
 
   /** Lo que toca ver en la pantalla. */
@@ -380,7 +411,7 @@ export class Robot {
   private home(leg: Leg): Vector3 {
     const offset = leg.side.clone().multiplyScalar(FOOT_REACH).applyMatrix4(this.frame())
     const center = this.position.clone().addScaledVector(this.velocity, 0.12)
-    const reach = (scale: number) => this.surface.project(center.clone().addScaledVector(offset, scale)).point
+    const reach = (scale: number) => this.foothold(center.clone().addScaledVector(offset, scale))
     let foot = reach(1)
     if (!this.hazard || this.doomed) return foot
     // Junto a una zona de muerte encoge la pata para no pisarla.
@@ -430,6 +461,15 @@ export class Robot {
     hang.addScaledVector(swing, dt)
   }
 
+  /** Dónde pisar cerca de un punto. Con el paso firme busca el rellano de debajo, no la pared de un escalón. */
+  private foothold(p: Vector3): Vector3 {
+    if (this.steady) {
+      const { point, normal } = below(this.surface, p.clone().addScaledVector(this.up, FOOT_SEARCH), this.up)
+      if (normal.dot(this.up) > 0.6 && Math.abs(point.clone().sub(p).dot(this.up)) < FOOT_SEARCH) return point
+    }
+    return this.surface.project(p).point
+  }
+
   private updateSteps(dt: number) {
     for (const leg of this.legs) {
       if (leg.step >= 1) continue
@@ -450,6 +490,7 @@ export class Robot {
 
   private poseBody(dt: number) {
     const crouch = this.thrusting && !this.airborne
+    this.level += ((this.airborne ? 0 : this.midLevel * 0.7) - this.level) * (1 - Math.exp(-10 * dt))
     const target = this.mood === 'asleep' ? SLEEP_HEIGHT : BODY_HEIGHT * (crouch ? CROUCH : 1)
     this.height += (target - this.height) * (1 - Math.exp(-(crouch ? 32 : this.lifted > 0.01 ? 9 : 5) * dt))
     const speed = this.velocity.length() * (1 - this.lifted)
@@ -458,7 +499,7 @@ export class Robot {
     if (this.mood === 'happy') bob += Math.abs(Math.sin(this.time * 7)) * 0.09
     this.float += (Number(this.wading && this.mood !== 'asleep') - this.float) * (1 - Math.exp(-3 * dt))
     bob += this.float * (0.03 + Math.sin(this.time * 1.9) * 0.025)
-    const at = this.position.clone().addScaledVector(this.up, this.height + bob)
+    const at = this.position.clone().addScaledVector(this.up, this.height + bob + this.level)
     const clear = at.clone()
     if (this.mood !== 'asleep') keepClear(this.surface, clear, BODY_CLEARANCE)
     // En un rincón cerrado la salida cambia de lado de golpe: se suaviza para que el cuerpo no tiemble.

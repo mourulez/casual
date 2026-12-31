@@ -363,12 +363,12 @@ function update(dt: number) {
     announced = false
   }
 
-  // Caminando mira hacia donde va; quieto, se gira hacia la cámara.
+  // Caminando mira hacia donde va; quieto, se gira hacia la cámara, salvo donde se mueve girando la forma: ahí se queda como estaba.
   const flown = game.position.clone().sub(before)
   const look = game.ahead
     ? game.ahead.clone().sub(game.position)
-    : game.flight && flown.projectOnPlane(game.ground.normal).length() > 0.25 * dt
-    ? flown
+    : game.flight
+    ? flown.projectOnPlane(game.ground.normal).length() > 0.25 * dt ? flown : new Vector3()
     : world.object.worldToLocal(camera.position.clone()).sub(game.position)
   robot.surface = game.footing
   robot.carry(game.carried)
