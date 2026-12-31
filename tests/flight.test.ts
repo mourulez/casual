@@ -4,7 +4,7 @@ import { Quaternion, Vector3 } from 'three'
 import { CEILING } from '../src/flight.ts'
 import { signedDistance } from '../src/surface.ts'
 import { BATTERY, Game } from '../src/game.ts'
-import { flightTest, levels, stepsTest } from '../src/level.ts'
+import { ballTest, flightTest, levels, stepsTest } from '../src/level.ts'
 import type { Level } from '../src/level.ts'
 import { block, either, place, Sculpture } from '../src/sculpt.ts'
 
@@ -97,10 +97,10 @@ function march(game: Game, heading: Vector3, speed = 1.2): Vector3 {
   return ahead.applyQuaternion(turn)
 }
 
-test('en el cubo sube y baja cualquier escalón andando, sin atascarse', () => {
-  const { surface, start } = stepsTest
+for (const [name, level] of [['el cubo', stepsTest], ['la esfera', ballTest]] as const) test(`en ${name} sube y baja cualquier escalón andando, sin atascarse`, () => {
+  const { surface, start } = level
   for (let i = 0; i < 12; i++) {
-    const game = new Game(stepsTest)
+    const game = new Game(level)
     let heading = new Vector3(Math.cos((i * Math.PI) / 6), 0, Math.sin((i * Math.PI) / 6))
     let covered = 0
     let highest = 0
@@ -154,7 +154,7 @@ test('subiendo desde debajo de la plataforma da con la cabeza y no la atraviesa'
 })
 
 test('mientras se mantiene pulsado sigue en lo más alto aunque se mueva la forma, hasta soltar o agotar la batería', () => {
-  for (const level of [flightTest, stepsTest]) {
+  for (const level of [flightTest, stepsTest, ballTest]) {
     const game = new Game(level)
     const flight = game.flight!
     game.thrust(true)
@@ -223,4 +223,32 @@ test('no atraviesa ni remonta un obstáculo más alto que su tope', () => {
     assert.ok(signedDistance(surface, game.position) > -0.01, 'se mete dentro')
     assert.ok(signedDistance(core, game.position) < CEILING + 0.15, 'lo remonta')
   })
+})
+
+/** Despega desde `from`, vuela hasta quedar encima de `to`, suelta y espera a que caiga. Devuelve si acaba en `to`. */
+function jump(level: Level, from: Vector3, to: Vector3): boolean {
+  const game = new Game(level)
+  game.position.copy(from)
+  run(game, 0.1)
+  game.thrust(true)
+  run(game, 1)
+  for (let i = 0; i < 600 && game.flight!.active; i++) {
+    const over = to.clone().sub(game.position).projectOnPlane(game.up)
+    if (over.length() > 0.05) march(game, over, 0.8)
+    if (over.length() < 0.15) game.thrust(false)
+    game.update(DT)
+  }
+  return game.position.distanceTo(to) < 0.4 && Math.abs(signedDistance(level.flight!.core, game.position) - signedDistance(level.flight!.core, to)) < 0.05
+}
+
+for (const [name, level] of [['el cubo', stepsTest], ['la esfera', ballTest]] as const) test(`en ${name}, a la plataforma alta solo se llega desde la baja`, () => {
+  const [low, high] = level.stars
+  assert.ok(jump(level, level.start, low), 'del suelo a la baja')
+  assert.ok(jump(level, low, high), 'de la baja a la alta')
+  assert.ok(!jump(level, level.start, high), 'del suelo a la alta')
+  // Lo más alto del suelo es la cima de la escalera.
+  const step = level.flight!.core.project(new Vector3(-1, 2.1, -1.15))
+  const stair = level.surface.project(step.point.addScaledVector(step.normal, 0.54)).point
+  assert.ok(signedDistance(level.flight!.core, stair) > 0.5)
+  assert.ok(!jump(level, stair, high), 'de la escalera a la alta')
 })

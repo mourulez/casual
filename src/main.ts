@@ -60,6 +60,9 @@ const FLIGHT_VIEW = new Vector3(0, Math.sin(0.72), Math.cos(0.72))
 const FLIGHT_TOP = 3.8
 /** Lo que se ve a los lados: una plataforma alta puede salirse, porque el robot está siempre en el centro. */
 const FLIGHT_WIDE = 2.1
+/** Lo que ocupa el robot por encima de sus pies, y lo cerca que puede quedar del borde de arriba, en píxeles. */
+const HEAD_ROOM = 0.8
+const HEAD_MARGIN = 24
 const GROUND_HINT = $('#hint').innerHTML
 const FLIGHT_HINT = 'Arrastra el planeta para que el robot camine.<br />Deja pulsado para despegar y sigue arrastrando para volar.'
 let levelIndex = levelFromAddress()
@@ -304,7 +307,7 @@ function restart() {
   controls.axis.set(0, 1, 0)
   const zoom = game.level.flight?.zoom ?? 1
   controls.pace = 1 / zoom
-  const reach = SHADOW_REACH * zoom
+  const reach = Math.max(SHADOW_REACH * zoom, world.radius)
   Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 3, far: 15 })
   sun.shadow.camera.updateProjectionMatrix()
   if (game.flight) {
@@ -451,8 +454,24 @@ function resize() {
   const top = FLIGHT_TOP + FLIGHT_WIDE * (zoom - 1)
   const radius = game.flight ? Math.max(wide, (top * size) / 2 / (center - margin)) : world.radius
   camera.position.z = (radius + VIEW_MARGIN) / Math.sin(angle)
-  camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight / 2 - center, innerWidth, innerHeight)
-  camera.updateProjectionMatrix()
+  middle = center
+  frame()
+}
+
+/** Altura de la pantalla donde queda el centro de la forma. */
+let middle = 0
+
+/** Coloca la vista. Volando muy alto, la forma baja lo justo para que el robot no se salga por arriba. */
+function frame() {
+  const place = (y: number) => {
+    camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight / 2 - y, innerWidth, innerHeight)
+    camera.updateProjectionMatrix()
+  }
+  place(middle)
+  if (!game.flight) return
+  const head = pivot.localToWorld(game.position.clone().addScaledVector(game.up, HEAD_ROOM)).project(camera)
+  const over = HEAD_MARGIN - ((1 - head.y) / 2) * innerHeight
+  if (over > 0) place(middle + over)
 }
 
 addEventListener('resize', resize)
@@ -514,6 +533,7 @@ renderer.setAnimationLoop((now) => {
   if (dt <= 0 || menu.isOpen) return
   if (!paused) update(dt)
   if (!$('#panel').hidden && ($('#panel').dataset.kind !== 'won' || trial)) portrait.update(dt)
+  if (game.flight) frame()
   ghost.prepare(renderer, camera)
   renderer.render(scene, camera)
 })

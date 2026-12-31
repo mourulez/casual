@@ -13,7 +13,7 @@ Juego 3D de una sola pantalla para móvil. Un robot de cuatro patas camina por t
 
 ## Prueba de vuelo
 
-Hay dos niveles de prueba que no están en el listado ni cuentan para el progreso: `#cubo`, con escalones de todo tipo y una plataforma a la que hay que volar, y `#vuelo`, un planeta partido por un mar de lava. Se definen en `trials` (`src/level.ts`).
+Hay tres niveles de prueba que no están en el listado ni cuentan para el progreso: `#cubo`, con escalones de todo tipo y dos plataformas a las que hay que volar (a la alta, solo desde la baja); `#esfera`, el mismo recorrido sobre un planeta redondo, y `#vuelo`, un planeta partido por un mar de lava. Se definen en `trials` (`src/level.ts`).
 
 - **Arrastra** y el planeta gira bajo el robot, que camina por él sin moverse del sitio. Aquí no se toca para caminar.
 - **Deja pulsado** y salen micromotores de las pezuñas: el robot sube hasta un tope, contado desde donde despegó, y se queda ahí hasta que sueltes o se agote la batería. Con el mismo dedo puedes mover la forma mientras tanto.
