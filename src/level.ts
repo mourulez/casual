@@ -15,6 +15,23 @@ import type { Surface } from './surface.ts'
 import { depthAt } from './water.ts'
 import type { Volume } from './water.ts'
 
+/** Hueco con techo, para que la cámara sepa por dónde se ve al robot cuando está dentro. */
+export interface Nook {
+  /** Cómo está girado respecto a uno puesto en lo alto del planeta. */
+  turn: Quaternion
+  /** Lo que ocupa, en sus ejes; `y` es la altura sobre el planeta. */
+  room: Box3
+  /** Desde dónde se ve bien, también en sus ejes, y cuántos radianes puede apartarse la cámara de ahí. */
+  open: Vector3[]
+  slack: number
+}
+
+export interface Grip {
+  /** Si la hay, el robot no sale de esta caja y la forma no gira con él: solo se inclina. */
+  bounds?: Box3
+  nooks?: Nook[]
+}
+
 export interface Level {
   /** Por donde se puede caminar. */
   surface: Surface
@@ -49,8 +66,8 @@ export interface Level {
     floats?: Surface
     /** Cuántas veces más lejos se pone la cámara, para que quepa un mapa más grande. */
     zoom?: number
-    /** Los pies se agarran a paredes y techos: anda por ellos sin que la forma gire, y dejando pulsado se suelta. No sale de esta caja. */
-    grip?: Box3
+    /** Los pies se agarran a paredes y techos: anda por ellos, y dejando pulsado se suelta. */
+    grip?: Grip
   }
   /** Lo fina que es la malla de la forma; si no se dice, la de siempre. */
   cell?: number
@@ -440,12 +457,51 @@ export const ceilingTest: Level = {
   start: on(cave, 1.1, GROUND, 0.3),
   goal: on(cave, -0.9, 1.7, 0),
   stars: [on(cave, 0.3, GROUND + ROOM.height, 0.1), on(cave, -2, 0.2, 0)],
-  flight: { core: new Floor(GROUND), floats: new Sculpture(cave.half, hook), grip: new Box3(new Vector3(-2.45, -9, -0.75), new Vector3(2.45, 9, 0.8)) },
+  flight: { core: new Floor(GROUND), floats: new Sculpture(cave.half, hook), grip: { bounds: new Box3(new Vector3(-2.45, -9, -0.75), new Vector3(2.45, 9, 0.8)) } },
   view: [0, 0],
 }
 
+/** Un planetoide entero por el que andar, con la C en lo alto y, lejos, una caja a la que le falta un lado. */
+const WORLD = 3
+const ROOF = { height: 1.8, thickness: 0.62 }
+const roundWorld = new RoundedBox(new Vector3(WORLD, WORLD, WORLD), WORLD)
+/** De pie en lo alto del planeta: ocupa `half` a cada lado, y por dentro queda hueco `room`. El techo sigue la curva del suelo. */
+const shelter = (half: [number, number], room: Field) => rounded(
+  0.3,
+  rounded(0.3, place(new Vector3(0, 5.5, 0), block(new Vector3(half[0], 4, half[1]), 0.3)), ball(new Vector3(), WORLD + ROOF.height + ROOF.thickness)),
+  invert(rounded(0.5, room, ball(new Vector3(), WORLD + ROOF.height))),
+)
+const arch = shelter([1.5, 1.05], place(new Vector3(-0.9 + 9, 0, 0), block(new Vector3(9, 9, 9), 0.5)))
+const boxTurn = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), new Vector3(0.3, -0.55, 0.8).normalize())
+  .multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), Math.PI))
+const crate = place(new Vector3(), shelter([1.7, 1.35], place(new Vector3(0, 0, -0.8 + 9), block(new Vector3(1.15, 9, 9), 0.5))), boxTurn)
+const roundPlanet = new Sculpture(new Vector3(4, 5.7, 5.7), joined(0.5, filled(roundWorld), arch, crate))
+const inBox = (x: number, height: number, z: number) => {
+  const { point } = roundPlanet.project(new Vector3(x, Math.sqrt(Math.max(0, (WORLD + height) ** 2 - x * x - z * z)), z).applyQuaternion(boxTurn))
+  return point
+}
+export const planetoidTest: Level = {
+  surface: roundPlanet,
+  start: on(roundPlanet, 2.75, 1.2, 0),
+  goal: inBox(0, ROOF.height + ROOF.thickness, 0),
+  stars: [on(roundPlanet, 0.4, WORLD + ROOF.height, 0), inBox(0, ROOF.height, 0.3), on(roundPlanet, -2.4, -0.6, -2)],
+  flight: {
+    core: roundWorld,
+    floats: new Sculpture(roundPlanet.half, either(arch, crate)),
+    zoom: 1.6,
+    grip: {
+      nooks: [
+        { turn: new Quaternion(), room: new Box3(new Vector3(-0.9, 0, -1.05), new Vector3(1.5, ROOF.height, 1.05)), open: [new Vector3(0, 0, 1), new Vector3(0, 0, -1)], slack: 0.8 },
+        { turn: boxTurn, room: new Box3(new Vector3(-1.15, 0, -0.8), new Vector3(1.15, ROOF.height, 1.35)), open: [new Vector3(0, 0, 1)], slack: 0.6 },
+      ],
+    },
+  },
+  cell: 0.074,
+  view: [0.6, -Math.PI / 2],
+}
+
 /** Niveles de prueba, fuera del listado: se abren con su nombre en la dirección, como `#cubo`. */
-export const trials: Record<string, Level> = { techo: ceilingTest, cubo: stepsTest, esfera: ballTest, vuelo: flightTest }
+export const trials: Record<string, Level> = { planetoide: planetoidTest, techo: ceilingTest, cubo: stepsTest, esfera: ballTest, vuelo: flightTest }
 
 /** El progreso se guarda por número de nivel. Si cambia el orden no se convierte: se borra con `#reset`. */
 export const levels: Level[] = [

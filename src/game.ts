@@ -193,14 +193,15 @@ export class Game {
       const altitude = signedDistance(core, this.position)
       const { point, normal } = core.project(this.position.clone().add(step))
       this.position.copy(point).addScaledVector(normal, altitude)
-      this.level.flight!.grip?.clampPoint(this.position, this.position)
+      this.level.flight!.grip?.bounds?.clampPoint(this.position, this.position)
       return
     }
     // El paso se da a lo largo de lo que pisa: contra la pared de un escalón, hacia arriba.
     const { surface } = this.level
-    if (this.level.flight!.grip) {
+    const { grip } = this.level.flight!
+    if (grip) {
       const next = surface.project(step.add(this.position)).point
-      this.position.copy(surface.project(this.level.flight!.grip.clampPoint(next, next)).point)
+      this.position.copy(grip.bounds ? surface.project(grip.bounds.clampPoint(next, next)).point : next)
       return
     }
     const { normal } = surface.project(this.position)

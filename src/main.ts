@@ -9,10 +9,11 @@ import type { Phase } from './game.ts'
 import { Ghost } from './ghost.ts'
 import { Silhouette } from './shade.ts'
 import { levels, trials } from './level.ts'
+import type { Grip } from './level.ts'
 import { Menu } from './menu.ts'
 import { Portrait } from './portrait.ts'
 import { colorOf, gateOf, groupOf, Progress } from './progress.ts'
-import { Robot } from './robot.ts'
+import { BODY_HEIGHT, Robot } from './robot.ts'
 import { World } from './world.ts'
 import type { Target } from './world.ts'
 
@@ -64,6 +65,7 @@ const HEAD_ROOM = 0.8
 const HEAD_MARGIN = 24
 /** Donde el robot se agarra a todo la forma no gira con él: solo se inclina esto, lo justo para ver de frente lo que pisa. */
 const GRIP_TILT = 0.42
+const TO_CAMERA = new Vector3(0, 0, 1)
 /** Lo que se ve a los lados en esos niveles. */
 const GRIP_WIDE = 2.95
 const GROUND_HINT = $('#hint').innerHTML
@@ -312,6 +314,8 @@ function restart() {
   // Donde se vuela, las sombras no son de esta luz: caen rectas hacia el suelo.
   sun.castShadow = !game.flight
   if (game.flight) {
+    elevation = HEIGHTS.open
+    course = null
     face(1)
   }
   $('#hint').innerHTML = game.clings ? GRIP_HINT : trial ? FLIGHT_HINT : GROUND_HINT
@@ -404,7 +408,12 @@ function update(dt: number) {
 
 /** Gira a la vez la forma y el robot para dejarlo en su sitio de la pantalla: no cambia dónde está, solo cómo se ve. */
 function face(ease: number) {
-  if (game.clings) {
+  const grip = game.level.flight?.grip
+  if (grip && !grip.bounds) {
+    follow(grip, ease)
+    return
+  }
+  if (grip) {
     // Del suelo al techo pasa por la vista de frente, sin que nada se ponga del revés.
     const { up } = game
     const wanted = new Quaternion().setFromAxisAngle(up.clone().cross(new Vector3(0, 0, 1)).normalize(), Math.min(GRIP_TILT, up.angleTo(new Vector3(0, 0, 1))))
@@ -431,10 +440,13 @@ function gripHeading(x: number, y: number): Vector3 {
   const finger = new Vector2(x, -y)
   if (finger.length() < 1e-3) return new Vector3()
   finger.normalize()
+  const { gravity } = game
+  const lean = up.dot(gravity)
   // En un rincón cuenta como si ya estuviera en el suelo o en el techo.
-  const face = Math.abs(up.y) > 0.35 ? new Vector3(0, Math.sign(up.y), 0) : new Vector3(Math.sign(up.x), 0, 0)
+  const flat = Math.abs(lean) > 0.35 ? gravity.multiplyScalar(Math.sign(lean)) : up.clone().projectOnPlane(gravity).normalize()
   const direct = () => new Vector3(finger.x, finger.y, 0)
-    .applyQuaternion(new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), face)).projectOnPlane(up).normalize()
+    .applyQuaternion(new Quaternion().setFromUnitVectors(TO_CAMERA, flat.applyQuaternion(pivot.quaternion)))
+    .applyQuaternion(pivot.quaternion.clone().invert()).projectOnPlane(up).normalize()
   if (!course || course.touch !== controls.touches || Math.abs(course.finger.angleTo(finger)) > NEW_COURSE) {
     course = { finger, last: finger, touch: controls.touches, up, heading: direct() }
   } else if (course.up.angleTo(up) < SAME_FACE) {
@@ -445,6 +457,61 @@ function gripHeading(x: number, y: number): Vector3 {
     course.heading.projectOnPlane(up).normalize().applyAxisAngle(up, turned)
   }
   return course.heading.clone()
+}
+
+/** Desde cuánto por encima del horizonte se ve al robot, en radianes, según lo que pise: al aire libre, bajo techado, en una pared y colgado. */
+const HEIGHTS = { open: Math.PI / 2 - 0.72, inside: 0.32, wall: 0.05, hung: -0.42 }
+/** Lo que puede apartarse la cámara del frente de una pared por la que anda. */
+const WALL_SLACK = 0.9
+/** A qué distancia de un hueco empieza a prepararse la vista. */
+const NOOK_NEAR = 1.5
+let elevation = HEIGHTS.open
+
+/**
+ * La cámara de un planeta con paredes y techos. Como siempre, el robot se queda en su sitio y gira el planeta; además sube
+ * o baja para ver lo que pisa, y si algo lo taparía rodea lo justo. Todo con calma: nunca hay un cambio de golpe.
+ */
+function follow({ nooks = [] }: Grip, ease: number) {
+  const { up, gravity, position } = game
+  let inside = 0
+  let front = up.clone().projectOnPlane(gravity)
+  // En el suelo da igual desde dónde se mire.
+  let slack = MathUtils.lerp(Math.PI, WALL_SLACK, MathUtils.smoothstep(front.length(), 0.35, 0.9))
+  for (const { turn, room, open, slack: free } of nooks) {
+    const body = position.clone().addScaledVector(up, BODY_HEIGHT)
+    const back = turn.clone().invert()
+    const at = body.clone().applyQuaternion(back)
+    at.y = body.length() - game.level.flight!.core.half.y
+    const out = at.clone().sub(room.clampPoint(at, new Vector3()))
+    const distance = out.length()
+    // Por fuera, en el tejado o detrás de una pared, manda lo que pisa.
+    const turned = distance > 0.3 ? up.clone().applyQuaternion(back).dot(out.normalize()) : 0
+    const near = (1 - MathUtils.smoothstep(distance, 0.05, NOOK_NEAR)) * (1 - MathUtils.smoothstep(turned, 0.3, 0.7))
+    if (near <= inside) continue
+    inside = near
+    if (near > 0.3) {
+      // De los sitios desde los que se ve bien, el que quede más cerca de donde ya está.
+      const facing = (side: Vector3) => side.clone().applyQuaternion(turn).applyQuaternion(pivot.quaternion).z
+      front = open.reduce((a, b) => (facing(b) > facing(a) ? b : a)).clone().applyQuaternion(turn)
+      slack = MathUtils.lerp(Math.PI, free, near)
+    }
+  }
+  const lean = up.dot(gravity)
+  const ground = MathUtils.lerp(HEIGHTS.open, HEIGHTS.inside, inside)
+  const wanted = lean > 0 ? MathUtils.lerp(HEIGHTS.wall, ground, lean) : MathUtils.lerp(HEIGHTS.wall, HEIGHTS.hung, -lean)
+  const slow = 1 - (1 - ease) ** 0.36
+  elevation += (wanted - elevation) * slow
+  const axis = new Vector3(0, Math.cos(elevation), Math.sin(elevation))
+  const seen = gravity.applyQuaternion(pivot.quaternion)
+  pivot.quaternion.premultiply(new Quaternion().slerp(new Quaternion().setFromUnitVectors(seen, axis), ease))
+  front.applyQuaternion(pivot.quaternion).projectOnPlane(axis)
+  if (front.lengthSq() > 1e-3) {
+    const camera = TO_CAMERA.clone().projectOnPlane(axis)
+    const away = Math.atan2(front.clone().cross(camera).dot(axis), front.dot(camera))
+    const excess = Math.sign(away) * Math.max(0, Math.abs(away) - slack)
+    pivot.quaternion.premultiply(new Quaternion().setFromAxisAngle(axis, excess * slow))
+  }
+  pivot.quaternion.normalize()
 }
 
 /** Un paso donde el dedo mueve al robot: camina o vuela, la forma gira para que siga en su sitio y los motores echan humo. */
@@ -460,7 +527,7 @@ function fly(dt: number) {
     game.move(heading, Math.hypot(x, y) * dt)
   }
   game.update(dt)
-  if (game.phase === 'playing') face(1 - Math.exp(-(game.clings ? 5 : 14) * dt))
+  if (game.phase === 'playing') face(1 - Math.exp(-(still() ? 5 : 14) * dt))
   const { ground } = game
   if (!airborne && flight.airborne) {
     if (flight.thrusting) world.puff(ground, 2.2)
@@ -494,11 +561,14 @@ function resize() {
   const wide = Math.min(world.radius, FLIGHT_WIDE * zoom)
   // El robot sube lo mismo en un mapa grande: arriba solo crece el propio mapa.
   const top = FLIGHT_TOP + FLIGHT_WIDE * (zoom - 1)
-  const radius = game.clings ? GRIP_WIDE : game.flight ? Math.max(wide, (top * size) / 2 / (center - margin)) : world.radius
+  const radius = still() ? GRIP_WIDE : game.flight ? Math.max(wide, (top * size) / 2 / (center - margin)) : world.radius
   camera.position.z = (radius + VIEW_MARGIN) / Math.sin(angle)
   middle = center
   frame()
 }
+
+/** La forma no gira con el robot. */
+const still = () => Boolean(game.level.flight?.grip?.bounds)
 
 /** Altura de la pantalla donde queda el centro de la forma. */
 let middle = 0
@@ -510,9 +580,11 @@ function frame() {
     camera.updateProjectionMatrix()
   }
   place(middle)
-  if (!game.flight || game.clings) return
+  if (!game.flight || still()) return
   const head = pivot.localToWorld(game.position.clone().addScaledVector(game.up, HEAD_ROOM)).project(camera)
-  const over = HEAD_MARGIN - ((1 - head.y) / 2) * innerHeight
+  // Agarrado a un techo pasa mucho rato arriba: que no quede pegado al borde.
+  const margin = game.clings ? Math.max(HEAD_MARGIN, innerHeight * 0.13) : HEAD_MARGIN
+  const over = margin - ((1 - head.y) / 2) * innerHeight
   if (over > 0) place(middle + over)
 }
 

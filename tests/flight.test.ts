@@ -5,7 +5,7 @@ import { CEILING } from '../src/flight.ts'
 import { PAD_SPEED } from '../src/controls.ts'
 import { signedDistance } from '../src/surface.ts'
 import { BATTERY, Game } from '../src/game.ts'
-import { ballTest, ceilingTest, flightTest, levels, stepsTest } from '../src/level.ts'
+import { ballTest, ceilingTest, flightTest, levels, planetoidTest, stepsTest } from '../src/level.ts'
 import type { Level } from '../src/level.ts'
 import { block, either, place, Sculpture } from '../src/sculpt.ts'
 
@@ -312,7 +312,7 @@ test('volando hasta el techo se agarra a él y se queda aunque se suelte el dedo
 })
 
 test('donde se agarra a todo no se sale de la forma, vaya hacia donde vaya', () => {
-  const { grip } = ceilingTest.flight!
+  const grip = ceilingTest.flight!.grip!.bounds
   for (let i = 0; i < 12; i++) {
     const game = new Game({ ...ceilingTest, goal: new Vector3(0, 99, 0) })
     let heading = new Vector3(Math.cos((i * Math.PI) / 6), 0, Math.sin((i * Math.PI) / 6))
@@ -322,5 +322,34 @@ test('donde se agarra a todo no se sale de la forma, vaya hacia donde vaya', () 
       assert.ok(grip!.distanceToPoint(game.position) < 0.02, `se sale: ${game.position.toArray()}`)
       assert.ok(game.position.distanceTo(before) < 0.1, 'da un salto')
     })
+  }
+})
+
+test('en el planetoide se anda por todo sin saltos, y se llega al techo de la C y de la caja', () => {
+  const free: Level = { ...planetoidTest, goal: new Vector3(0, 99, 0) }
+  for (let i = 0; i < 16; i++) {
+    const game = new Game(free)
+    let heading = new Vector3(Math.cos((i * Math.PI) / 8), 0, Math.sin((i * Math.PI) / 8))
+    run(game, 14, () => {
+      const before = game.position.clone()
+      heading = march(game, heading)
+      assert.ok(game.position.distanceTo(before) < 0.1, `da un salto en la dirección ${i}`)
+      assert.ok(Math.abs(signedDistance(free.surface, game.position)) < 1e-3)
+    })
+  }
+  for (const star of planetoidTest.stars.slice(0, 2)) {
+    // Desde justo debajo, despega y se agarra.
+    const game = new Game(free)
+    const { core } = free.flight!
+    game.position.copy(core.project(star).point)
+    game.thrust(true)
+    run(game, 1.2)
+    game.thrust(false)
+    run(game, 0.5)
+    assert.ok(game.up.dot(game.gravity) < -0.9)
+    assert.ok(game.position.distanceTo(star) < 0.3)
+    game.thrust(true)
+    run(game, 2)
+    assert.ok(game.up.dot(game.gravity) > 0.9 && !game.flight!.airborne)
   }
 })
