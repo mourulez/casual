@@ -17,7 +17,7 @@ Hay tres niveles de prueba que no están en el listado ni cuentan para el progre
 
 - **Desliza el dedo** y el planeta gira hacia ese lado bajo el robot, que camina por él sin moverse del sitio. Es un pad invisible: donde apoyas es el centro, cuanto más te apartas más corre, y sigue hasta que sueltas. Aquí no se toca para caminar.
 - **Deja pulsado** y salen micromotores de las pezuñas: el robot sube hasta un tope, contado desde donde despegó, y se queda ahí hasta que sueltes o se agote la batería. Con el mismo dedo lo diriges mientras tanto. Si sueltas y vuelves a pulsar enseguida, despega en carrera.
-- En el aire, el pad lo mueve igual, más deprisa, mientras planea. Su sombra cae siempre recta: marca dónde va a caer.
+- En el aire, el pad lo mueve igual y a la misma velocidad. Su sombra cae siempre recta: marca dónde va a caer.
 - Volver a dejar pulsado en el aire da otro empujón. La batería es el combustible: vuelve a llenarse al pisar suelo.
 
 ## Niveles y estrellas

@@ -8,15 +8,19 @@ const HOLD_TIME = 170
 const BOOST_TIME = 100
 /** Lo que puede temblar el dedo sin que cuente como moverse. */
 const STILL = 3
+/** Velocidad del robot con el pad a tope: la misma andando que volando, esté donde esté. */
+export const PAD_SPEED = 2.4
 /**
- * Cuando girar la forma mueve al robot, el dedo es un pad invisible: donde se apoya es el centro, y hacia donde se
- * aparta gira la forma, tanto más deprisa cuanto más lejos, sin pasar de `speed`, y sigue mientras no se suelte.
- * `ease` es lo que tarda en hacer caso y `friction`, lo que frena al soltar: en el aire tiene más inercia.
+ * Donde el dedo mueve al robot es un pad invisible: donde se apoya es el centro, y la forma pasa bajo el robot hacia
+ * donde se aparta, tanto más deprisa cuanto más lejos, y sigue mientras no se suelte. `friction` es lo que frena al
+ * soltar: en el aire tiene más inercia.
  */
 const DRIVES = {
-  walk: { speed: 1.35, ease: 12, friction: 6, hold: HOLD_TIME },
-  fly: { speed: 2.1, ease: 6, friction: 1.7, hold: BOOST_TIME },
+  walk: { friction: 6, hold: HOLD_TIME },
+  fly: { friction: 2.5, hold: BOOST_TIME },
 }
+/** Lo que tarda en hacer caso. */
+const EASE = 10
 /** Radio del pad, en píxeles. Si el dedo se va más lejos arrastra el centro: así cambiar de sentido es inmediato. */
 const PAD = 60
 /** Cerca del centro no hace nada. */
@@ -29,21 +33,18 @@ const Y = new Vector3(0, 1, 0)
 /** Arrastrar gira el objeto (con inercia); un toque corto avisa con su posición en pantalla. */
 export class Controls {
   private readonly target: Object3D
+  /** Giro por segundo, o lo que corre la forma bajo el robot donde el dedo lo mueve a él. */
   private readonly spin = { x: 0, y: 0 }
   private pointer: number | null = null
   private dragging = false
   private pressed = 0
   /** Cómo se mueve el robot al girar la forma; nada si solo se gira la vista. Entonces tampoco se puede dejar pulsado. */
   drive: keyof typeof DRIVES | null = null
-  /** En un mapa más grande, girar lo mismo es andar más: cuánto hay que frenarlo para que el robot no corra más de la cuenta. */
-  pace = 1
-  /** Eje del giro al arrastrar de lado. */
-  readonly axis = Y.clone()
   private holding = false
   /** Centro del pad y lo que el dedo se aparta de él. */
   private readonly center = new Vector2()
   private readonly push = new Vector2()
-  /** Giro que llevaba al soltar, y cuándo fue. */
+  /** Velocidad que llevaba al soltar, y cuándo fue. */
   private run = { x: 0, y: 0, time: -Infinity }
   private readonly onHold: (on: boolean) => void
 
@@ -120,8 +121,8 @@ export class Controls {
     }
     if (this.pointer !== null && !drive) return
     if (drive && this.pointer !== null && (this.dragging || !this.holding)) {
-      const wanted = this.dragging ? this.wanted(drive.speed) : this.run
-      const ease = 1 - Math.exp(-drive.ease * dt)
+      const wanted = this.dragging ? this.wanted() : this.run
+      const ease = 1 - Math.exp(-EASE * dt)
       this.spin.x += (wanted.x - this.spin.x) * ease
       this.spin.y += (wanted.y - this.spin.y) * ease
     } else {
@@ -129,13 +130,18 @@ export class Controls {
       this.spin.x *= friction
       this.spin.y *= friction
     }
-    this.rotate(this.spin.x * dt, this.spin.y * dt)
+    if (!drive) this.rotate(this.spin.x * dt, this.spin.y * dt)
   }
 
-  /** Giro que pide el pad: la forma va hacia donde el dedo, como al arrastrarla. */
-  private wanted(speed: number): Vector2 {
+  /** Velocidad a la que tiene que pasar la forma bajo el robot, hacia la derecha y hacia abajo de la pantalla. */
+  get flow(): { x: number; y: number } {
+    return this.spin
+  }
+
+  /** Velocidad que pide el pad. */
+  private wanted(): Vector2 {
     const push = Math.max(0, this.push.length() - PAD_REST) / (PAD - PAD_REST)
-    return this.push.clone().setLength(push * speed * (this.drive === 'walk' ? this.pace : 1))
+    return this.push.clone().setLength(push * PAD_SPEED)
   }
 
   stop() {
@@ -153,7 +159,7 @@ export class Controls {
 
   private rotate(yaw: number, pitch: number) {
     this.target.quaternion
-      .premultiply(new Quaternion().setFromAxisAngle(this.axis, yaw))
+      .premultiply(new Quaternion().setFromAxisAngle(Y, yaw))
       .premultiply(new Quaternion().setFromAxisAngle(X, pitch))
       .normalize()
   }

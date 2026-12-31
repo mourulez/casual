@@ -355,7 +355,9 @@ const ballGround: Ground = {
     return (p, gradient) => (p.dot(out) < BALL - 0.8 ? Infinity : body(p, gradient))
   },
   over: (x, z, height) => {
-    const out = outward(x, z)
+    // Con la altura las cosas se separan: se juntan para que volar de una a otra sea tan largo como en el cubo.
+    const closer = SIDE / (BALL + height)
+    const out = outward(x * closer, z * closer)
     return { at: out.clone().multiplyScalar(BALL + height), turn: upright(out) }
   },
 }

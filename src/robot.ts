@@ -261,12 +261,6 @@ export class Robot {
     }
   }
 
-  /** La forma gira bajo él, que sigue mirando adonde miraba. */
-  roam(turn: Quaternion) {
-    this.up.applyQuaternion(turn)
-    this.heading.applyQuaternion(turn)
-  }
-
   /** Amortigua el golpe con las patas. */
   land() {
     this.height = BODY_HEIGHT * CROUCH

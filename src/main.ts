@@ -115,7 +115,6 @@ function pickPending(x: number, y: number, reach: number): Target | undefined {
 }
 
 /** Giro de la forma en el fotograma anterior. */
-const lastTurn = new Quaternion()
 let shown: Phase = 'playing'
 /** Ya ha salido la caja del final. */
 let announced = false
@@ -307,18 +306,13 @@ function restart() {
   pivot.rotation.set(...game.level.view, 0)
   controls.stop()
   controls.drive = null
-  controls.axis.set(0, 1, 0)
   const zoom = game.level.flight?.zoom ?? 1
-  controls.pace = 1 / zoom
   const reach = Math.max(SHADOW_REACH * zoom, world.radius)
   Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 3, far: 15 })
   sun.shadow.camera.updateProjectionMatrix()
   if (game.flight) {
-    // De lado, el suelo que pisa pasa recto bajo él, sin hacerlo pivotar.
-    controls.axis.set(0, FLIGHT_VIEW.z, -FLIGHT_VIEW.y)
     face(1)
   }
-  lastTurn.copy(pivot.quaternion)
   $('#hint').innerHTML = trial ? FLIGHT_HINT : GROUND_HINT
   document.body.classList.remove('dark')
   setPaused(false)
@@ -410,17 +404,18 @@ function face(ease: number) {
   pivot.quaternion.premultiply(new Quaternion().slerp(turn, ease)).normalize()
 }
 
-/** Un paso donde girar la forma mueve al robot: camina o vuela sobre ella, y los motores echan humo. */
+/** Un paso donde el dedo mueve al robot: camina o vuela, la forma gira para que siga en su sitio y los motores echan humo. */
 function fly(dt: number) {
   const flight = game.flight!
   const { airborne } = flight
   if (game.phase === 'playing') {
-    const turn = pivot.quaternion.clone().invert().multiply(lastTurn)
-    game.roam(turn)
-    robot.roam(turn)
-    face(1 - Math.exp(-8 * dt))
+    // Hacia el lado contrario que la forma: a la derecha de la pantalla es x, y hacia arriba, alejarse por el suelo.
+    const { x, y } = controls.flow
+    const heading = new Vector3(-x, y * FLIGHT_VIEW.z, -y * FLIGHT_VIEW.y)
+    game.move(heading.applyQuaternion(pivot.quaternion.clone().invert()), Math.hypot(x, y) * dt)
   }
   game.update(dt)
+  if (game.phase === 'playing') face(1 - Math.exp(-14 * dt))
   const { ground } = game
   if (!airborne && flight.airborne) {
     world.puff(ground, 1.5)
@@ -436,7 +431,6 @@ function fly(dt: number) {
   robot.thrusting = flight.thrusting
   robot.falling = flight.airborne && !flight.thrusting && flight.speed <= 0 ? flight.height : Infinity
   controls.drive = game.phase !== 'playing' ? null : flight.airborne ? 'fly' : 'walk'
-  lastTurn.copy(pivot.quaternion)
 }
 
 function resize() {

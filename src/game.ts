@@ -174,25 +174,26 @@ export class Game {
     this.flight.hold(on)
   }
 
-  /** La forma ha girado bajo el robot, que camina o vuela sin moverse del sitio. `turn`: lo que gira él respecto a la forma. */
-  roam(turn: Quaternion) {
-    if (this.phase !== 'playing' || !this.flight) return
-    const moved = this.position.clone().applyQuaternion(turn)
+  /** Avanza `distance` hacia `heading`, andando o volando. Por el aire va a la misma altura, siguiendo la forma del planeta. */
+  move(heading: Vector3, distance: number) {
+    if (this.phase !== 'playing' || !this.flight || distance < 1e-6) return
+    const { up } = this
+    const step = heading.clone().projectOnPlane(up)
+    if (step.lengthSq() < 1e-8) return
+    step.setLength(distance)
     if (this.flight.airborne) {
-      // Avanza a la misma altura: el planeta no es redondo, y girarlo sin más lo acercaría o lo alejaría.
       const { core } = this.level.flight!
       const altitude = signedDistance(core, this.position)
-      const { point, normal } = core.project(moved)
+      const { point, normal } = core.project(this.position.clone().add(step))
       this.position.copy(point).addScaledVector(normal, altitude)
       return
     }
     // El paso se da a lo largo de lo que pisa: contra la pared de un escalón, hacia arriba.
     const { surface } = this.level
     const { normal } = surface.project(this.position)
-    const step = moved.sub(this.position).applyQuaternion(new Quaternion().setFromUnitVectors(this.position.clone().normalize(), normal))
-    const { point } = surface.project(this.position.clone().add(step))
-    this.position.copy(point)
-    if (step.lengthSq() > 1e-10) this.stepOff(this.flight)
+    step.applyQuaternion(new Quaternion().setFromUnitVectors(up, normal))
+    this.position.copy(surface.project(step.add(this.position)).point)
+    this.stepOff(this.flight)
   }
 
   /** Si se ha asomado a un borde sin nada cerca debajo, se deja caer. */

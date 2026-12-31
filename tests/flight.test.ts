@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Quaternion, Vector3 } from 'three'
 import { CEILING } from '../src/flight.ts'
+import { PAD_SPEED } from '../src/controls.ts'
 import { signedDistance } from '../src/surface.ts'
 import { BATTERY, Game } from '../src/game.ts'
 import { ballTest, flightTest, levels, stepsTest } from '../src/level.ts'
@@ -17,17 +18,16 @@ function run(game: Game, seconds: number, each?: () => void) {
   }
 }
 
-/** Mantiene pulsado un rato y después planea hasta caer, girando la forma para ir hacia `to`. */
-function flyTo(game: Game, to: Vector3, seconds = 1.2) {
+/** Despega, va hacia `to` sin soltar y, cuando está encima, suelta y cae. */
+function flyTo(game: Game, to: Vector3) {
   game.thrust(true)
-  run(game, seconds)
-  game.thrust(false)
-  const steer = () => {
-    const from = game.position.clone().normalize()
-    const turn = new Quaternion().setFromUnitVectors(from, to.clone().normalize())
-    game.roam(new Quaternion().rotateTowards(turn, 1.8 * DT))
+  run(game, 0.2)
+  for (let i = 0; i < 600 && game.flight!.active; i++) {
+    const over = to.clone().sub(game.position).projectOnPlane(game.up)
+    if (over.length() < 0.2 && to.dot(game.position) > 0) game.thrust(false)
+    game.move(over, Math.min(over.length(), PAD_SPEED * DT))
+    game.update(DT)
   }
-  for (let i = 0; i < 600 && game.flight!.airborne; i++) run(game, DT, steer)
 }
 
 test('un toque mantenido apenas un instante da un salto corto', () => {
@@ -53,13 +53,13 @@ test('nunca pasa del techo, y sin batería deja de empujar y planea hasta el sue
   assert.equal(game.battery, BATTERY)
 })
 
-test('girar la forma lo hace caminar pegado al suelo, y tocarla no', () => {
+test('el pad lo hace caminar pegado al suelo, y tocarla no', () => {
   const game = new Game(flightTest)
   game.walkTo(flightTest.goal)
   assert.equal(game.path.length, 0)
-  const step = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), 1.2 * DT)
+  let heading = new Vector3(-1, 0, 0)
   run(game, 0.8, () => {
-    game.roam(step)
+    heading = march(game, heading)
     assert.ok(game.position.distanceTo(flightTest.surface.project(game.position).point) < 1e-6)
   })
   assert.ok(game.position.distanceTo(flightTest.start) > 1)
@@ -79,8 +79,8 @@ test('caer en la lava mata, y caminar hasta la bandera también', () => {
   flyTo(flown, lava)
   assert.equal(flown.phase, 'dead')
   const walked = new Game(flightTest)
-  const down = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), 1.2 * DT)
-  run(walked, 2, () => walked.roam(down))
+  let heading = new Vector3(0, 0, 1)
+  run(walked, 2, () => (heading = march(walked, heading)))
   assert.equal(walked.phase, 'dead')
 })
 
@@ -88,13 +88,12 @@ test('en los niveles del listado no se vuela', () => {
   assert.ok(levels.every((level) => !level.flight))
 })
 
-/** Arrastra siempre en la misma dirección de la pantalla. Devuelve hacia dónde va ahora. */
-function march(game: Game, heading: Vector3, speed = 1.2): Vector3 {
-  const out = game.position.clone().normalize()
-  const ahead = heading.clone().projectOnPlane(out).normalize()
-  const turn = new Quaternion().setFromAxisAngle(out.cross(ahead), speed * DT)
-  game.roam(turn)
-  return ahead.applyQuaternion(turn)
+/** Empuja el pad siempre hacia el mismo lado. Devuelve hacia dónde va ahora. */
+function march(game: Game, heading: Vector3, speed = PAD_SPEED): Vector3 {
+  const { up } = game
+  const ahead = heading.clone().projectOnPlane(up).normalize()
+  game.move(ahead, speed * DT)
+  return ahead.applyQuaternion(new Quaternion().setFromUnitVectors(up, game.up))
 }
 
 for (const [name, level] of [['el cubo', stepsTest], ['la esfera', ballTest]] as const) test(`en ${name} sube y baja cualquier escalón andando, sin atascarse`, () => {
@@ -126,7 +125,7 @@ test('a la plataforma se llega volando, no andando por debajo, y al salirse de e
   run(game, 0.9)
   const over = () => new Vector3(star.x - game.position.x, 0, star.z - game.position.z)
   for (let i = 0; i < 400 && game.flight!.airborne; i++) {
-    if (over().length() > 0.05) march(game, over(), 0.8)
+    if (over().length() > 0.05) march(game, over(), 1.8)
     if (over().length() < 0.4) game.thrust(false)
     game.update(DT)
   }
@@ -183,7 +182,7 @@ test('mientras se mantiene pulsado sigue en lo más alto aunque se mueva la form
 function hoverTo(game: Game, to: Vector3, seconds = 4): number {
   run(game, seconds, () => {
     const over = new Vector3(to.x - game.position.x, 0, to.z - game.position.z)
-    if (over.length() > 0.04) march(game, over, 0.8)
+    if (over.length() > 0.04) march(game, over, 1.8)
     game.battery = BATTERY
   })
   return signedDistance(game.level.flight!.core, game.position)
@@ -218,7 +217,7 @@ test('no atraviesa ni remonta un obstáculo más alto que su tope', () => {
   game.thrust(true)
   hoverTo(game, level.start, 1.5)
   run(game, 4, () => {
-    march(game, new Vector3(0, 0, -1), 1.5)
+    march(game, new Vector3(0, 0, -1))
     game.battery = BATTERY
     assert.ok(signedDistance(surface, game.position) > -0.01, 'se mete dentro')
     assert.ok(signedDistance(core, game.position) < CEILING + 0.15, 'lo remonta')
@@ -234,7 +233,7 @@ function jump(level: Level, from: Vector3, to: Vector3): boolean {
   run(game, 1)
   for (let i = 0; i < 600 && game.flight!.active; i++) {
     const over = to.clone().sub(game.position).projectOnPlane(game.up)
-    if (over.length() > 0.05) march(game, over, 0.8)
+    if (over.length() > 0.05) march(game, over, 1.8)
     if (over.length() < 0.15) game.thrust(false)
     game.update(DT)
   }
@@ -251,4 +250,26 @@ for (const [name, level] of [['el cubo', stepsTest], ['la esfera', ballTest]] as
   const stair = level.surface.project(step.point.addScaledVector(step.normal, 0.54)).point
   assert.ok(signedDistance(level.flight!.core, stair) > 0.5)
   assert.ok(!jump(level, stair, high), 'de la escalera a la alta')
+})
+
+test('va igual de deprisa andando, volando bajo o alto, y al doblar una arista', () => {
+  for (const { flight, start } of [stepsTest, ballTest]) {
+    // Sin obstáculos: solo el planeta.
+    const { core } = flight!
+    const level: Level = { ...stepsTest, surface: core, flight: { core }, start: core.project(start).point, stars: [], goal: new Vector3(0, 99, 0) }
+    for (const altitude of [0, 0.6, 1.8, 4]) {
+      const game = new Game(level)
+      let heading = new Vector3(1, 0, 0.35)
+      if (altitude) {
+        game.flight!.airborne = true
+        game.position.addScaledVector(game.up, altitude)
+      }
+      for (let i = 0; i < 400; i++) {
+        const before = game.position.clone()
+        heading = march(game, heading)
+        const speed = game.position.distanceTo(before) / DT
+        assert.ok(Math.abs(speed / PAD_SPEED - 1) < 0.02, `a ${altitude} va a ${speed}`)
+      }
+    }
+  }
 })
