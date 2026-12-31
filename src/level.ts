@@ -406,8 +406,8 @@ const [xAxis, zAxis] = [new Vector3(1, 0, 0), new Vector3(0, 0, 1)]
  * suelo; a la segunda, solo despegando desde la primera: ni desde lo alto de la escalera alcanza.
  */
 const FLOATS = [
-  { x: 0.9, z: -0.85, half: 0.62, top: 1.4 },
-  { x: -1, z: 0.95, half: 0.5, top: 3.2 },
+  { x: 0.9, z: -0.85, half: 0.62, top: 1.6 },
+  { x: -1, z: 0.95, half: 0.5, top: 3.5 },
 ]
 const FLOAT_THICKNESS = 0.3
 
@@ -418,7 +418,7 @@ function course({ core, riser, over }: Ground): Level {
     return place(at, block(new Vector3(half, FLOAT_THICKNESS / 2, half), 0.13), turn)
   })
   const reach = core.half.y
-  const surface = new Sculpture(new Vector3(reach + 0.6, reach + 3.35, reach + 0.6), either(
+  const surface = new Sculpture(new Vector3(reach + 0.6, reach + 3.65, reach + 0.6), either(
     joined(
       0.09,
       filled(core),

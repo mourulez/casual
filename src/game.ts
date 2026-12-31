@@ -5,6 +5,7 @@ import { below, Flight } from './flight.ts'
 import type { Level } from './level.ts'
 import { PathFinder, pathLength, pointAlong } from './path.ts'
 import { join, Platform } from './platform.ts'
+import { HEIGHT as STAR_HEIGHT, STAR_RADIUS } from './star.ts'
 import { signedDistance } from './surface.ts'
 import type { Surface, SurfacePoint } from './surface.ts'
 import { depthAt } from './water.ts'
@@ -21,6 +22,8 @@ const SNAP = 0.6
 const REACH = 0.45
 /** Las estrellas que están en la línea del rayo hay que ir a cogerlas: desde aquí, encendido, ya lo alcanza. */
 const REACH_IN_BEAM = 0.15
+/** En los niveles de vuelo, la esfera que envuelve al robot: coge las estrellas que toca. */
+const ROBOT_RADIUS = 0.5
 /** Las patas delanteras tocan una zona de muerte antes que el cuerpo. */
 const FEET = 0.32
 const HAZARD_STEP = 0.03
@@ -302,6 +305,7 @@ export class Game {
     if (this.phase !== 'playing') return
     if (this.flight) {
       this.fly(this.flight, dt)
+      this.touchStars()
       return
     }
     if (this.platform) this.updatePlatform(this.platform, dt)
@@ -345,7 +349,6 @@ export class Game {
     // Andando y al aterrizar cuenta lo mismo.
     if (hazard && hazard(this.position) > SHORE) this.finish('dead')
     else if (this.near(goal, this.position, REACH)) this.finish('won')
-    else this.collect()
   }
 
   /** Si el recorrido del rayo, encendido o no, pasa por donde estaría el cuerpo sobre un punto de la forma. */
@@ -478,6 +481,15 @@ export class Game {
       this.aboard = true
       this.crossing = { path: [this.position.clone(), platform.position.clone()], leaving: false }
     }
+  }
+
+  /** Choque de dos esferas, la del robot y la de la estrella: da igual cómo se mueva o con qué parte la toque. */
+  private touchStars() {
+    const body = this.position.clone().addScaledVector(this.up, BODY_HEIGHT)
+    this.level.stars.forEach((star, i) => {
+      const { point, normal } = this.level.surface.project(star)
+      if (body.distanceTo(point.addScaledVector(normal, STAR_HEIGHT)) < ROBOT_RADIUS + STAR_RADIUS) this.taken[i] = true
+    })
   }
 
   private collect() {
