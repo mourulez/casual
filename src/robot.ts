@@ -70,7 +70,7 @@ const HANG = { reach: 0.72, drop: 1.56 }
 /** Cada pata es un péndulo flojo: se queda atrás al arrancar, se balancea al frenar y la arrastra el aire. Cada diagonal, a su ritmo. */
 const LOOSE = { stiffness: [52, 78], damping: 3.4, drag: 0.1, most: 0.24 }
 /** Al ir a tocar suelo se tensan y vuelven a la postura de pie: empiezan a la primera altura y están listas en la segunda. */
-const BRACE = { stiffness: 150, damping: 19, from: 0.52, ready: 0.24 }
+const BRACE = { stiffness: 260, damping: 26, from: 0.85, ready: 0.42 }
 /** Lo que alcanza la pata sin quedar recta. */
 const LEG_REACH = (THIGH + SHIN) * 0.985
 /** Sitio que necesita la tobera entre el pie y el suelo. */
@@ -425,7 +425,7 @@ export class Robot {
     const brace = this.airborne ? 1 - MathUtils.smoothstep(this.falling, BRACE.ready, BRACE.from) : 1
     this.brace += (brace - this.brace) * (1 - Math.exp(-14 * dt))
     for (const leg of this.legs) {
-      leg.jet?.update(dt, this.airborne || this.thrusting, this.thrusting ? 1 : 0.42)
+      leg.jet?.update(dt, this.airborne || this.thrusting, this.thrusting ? 1 : 0)
       if (!this.airborne) {
         if (this.lifted < 0.01) {
           leg.hang.copy(this.standing(leg))

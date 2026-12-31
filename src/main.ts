@@ -55,7 +55,7 @@ const TRIAL_SKY = '#8fc3ea'
 /** Donde girar la forma mueve al robot, él se queda aquí: de frente y algo de perfil, para apreciar la altura. */
 const FLIGHT_VIEW = new Vector3(0, Math.sin(0.72), Math.cos(0.72))
 /** Hasta dónde llega el robot en lo alto del vuelo, medido desde el centro de la pantalla. */
-const FLIGHT_TOP = 3.2
+const FLIGHT_TOP = 3.8
 /** Lo que se ve a los lados: una plataforma alta puede salirse, porque el robot está siempre en el centro. */
 const FLIGHT_WIDE = 2.1
 const GROUND_HINT = $('#hint').innerHTML

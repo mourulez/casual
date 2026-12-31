@@ -5,18 +5,18 @@ import type { Surface, SurfacePoint } from './surface.ts'
 /** Lo que tardan los micromotores en salir de las pezuñas antes de levantar al robot. */
 const WARM_UP = 0.06
 /** Aunque se suelte enseguida, empujan esto: el despegue más corto ya es un salto. */
-const MIN_BURN = 0.13
-const THRUST = 16
-const RISE = 3
+const MIN_BURN = 0.1
+const THRUST = 26
+const RISE = 4.4
 /** A esta altura los motores ya solo lo sostienen. */
-export const CEILING = 1.35
+export const CEILING = 1.8
 /** Por encima del planeta, sin contar lo que tenga encima, tampoco pasa de aquí. */
-const HIGHEST = 2.15
-const GRAVITY = 4.5
+const HIGHEST = 2.6
+const GRAVITY = 7
 /** Al soltar mientras sube frena así de rápido: la altura depende de cuánto se mantiene pulsado. */
-const BRAKE = 12
-/** Planeando cae siempre así de despacio. */
-const GLIDE = 0.5
+const BRAKE = 18
+/** Planeando no cae más deprisa que esto. */
+const GLIDE = 1.15
 /** Batería por segundo con los motores a tope, y la que recupera por segundo al pisar suelo. */
 const BURN = 3.2
 const REFILL = 5
