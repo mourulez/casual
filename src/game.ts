@@ -1,6 +1,8 @@
 import { Vector3 } from 'three'
+import type { Quaternion } from 'three'
 import { Beam } from './beam.ts'
 import { BELT_SPEED, onBelt } from './belt.ts'
+import { Flight } from './flight.ts'
 import type { Level } from './level.ts'
 import { PathFinder, pathLength, pointAlong } from './path.ts'
 import { join, Platform } from './platform.ts'
@@ -22,6 +24,8 @@ const REACH_IN_BEAM = 0.15
 /** Las patas delanteras tocan una zona de muerte antes que el cuerpo. */
 const FEET = 0.32
 const HAZARD_STEP = 0.03
+/** Al aterrizar en la orilla de una zona de muerte se perdona esto. */
+const SHORE = 0.06
 /** Altura del centro del cuerpo del robot y hueco que necesita alrededor. */
 const BODY_HEIGHT = 0.39
 const BODY_GAP = 0.32
@@ -59,6 +63,8 @@ export class Game {
   recharged = false
   readonly platform?: Platform
   readonly beam?: Beam
+  /** Solo en los niveles en los que se puede volar. */
+  readonly flight?: Flight
   /** Va sobre la plataforma, o está subiendo o bajando de ella. */
   aboard = false
   /** Lo que la plataforma o la cinta han movido al robot en la última actualización. */
@@ -81,6 +87,7 @@ export class Game {
     this.capacity = capacity
     this.finder = new PathFinder(level.surface, level.beam?.posts)
     if (level.beam) this.beam = new Beam(level.beam)
+    if (level.flight) this.flight = new Flight()
     this.reaches = level.stars.map((star) => (this.beam && this.touchesBeam(this.beam, star) ? REACH_IN_BEAM : REACH))
     if (level.platform) {
       this.platform = new Platform(level.platform)
@@ -141,6 +148,7 @@ export class Game {
     this.grip = 0
     this.platform?.reset()
     this.beam?.reset()
+    this.flight?.reset()
     this.aboard = false
     this.boarding = false
     this.crossing = null
@@ -158,8 +166,20 @@ export class Game {
     this.beam?.rest()
   }
 
+  /** El dedo sigue puesto, o se ha levantado: enciende o apaga los micromotores. */
+  thrust(on: boolean) {
+    if (!this.flight || (on && this.phase !== 'playing')) return
+    this.flight.hold(on)
+    if (on) this.setPath([], false)
+  }
+
+  /** La forma ha girado bajo el robot, que en el aire no va con ella. `turn`: lo que gira él respecto a la forma. */
+  hover(turn: Quaternion) {
+    if (this.phase === 'playing' && this.flight?.airborne) this.position.applyQuaternion(turn)
+  }
+
   walkTo(target: Vector3) {
-    if (this.phase !== 'playing') return
+    if (this.phase !== 'playing' || this.flight?.active) return
     const pending = [this.level.goal, ...this.level.stars.filter((_, i) => !this.taken[i])]
     const snap = pending
       .filter((p) => this.near(p, target, SNAP))
@@ -196,11 +216,26 @@ export class Game {
     // Sin batería, la cinta lo sigue llevando, pero ya no recoge nada.
     if (this.phase === 'lost' && !this.aboard) this.drift(dt)
     if (this.phase !== 'playing') return
+    if (this.flight) {
+      this.fly(this.flight, dt)
+      if (this.phase !== 'playing' || this.flight.active) return
+    }
     if (this.platform) this.updatePlatform(this.platform, dt)
     if (this.crossing) this.cross(dt)
     else if (!this.aboard && this.path.length) this.walk(dt)
     else if (!this.aboard && this.drift(dt)) this.arrive()
     if (this.phase === 'playing' && this.beam && this.inBeam(this.beam)) this.finish('shocked')
+  }
+
+  private fly(flight: Flight, dt: number) {
+    const { surface, hazard, goal } = this.level
+    const wasAirborne = flight.airborne
+    this.battery = flight.update(dt, this.position, surface.project(this.position), this.battery, this.capacity)
+    if (!wasAirborne || flight.airborne) return
+    this.speed = 0
+    if (hazard && hazard(this.position) > SHORE) this.finish('dead')
+    else if (this.near(goal, this.position, REACH)) this.finish('won')
+    else this.collect()
   }
 
   /** Si el recorrido del rayo, encendido o no, pasa por donde estaría el cuerpo sobre un punto de la forma. */
@@ -378,7 +413,8 @@ export class Game {
   /** El robot ha girado sobre sí mismo. Caminando no cuenta aparte: ya lo cubre la distancia, y así el tramo en rojo es exacto. */
   turn(angle: number) {
     // Sobre la cinta tampoco: gira porque la forma lo pasea, no porque lo pida nadie.
-    if (this.phase !== 'playing' || this.ahead || this.drifting) return
+    // Donde se vuela, la batería vuelve sola al pisar suelo.
+    if (this.phase !== 'playing' || this.ahead || this.drifting || this.flight) return
     this.battery = Math.max(0, this.battery - Math.abs(angle) * TURN_COST)
     if (this.battery <= 1e-6) this.finish('lost')
   }

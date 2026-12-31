@@ -4,7 +4,7 @@ import { Frosting, RingBelt } from './belt.ts'
 import type { Belt } from './belt.ts'
 import { figures11to25 } from './figures-11-25.ts'
 import { figures26to50 } from './figures-26-50.ts'
-import { blend, common, egg as oval, filled, invert, rod, rounded, Sculpture, slab } from './sculpt.ts'
+import { ball, blend, common, egg as oval, filled, invert, rod, rounded, Sculpture, slab } from './sculpt.ts'
 import { MAGMA_SWELL } from './magma.ts'
 import { PLATFORM_SIZE, summit } from './platform.ts'
 import type { PlatformRoute } from './platform.ts'
@@ -40,6 +40,8 @@ export interface Level {
   beam?: BeamSetup
   /** Cinta transportadora: suma su velocidad a la del robot, también cuando está parado. */
   belt?: Belt
+  /** El robot puede despegar al dejar pulsado y planear mientras se gira la forma. La batería se recupera al pisar suelo. */
+  flight?: boolean
   /** Giro inicial de la forma (inclinación y rumbo). */
   view: [number, number]
 }
@@ -273,6 +275,34 @@ const level10: Level = {
   // turnan: primero la de la estrella y luego la de enfrente.
   beam: { posts: [donut.at(125, 180), donut.at(305, 180)], arcs: [halfRing(125)], others: [halfRing(305)] },
   view: [0.75, 0],
+}
+
+// Un planeta con lomas suaves, partido en dos por un mar de lava que ondula: solo se cruza volando.
+const PLANET = 1.6
+const hill = (x: number, y: number, z: number, reach: number, radius: number) => ball(new Vector3(x, y, z).setLength(reach), radius)
+const planet = new Sculpture(new Vector3(2.05, 2.05, 2.05), blend(
+  0.12,
+  ball(new Vector3(), PLANET),
+  hill(-0.8, 1, -0.5, 1.1, 0.72),
+  hill(0.9, 0.8, -0.6, 1.15, 0.6),
+  hill(0.9, -0.9, 0.5, 1.15, 0.65),
+  hill(-0.6, -1, -0.7, 1.1, 0.7),
+))
+
+/** Nivel de prueba, fuera del listado: se abre con `#vuelo`. Sin estrellas ni enemigos, para probar el despegue y el planeo. */
+export const flightTest: Level = {
+  surface: planet,
+  start: on(planet, 0, 1.45, 0.8),
+  goal: on(planet, -0.35, -1.5, 0.5),
+  stars: [],
+  hazard: (p) => {
+    const heading = Math.atan2(p.x, p.z)
+    const latitude = Math.asin(p.y / p.length())
+    const shore = 0.36 + 0.07 * Math.sin(3 * heading + 0.6)
+    return (shore - Math.abs(latitude + 0.12 - 0.12 * Math.sin(2 * heading))) * PLANET
+  },
+  flight: true,
+  view: [0.45, 0],
 }
 
 /** El progreso se guarda por número de nivel. Si cambia el orden no se convierte: se borra con `#reset`. */

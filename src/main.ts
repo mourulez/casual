@@ -7,7 +7,7 @@ import { Controls } from './controls.ts'
 import { Game } from './game.ts'
 import type { Phase } from './game.ts'
 import { Ghost } from './ghost.ts'
-import { levels } from './level.ts'
+import { flightTest, levels } from './level.ts'
 import { Menu } from './menu.ts'
 import { Portrait } from './portrait.ts'
 import { colorOf, gateOf, groupOf, Progress } from './progress.ts'
@@ -49,6 +49,15 @@ scene.add(pivot)
 const progress = new Progress(browserStorage())
 /** Con `#debug` se puede entrar a todos los niveles desde el listado. Lo demás funciona como siempre. */
 let debug = false
+/** Con `#vuelo` se juega el nivel de prueba del vuelo, que no está en el listado ni cuenta para el progreso. */
+let trial = false
+const TRIAL_SKY = '#8fc3ea'
+/** Mientras vuela, la vista se acomoda para verlo de frente y algo de perfil: así se aprecia la altura. */
+const FLIGHT_VIEW = new Vector3(0, Math.sin(0.72), Math.cos(0.72))
+/** Hasta dónde llega el robot en lo alto del vuelo, medido desde el centro de la pantalla. */
+const FLIGHT_TOP = 3.2
+const GROUND_HINT = $('#hint').innerHTML
+const FLIGHT_HINT = 'Deja pulsado para despegar.<br />En el aire, arrastra para girar el planeta y elegir dónde caer.'
 let levelIndex = levelFromAddress()
 let { game, world, robot, ghost } = build()
 
@@ -71,7 +80,11 @@ const controls = new Controls(renderer.domElement, pivot, (x, y) => {
   else game.walkTo(target)
   if (game.path.length) world.showPath(game.path, game.hazardAhead)
   else world.hidePath()
-  $('#hint').classList.add('off')
+  if (!trial) $('#hint').classList.add('off')
+}, (on) => {
+  if (on && (game.phase !== 'playing' || paused)) return
+  game.thrust(on)
+  if (on) world.hidePath()
 })
 
 const solids = () => world.solids
@@ -93,6 +106,8 @@ function pickPending(x: number, y: number, reach: number): Target | undefined {
   return best
 }
 
+/** Giro de la forma en el fotograma anterior. */
+const lastTurn = new Quaternion()
 let shown: Phase = 'playing'
 /** Ya ha salido la caja del final. */
 let announced = false
@@ -108,6 +123,7 @@ function levelFromAddress() {
     // Se quita de la dirección: recargar después no debe borrar otra vez.
     history.replaceState(null, '', '#1')
   }
+  trial = location.hash === '#vuelo'
   const [, flag, number] = /^#(debug)?\/?(\d*)$/.exec(location.hash) ?? []
   debug = Boolean(flag)
   const index = Number(number) - 1
@@ -126,8 +142,8 @@ function browserStorage() {
 }
 
 function build() {
-  const level = levels[levelIndex]
-  document.body.style.setProperty('--sky', colorOf(levelIndex))
+  const level = trial ? flightTest : levels[levelIndex]
+  document.body.style.setProperty('--sky', trial ? TRIAL_SKY : colorOf(levelIndex))
   const [game, world, robot] = [new Game(level), new World(level), new Robot(level)]
   const ghost = new Ghost(robot.object, world.solids)
   const parts = { game, world, robot, ghost }
@@ -136,10 +152,16 @@ function build() {
   return parts
 }
 
+/** Del listado siempre se sale a un nivel normal. */
 function openLevel(index: number) {
+  trial = false
+  startLevel(index)
+}
+
+function startLevel(index: number) {
   closeMenu()
   levelIndex = index
-  history.replaceState(null, '', `#${debug ? 'debug/' : ''}${index + 1}`)
+  history.replaceState(null, '', trial ? '#vuelo' : `#${debug ? 'debug/' : ''}${index + 1}`)
   world.dispose()
   ghost.dispose()
   ;({ game, world, robot, ghost } = build())
@@ -162,15 +184,15 @@ function openPanel(kind: PanelKind) {
   panel.classList.remove('closing')
   for (const element of [$('.card'), $('#panel-title')]) element.classList.remove('hit')
   const won = kind === 'won'
-  $('#panel h1').textContent = { pause: 'Pausa', won: '¡Nivel superado!', lost: '¡Sin batería!', dead: '¡Achicharrado!', shocked: '¡Electrocutado!' }[kind]
+  $('#panel h1').textContent = { pause: 'Pausa', won: trial ? '¡Aterrizaje perfecto!' : '¡Nivel superado!', lost: '¡Sin batería!', dead: '¡Achicharrado!', shocked: '¡Electrocutado!' }[kind]
   const advice = {
-    dead: 'La lava mata. Si se enciende al marcar el camino, toca otro sitio antes de que llegue.',
+    dead: trial ? 'Has caído en la lava. El aro marca dónde vas a aterrizar.' : 'La lava mata. Si se enciende al marcar el camino, toca otro sitio antes de que llegue.',
     shocked: 'El rayo va y viene. Espera cerca y cruza en cuanto se apague.',
   }
   const destroyed = kind === 'dead' || kind === 'shocked'
   const ahead = levelIndex + 1
-  const nextOpen = canOpen(ahead)
-  const note = destroyed ? advice[kind] : won && !nextOpen ? whyClosed(ahead) : ''
+  const nextOpen = !trial && canOpen(ahead)
+  const note = destroyed ? advice[kind] : won && !nextOpen && !trial ? whyClosed(ahead) : ''
   $('#panel p').textContent = note
   $('#panel p').hidden = !note
   const canRecharge = kind === 'lost' && !game.recharged
@@ -181,7 +203,9 @@ function openPanel(kind: PanelKind) {
   // Un solo botón destacado, que va el primero.
   const main = kind === 'pause' ? 'continue' : canRecharge ? 'recharge' : won && nextOpen ? 'next' : 'retry'
   for (const button of document.querySelectorAll('.body button')) button.classList.toggle('main', button.id === main)
+  panel.classList.toggle('landed', won && trial)
   if (kind !== 'won') portrait.show(kind)
+  else if (trial) portrait.show('landed')
   panel.hidden = false
   if (won) countStars()
   panel.focus({ preventScroll: true })
@@ -240,7 +264,7 @@ function countStars() {
   const end = 0.55 + game.stars * 0.5
   later(end + 0.1, () => {
     if (game.stars === 0) confetti.burst(innerWidth / 2, innerHeight * 0.3, 14)
-    if (game.stars === game.taken.length) {
+    if (game.stars === game.taken.length && !trial) {
       $('#panel-title').textContent = '¡Perfecto!'
       confetti.rain(220)
     }
@@ -270,6 +294,10 @@ function restart() {
   world.reset()
   pivot.rotation.set(...game.level.view, 0)
   controls.stop()
+  controls.heavy = false
+  controls.holdable = Boolean(game.flight)
+  lastTurn.copy(pivot.quaternion)
+  $('#hint').innerHTML = trial ? FLIGHT_HINT : GROUND_HINT
   document.body.classList.remove('dark')
   setPaused(false)
 }
@@ -306,7 +334,9 @@ function updateBattery() {
 function update(dt: number) {
   controls.update(dt)
   const walking = game.path.length > 0
-  game.update(dt)
+  const before = game.position.clone()
+  if (game.flight) fly(dt)
+  else game.update(dt)
   game.taken.forEach((taken, i) => taken && world.take(i))
   if (walking) {
     if (game.path.length) world.trimPath(game.remaining)
@@ -317,7 +347,7 @@ function update(dt: number) {
     robot.mood = shown === 'won' ? 'happy' : shown === 'lost' ? 'asleep' : shown === 'playing' ? 'normal' : shown
     if (shown === 'dead') world.burn()
     if (shown === 'won') {
-      progress.record(levelIndex, game.stars)
+      if (!trial) progress.record(levelIndex, game.stars)
       world.celebrate(game.position)
     } else document.body.classList.add('dark')
     $('#pause').hidden = true
@@ -325,8 +355,11 @@ function update(dt: number) {
   }
 
   // Caminando mira hacia donde va; quieto, se gira hacia la cámara.
+  const flown = game.position.clone().sub(before)
   const look = game.ahead
     ? game.ahead.clone().sub(game.position)
+    : game.flight?.airborne && flown.length() > 0.5 * dt && game.flight.height > 0.1
+    ? flown
     : world.object.worldToLocal(camera.position.clone()).sub(game.position)
   robot.surface = game.footing
   robot.carry(game.carried)
@@ -348,6 +381,37 @@ function update(dt: number) {
   updateBattery()
 }
 
+/** Un paso del vuelo: la forma gira bajo el robot, la vista lo sigue y los motores echan humo. */
+function fly(dt: number) {
+  const flight = game.flight!
+  const { airborne, active } = flight
+  if (airborne && game.phase === 'playing') {
+    const turn = pivot.quaternion.clone().invert().multiply(lastTurn)
+    game.hover(turn)
+    robot.hover(turn)
+    // Gira a la vez la forma y el robot: no cambia dónde está, solo cómo se ve.
+    const seen = game.position.clone().applyQuaternion(pivot.quaternion).normalize()
+    pivot.quaternion.premultiply(new Quaternion().slerp(new Quaternion().setFromUnitVectors(seen, FLIGHT_VIEW), 1 - Math.exp(-3 * dt))).normalize()
+  }
+  game.update(dt)
+  const ground = game.footing.project(game.position)
+  if (!airborne && flight.airborne) {
+    world.puff(ground, 1.5)
+    $('#hint').classList.add('off')
+  }
+  if (airborne && !flight.airborne) {
+    robot.land()
+    world.puff(ground, 0.9)
+  }
+  if (flight.airborne) world.showLanding(ground.point, flight.height)
+  else if (active) world.hideLanding()
+  if (flight.airborne && flight.thrusting) world.exhaust(dt, game.position, ground.normal)
+  robot.airborne = flight.airborne
+  robot.thrusting = flight.thrusting
+  controls.heavy = flight.airborne
+  lastTurn.copy(pivot.quaternion)
+}
+
 function resize() {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
   renderer.setSize(innerWidth, innerHeight, false)
@@ -358,12 +422,16 @@ function resize() {
   const size = Math.min(innerWidth, bottom - margin)
   const center = Math.min(innerHeight / 2, bottom - size / 2)
   const angle = Math.atan((size / innerHeight) * Math.tan(MathUtils.degToRad(camera.fov / 2)))
-  camera.position.z = (world.radius + VIEW_MARGIN) / Math.sin(angle)
+  // Volando sube por encima de la forma: en apaisado hay que alejarse para que no se salga por arriba.
+  const radius = game.flight ? Math.max(world.radius, (FLIGHT_TOP * size) / 2 / (center - margin)) : world.radius
+  camera.position.z = (radius + VIEW_MARGIN) / Math.sin(angle)
   camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight / 2 - center, innerWidth, innerHeight)
   camera.updateProjectionMatrix()
 }
 
 addEventListener('resize', resize)
+// Dejar pulsado es un gesto del juego.
+addEventListener('contextmenu', (e) => e.preventDefault())
 $('#pause').addEventListener('click', () => setPaused(true))
 $('#continue').addEventListener('click', () => setPaused(false))
 $('#retry').addEventListener('click', restart)
@@ -390,7 +458,7 @@ $('#back').addEventListener('click', closeMenu)
 $('#buy').addEventListener('click', buyStar)
 addEventListener('hashchange', () => {
   const choose = choosing()
-  openLevel(levelFromAddress())
+  startLevel(levelFromAddress())
   if (choose) chooseLevel()
 })
 resize()
@@ -414,7 +482,7 @@ renderer.setAnimationLoop((now) => {
   // El listado tapa la escena entera.
   if (dt <= 0 || menu.isOpen) return
   if (!paused) update(dt)
-  if (!$('#panel').hidden && $('#panel').dataset.kind !== 'won') portrait.update(dt)
+  if (!$('#panel').hidden && ($('#panel').dataset.kind !== 'won' || trial)) portrait.update(dt)
   ghost.prepare(renderer, camera)
   renderer.render(scene, camera)
 })

@@ -8,6 +8,8 @@ import type { Beam } from './beam.ts'
 import { beltAttribute, BELT_SPEED, paintBelt } from './belt.ts'
 import { Bolt } from './bolt.ts'
 import { Flag } from './flag.ts'
+import { CEILING } from './flight.ts'
+import { Puffs } from './jet.ts'
 import { lavaLift, Lava, paintGlow } from './lava.ts'
 import type { Level } from './level.ts'
 import { Magma, MAGMA_SWELL } from './magma.ts'
@@ -69,6 +71,11 @@ export class World {
   private readonly goal: Vector3
   private readonly marker: Mesh<BufferGeometry, MeshBasicMaterial>
   private readonly dots = new InstancedMesh(new CircleGeometry(0.026, 16), new MeshBasicMaterial(), MAX_DOTS)
+  private readonly puffs?: Puffs
+  /** Dónde caería el robot: sombra y aro. */
+  private readonly landing?: Mesh<BufferGeometry, MeshBasicMaterial>
+  private readonly shade?: Mesh<BufferGeometry, MeshBasicMaterial>
+  private smoke = 0
   private time = 0
   private shine = 0
   /** Brillo de la lava; lo leen su sombreador y el de la forma. */
@@ -163,6 +170,43 @@ export class World {
     this.marker = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ color: '#ffffff', side: DoubleSide }))
     this.marker.visible = false
     this.object.add(this.marker)
+
+    if (level.flight) {
+      this.puffs = new Puffs()
+      this.landing = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ color: '#ffffff', side: DoubleSide }))
+      this.shade = new Mesh(new BufferGeometry(), new MeshBasicMaterial({ color: '#2b3350', side: DoubleSide, transparent: true, opacity: 0.3, depthWrite: false }))
+      this.landing.visible = this.shade.visible = false
+      this.object.add(this.puffs.mesh, this.landing, this.shade)
+    }
+  }
+
+  /** El robot vuela: marca dónde caería. El aro se cierra según baja y se pone rojo sobre la lava. */
+  showLanding(point: Vector3, height: number) {
+    const { landing, shade } = this
+    if (!landing || !shade) return
+    landing.visible = shade.visible = true
+    const radius = 0.24 + 0.2 * Math.min(1, height / CEILING)
+    landing.geometry.dispose()
+    landing.geometry = this.ringGeometry(point, radius, radius + 0.055, 0.02, 1)
+    landing.material.color.set(this.lift(point) > 0 ? this.deadly(point) : '#ffffff')
+    shade.geometry.dispose()
+    shade.geometry = this.ringGeometry(point, 0, radius - 0.02, 0.014, 2)
+  }
+
+  hideLanding() {
+    if (this.landing) this.landing.visible = false
+    if (this.shade) this.shade.visible = false
+  }
+
+  /** Humo a ras de suelo, al despegar o al aterrizar. */
+  puff({ point, normal }: SurfacePoint, strength: number) {
+    this.puffs?.ring(point, normal, 12, strength)
+  }
+
+  /** Humo de los motores mientras empujan. */
+  exhaust(dt: number, feet: Vector3, up: Vector3) {
+    this.smoke += dt * 26
+    for (; this.smoke > 1; this.smoke--) this.puffs?.trail(feet, up)
   }
 
   /** Lo que se puede tocar y lo que puede tapar al robot. */
@@ -218,6 +262,8 @@ export class World {
     this.flag.reset()
     this.lava?.reset()
     this.ball?.reset()
+    this.puffs?.reset()
+    this.hideLanding()
     for (const star of this.stars) star.reset()
   }
 
@@ -274,6 +320,7 @@ export class World {
     const { point, normal } = robot
     for (const star of this.stars) star.update(dt, point, normal)
     this.flag.update(dt)
+    this.puffs?.update(dt)
     this.ball?.update(dt, point, normal)
     this.gel?.update(dt, robot, this.ball?.mesh.position)
     this.lava?.update(dt, point)
@@ -322,9 +369,9 @@ export class World {
   }
 
   /** Aro que se adapta a la curvatura de la superficie. */
-  private ringGeometry(center: Vector3, inner: number, outer: number, height = 0.01): RingGeometry {
+  private ringGeometry(center: Vector3, inner: number, outer: number, height = 0.01, bands = 3): RingGeometry {
     const { point, normal } = this.surface.project(center)
-    const geometry = new RingGeometry(inner, outer, 48, 3)
+    const geometry = new RingGeometry(inner, outer, 48, bands)
     const turn = new Quaternion().setFromUnitVectors(Z, normal)
     const position = geometry.attributes.position
     for (let i = 0; i < position.count; i++) {

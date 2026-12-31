@@ -11,6 +11,14 @@ Juego 3D de una sola pantalla para móvil. Un robot de cuatro patas camina por t
 - **La cinta verde** lleva al robot hacia donde van sus olas: si está parado, viaja sin gastar batería; si camina, su velocidad se suma a favor y se resta en contra, así que cada tramo gasta menos o más. De lado no hace nada. Si cubre media forma como un glaseado, gira de una pieza: más despacio cuanto más cerca del centro. El camino más corto no la tiene en cuenta.
 - **Te subes** a una plataforma tocándola. Espera un momento en cada parada; si el robot llega tarde, se queda en el borde y hay que volver a tocarla. Mientras te lleva no gasta batería. Si el robot camina por donde va a parar, uno espera al otro. Para bajar, toca un punto de la forma: el robot sale en la siguiente parada.
 
+## Prueba de vuelo
+
+Con `#vuelo` se abre un nivel de prueba que no está en el listado ni cuenta para el progreso.
+
+- **Deja pulsado** y salen micromotores de las pezuñas: el robot sube mientras no levantes ni muevas el dedo, hasta un techo.
+- **Arrastra** en el aire y el planeta gira debajo de él, que planea despacio. El aro marca dónde va a caer, y se oscurece sobre la lava.
+- Volver a dejar pulsado en el aire da otro empujón. La batería es el combustible: vuelve a llenarse al pisar suelo.
+
 ## Niveles y estrellas
 
 El listado se abre desde la pausa y desde cualquier final. Son 50 niveles. Cada cinco niveles cambia el color, que es también el del fondo al jugarlos (`colorOf` en `src/progress.ts`).
@@ -56,6 +64,7 @@ Con `#reset` se borra el progreso guardado en ese navegador y se empieza por el 
 - `src/rind.ts`: los colores de corteza de sandía del nivel 4.
 - `src/surface.ts`, `src/mesh.ts` y `src/path.ts`: las formas, su malla y el camino más corto sobre ellas.
 - `src/game.ts`: las reglas, sin dibujo.
+- `src/flight.ts` y `src/jet.ts`: las reglas del vuelo (`flight` en el nivel), y los micromotores y el humo.
 - `src/robot.ts`: el robot, con pasos e IK calculados por código.
 - `src/screen.ts`: la pantalla led de su cara y todo lo que se dibuja en ella.
 - `src/robot-mesh.ts`: sus piezas ya modeladas. Las genera `npm run robot` (`tools/robot.ts`); solo hace falta tras cambiar su forma.
