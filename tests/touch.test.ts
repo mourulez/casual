@@ -10,7 +10,8 @@ for (const [name, level] of Object.entries({ planetoide: planetoidTest, techo: c
   test(`en ${name} las estrellas se cogen en pleno vuelo, sin pisar`, () => {
     level.stars.forEach((star, i) => {
       const { point, normal } = level.surface.project(star)
-      const game = new Game(level)
+      // Sin agarrarse: aquí se le pone en cada sitio de golpe.
+      const game = new Game({ ...level, flight: { ...level.flight!, grip: undefined } })
       game.flight!.airborne = true
       const up = level.flight!.core.project(point).normal
       // El cuerpo queda a la altura de la estrella, a un lado.

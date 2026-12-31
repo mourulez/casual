@@ -27,6 +27,8 @@ const PAD = 60
 const PAD_REST = 8
 /** Si se vuelve a pulsar antes de estos milisegundos, despega con la carrera que llevaba al soltar. */
 const RUN_UP = 350
+/** Al agarrarse a una pared se queda quieto esto antes de seguir al dedo: da tiempo a soltar y saltar desde ahí. */
+const GRAB_TIME = 400
 const X = new Vector3(1, 0, 0)
 const Y = new Vector3(0, 1, 0)
 
@@ -49,6 +51,7 @@ export class Controls {
   /** Velocidad que llevaba al soltar, y cuándo fue. */
   private run = { x: 0, y: 0, time: -Infinity }
   private readonly onHold: (on: boolean) => void
+  private grabbed = { touch: -1, until: 0 }
 
   constructor(element: HTMLElement, target: Object3D, onTap: (x: number, y: number) => void, onHold: (on: boolean) => void) {
     this.target = target
@@ -123,6 +126,7 @@ export class Controls {
       this.onHold(true)
     }
     if (this.pointer !== null && !drive) return
+    if (this.grabbed.touch === this.touches && performance.now() < this.grabbed.until) return
     if (drive && this.pointer !== null && (this.dragging || !this.holding)) {
       const wanted = this.dragging ? this.wanted() : this.run
       const ease = 1 - Math.exp(-EASE * dt)
@@ -134,6 +138,12 @@ export class Controls {
       this.spin.y *= friction
     }
     if (!drive) this.rotate(this.spin.x * dt, this.spin.y * dt)
+  }
+
+  /** Se ha agarrado a una pared: pierde la carrera y, si el dedo sigue puesto, espera un momento. */
+  grab() {
+    this.spin.x = this.spin.y = 0
+    this.grabbed = { touch: this.touches, until: performance.now() + GRAB_TIME }
   }
 
   /** Velocidad que lleva el robot, hacia la derecha y hacia abajo de la pantalla. */

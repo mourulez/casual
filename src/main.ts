@@ -386,7 +386,7 @@ function update(dt: number) {
   robot.carry(game.carried)
   if (game.tumbled) {
     robot.tumble()
-    course = null
+    if (game.flight?.airborne) course = null
   }
   robot.position.copy(game.position)
   robot.charge = game.charge
@@ -526,7 +526,13 @@ function fly(dt: number) {
       : new Vector3(x, -y * FLIGHT_VIEW.z, y * FLIGHT_VIEW.y).applyQuaternion(pivot.quaternion.clone().invert())
     game.move(heading, Math.hypot(x, y) * dt)
   }
+  const upright = game.up
   game.update(dt)
+  // Al agarrarse a una pared con el dedo empujando hacia ella, sigue recto: hacia arriba.
+  if (game.tumbled && !flight.airborne) {
+    course?.heading.applyQuaternion(new Quaternion().setFromUnitVectors(upright, game.up))
+    controls.grab()
+  }
   if (game.phase === 'playing') face(1 - Math.exp(-(still() ? 5 : 14) * dt))
   const { ground } = game
   if (!airborne && flight.airborne) {

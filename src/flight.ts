@@ -82,6 +82,25 @@ export class Flight {
     this.burning = null
   }
 
+  /** Se ha agarrado a una pared: apaga los motores aunque siga pulsado. */
+  land() {
+    this.airborne = false
+    this.speed = 0
+    this.burning = null
+  }
+
+  /** Va a despegar en este fotograma. */
+  leaving(dt: number): boolean {
+    return !this.airborne && this.burning !== null && this.burning + dt >= 0
+  }
+
+  /** Despega sin el golpe hacia arriba: `rise` es lo que subirá como mucho desde aquí. */
+  leap(altitude: number, rise: number) {
+    this.airborne = true
+    this.speed = 0
+    this.limit = altitude + rise
+  }
+
   hold(on: boolean) {
     this.held = on
     // En el aire los motores ya están fuera.

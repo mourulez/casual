@@ -79,7 +79,7 @@ export interface Level {
     floats?: Surface
     /** Cuántas veces más lejos se pone la cámara, para que quepa un mapa más grande. */
     zoom?: number
-    /** Los pies se agarran a paredes y techos: anda por ellos, y dejando pulsado se suelta. */
+    /** Los pies se agarran a paredes y techos: anda por ellos, y dejando pulsado salta desde la pared o se suelta del techo; volando se agarra a las paredes. */
     grip?: Grip
   }
   /** Lo fina que es la malla de la forma; si no se dice, la de siempre. */
