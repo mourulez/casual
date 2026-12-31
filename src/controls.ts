@@ -8,8 +8,6 @@ const HOLD_TIME = 170
 const BOOST_TIME = 100
 /** Lo que puede temblar el dedo sin que cuente como moverse. */
 const STILL = 3
-/** Con el dedo ya mantenido hay que moverlo un poco más para que cuente como arrastrar. */
-const HOLD_SLACK = 18
 /**
  * Cuando girar la forma mueve al robot, la forma pesa: sigue al dedo con un poco de retraso (`lag`, en radianes), no
  * pasa de `speed`, gira `grip` veces lo que en los demás niveles y al soltar pierde el impulso según `friction`. Andando, el suelo va pegado al dedo y se para pronto; en el aire sigue planeando.
@@ -59,7 +57,7 @@ export class Controls {
     })
     element.addEventListener('pointermove', (e) => {
       if (e.pointerId !== this.pointer) return
-      if (!this.dragging && Math.hypot(e.clientX - start.x, e.clientY - start.y) < (this.holding ? HOLD_SLACK : TAP_DISTANCE)) {
+      if (!this.dragging && Math.hypot(e.clientX - start.x, e.clientY - start.y) < (this.holding ? STILL : TAP_DISTANCE)) {
         // Un arrastre que empieza despacio no es dejar pulsado: la espera cuenta desde que el dedo se para.
         if (Math.hypot(e.clientX - still.x, e.clientY - still.y) > STILL) {
           still = { x: e.clientX, y: e.clientY }
@@ -67,8 +65,8 @@ export class Controls {
         }
         return
       }
+      // Si ya estaba dejando pulsado lo sigue estando: el mismo dedo sostiene al robot y mueve la forma.
       this.dragging = true
-      this.release()
       const scale = 4.2 / Math.min(innerWidth, innerHeight)
       const dx = (e.clientX - last.x) * scale
       const dy = (e.clientY - last.y) * scale

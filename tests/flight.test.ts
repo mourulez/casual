@@ -149,3 +149,29 @@ test('subiendo desde debajo de la plataforma da con la cabeza y no la atraviesa'
   game.thrust(true)
   run(game, 1.2, () => assert.ok(game.position.y < 1.9))
 })
+
+test('mientras se mantiene pulsado sigue en lo más alto aunque se mueva la forma, hasta soltar o agotar la batería', () => {
+  for (const level of [flightTest, stepsTest]) {
+    const game = new Game(level)
+    const flight = game.flight!
+    game.thrust(true)
+    run(game, 1)
+    let heading = new Vector3(1, 0, 0.3)
+    let lowest = Infinity
+    let highest = 0
+    let seconds = 1
+    while (flight.thrusting && seconds < 10) {
+      heading = march(game, heading)
+      game.update(DT)
+      seconds += DT
+      const altitude = signedDistance(level.flight!.core, game.position)
+      lowest = Math.min(lowest, altitude)
+      highest = Math.max(highest, altitude)
+    }
+    assert.ok(seconds > 2.5 && seconds < 10, `aguanta ${seconds}`)
+    assert.ok(lowest > CEILING - 0.3 && highest < 2.9, `entre ${lowest} y ${highest}`)
+    // Con el dedo aún puesto cae y no vuelve a despegar solo.
+    run(game, 4)
+    assert.equal(flight.active, false)
+  }
+})
