@@ -5,6 +5,8 @@ import { CEILING } from '../src/flight.ts'
 import { signedDistance } from '../src/surface.ts'
 import { BATTERY, Game } from '../src/game.ts'
 import { flightTest, levels, stepsTest } from '../src/level.ts'
+import type { Level } from '../src/level.ts'
+import { block, either, place, Sculpture } from '../src/sculpt.ts'
 
 const DT = 1 / 60
 
@@ -45,7 +47,7 @@ test('nunca pasa del techo, y sin batería deja de empujar y planea hasta el sue
   game.thrust(true)
   let top = 0
   run(game, 12, () => (top = Math.max(top, game.flight!.height)))
-  assert.ok(top > 1 && top <= CEILING, `sube ${top}`)
+  assert.ok(top > 1 && top < CEILING + 0.01, `sube ${top}`)
   assert.equal(game.flight!.active, false)
   assert.equal(game.phase, 'playing')
   assert.equal(game.battery, BATTERY)
@@ -170,9 +172,55 @@ test('mientras se mantiene pulsado sigue en lo más alto aunque se mueva la form
       highest = Math.max(highest, altitude)
     }
     assert.ok(seconds > 2.5 && seconds < 10, `aguanta ${seconds}`)
-    assert.ok(lowest > CEILING - 0.3 && highest < 2.9, `entre ${lowest} y ${highest}`)
+    assert.ok(lowest > CEILING - 0.15 && highest < CEILING + 0.15, `entre ${lowest} y ${highest}`)
     // Con el dedo aún puesto cae y no vuelve a despegar solo.
     run(game, 4)
     assert.equal(flight.active, false)
   }
+})
+
+/** Vuela sin soltar ni gastar batería hasta quedar encima de `to`, y devuelve su altura sobre la cara del cubo. */
+function hoverTo(game: Game, to: Vector3, seconds = 4): number {
+  run(game, seconds, () => {
+    const over = new Vector3(to.x - game.position.x, 0, to.z - game.position.z)
+    if (over.length() > 0.04) march(game, over, 0.8)
+    game.battery = BATTERY
+  })
+  return signedDistance(game.level.flight!.core, game.position)
+}
+
+test('el tope se cuenta desde donde despega, no desde lo que va sobrevolando', () => {
+  const [star] = stepsTest.stars
+  const { start } = stepsTest
+  const stair = new Vector3(-1, 0, -1.2)
+  const near = (altitude: number, wanted: number) => assert.ok(Math.abs(altitude - wanted) < 0.05, `${altitude} en vez de ${wanted}`)
+  const low = new Game(stepsTest)
+  low.thrust(true)
+  for (const to of [start, stair, star, start]) near(hoverTo(low, to), CEILING)
+  const high = new Game(stepsTest)
+  high.position.copy(star)
+  const from = signedDistance(stepsTest.flight!.core, star)
+  high.thrust(true)
+  for (const to of [star, start, stair]) near(hoverTo(high, to), from + CEILING)
+})
+
+test('no atraviesa ni remonta un obstáculo más alto que su tope', () => {
+  const { core } = stepsTest.flight!
+  const side = core.half.y
+  const tower = place(new Vector3(0, side + 1.2, -0.8), block(new Vector3(0.4, 1.6, 0.4), 0.08))
+  const ground = (p: Vector3, gradient: Vector3) => {
+    gradient.copy(core.project(p).normal)
+    return signedDistance(core, p)
+  }
+  const surface = new Sculpture(new Vector3(side + 0.6, side + 3, side + 0.6), either(ground, tower))
+  const level: Level = { ...stepsTest, surface, start: new Vector3(0, side, 1.2), stars: [] }
+  const game = new Game(level)
+  game.thrust(true)
+  hoverTo(game, level.start, 1.5)
+  run(game, 4, () => {
+    march(game, new Vector3(0, 0, -1), 1.5)
+    game.battery = BATTERY
+    assert.ok(signedDistance(surface, game.position) > -0.01, 'se mete dentro')
+    assert.ok(signedDistance(core, game.position) < CEILING + 0.15, 'lo remonta')
+  })
 })

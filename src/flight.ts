@@ -8,10 +8,8 @@ const WARM_UP = 0.06
 const MIN_BURN = 0.1
 const THRUST = 26
 const RISE = 4.4
-/** A esta altura los motores ya solo lo sostienen. */
+/** Lo que sube como mucho sobre el sitio del que despegó, pase por donde pase: ahí los motores ya solo lo sostienen. */
 export const CEILING = 1.8
-/** Por encima del planeta, sin contar lo que tenga encima, tampoco pasa de aquí. */
-const HIGHEST = 2.6
 const GRAVITY = 7
 /** Al soltar mientras sube frena así de rápido: la altura depende de cuánto se mantiene pulsado. */
 const BRAKE = 18
@@ -47,6 +45,8 @@ export class Flight {
   /** Velocidad hacia arriba. */
   speed = 0
   height = 0
+  /** Hasta dónde puede subir en este vuelo, medido desde el planeta. */
+  private limit = CEILING
   /** Segundos con los motores a tope; negativo mientras salen y nada si están apagados. */
   private burning: number | null = null
   private held = false
@@ -75,8 +75,9 @@ export class Flight {
     if (on && this.burning === null) this.burning = this.airborne ? 0 : -WARM_UP
   }
 
-  /** Mueve `position` y devuelve la batería que queda. `ground`: lo que tiene debajo; `up`, hacia arriba; `altitude`, lo que se ha alejado del planeta. */
+  /** Mueve `position` y devuelve la batería que queda. `ground`: lo que tiene debajo; `up`, hacia arriba; `altitude`, lo que se ha alejado del planeta, sin contar lo que tenga encima. */
   update(dt: number, position: Vector3, { point }: SurfacePoint, up: Vector3, altitude: number, battery: number, full: number): number {
+    if (!this.airborne) this.limit = altitude + CEILING
     if (this.burning !== null) {
       this.burning += dt
       if (this.burning >= 0) {
@@ -89,7 +90,8 @@ export class Flight {
 
     const height = position.clone().sub(point).dot(up)
     if (this.thrusting) {
-      const top = RISE * Math.min(1, Math.max(0, Math.min(CEILING - height, HIGHEST - altitude) * 3))
+      // Si algo lo ha empujado por encima de su tope, vuelve a él.
+      const top = Math.max(-GLIDE, RISE * Math.min(1, (this.limit - altitude) * 3))
       this.speed = Math.min(top, this.speed + THRUST * dt)
     } else {
       this.speed = Math.max(-GLIDE, this.speed - (this.speed > 0 ? BRAKE : GRAVITY) * dt)

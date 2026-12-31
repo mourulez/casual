@@ -179,7 +179,11 @@ export class Game {
     if (this.phase !== 'playing' || !this.flight) return
     const moved = this.position.clone().applyQuaternion(turn)
     if (this.flight.airborne) {
-      this.position.copy(moved)
+      // Avanza a la misma altura: el planeta no es redondo, y girarlo sin más lo acercaría o lo alejaría.
+      const { core } = this.level.flight!
+      const altitude = signedDistance(core, this.position)
+      const { point, normal } = core.project(moved)
+      this.position.copy(point).addScaledVector(normal, altitude)
       return
     }
     // El paso se da a lo largo de lo que pisa: contra la pared de un escalón, hacia arriba.
