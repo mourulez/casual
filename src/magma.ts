@@ -1,13 +1,11 @@
-import {
-  BufferGeometry, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Mesh, Quaternion, ShaderMaterial, SphereGeometry, Vector3, Vector4,
-} from 'three'
+import { BufferGeometry, Float32BufferAttribute, Group, Mesh, ShaderMaterial, Vector3, Vector4 } from 'three'
 import { Bubbles, gulpAt } from './lava.ts'
 import type { LavaUniforms } from './lava.ts'
 import { meshSurface } from './mesh.ts'
 import { PLATFORM_SIZE } from './platform.ts'
 import type { PlatformRoute } from './platform.ts'
 import { signedDistance } from './surface.ts'
-import type { Surface, SurfacePoint } from './surface.ts'
+import type { Surface } from './surface.ts'
 import { NET } from './water.ts'
 import type { Volume } from './water.ts'
 
@@ -15,7 +13,6 @@ import type { Volume } from './water.ts'
 export const MAGMA_SWELL = 0.03
 /** Gotas calientes que suben por dentro, como en una lámpara de lava. */
 const BLOBS = 7
-const SEEDS = 26
 
 interface Blob {
   x: number
@@ -25,7 +22,7 @@ interface Blob {
   phase: number
 }
 
-/** Lava que llena un hueco: un volumen macizo en el que se ve hacia dentro, con gotas que suben y pepitas que asoman. */
+/** Lava que llena un hueco: un volumen macizo en el que se ve hacia dentro y con gotas que suben. */
 export class Magma {
   readonly object = new Group()
   /** También tapa al robot y recibe los toques. */
@@ -36,7 +33,6 @@ export class Magma {
   private readonly half: Vector3
   private readonly center: Vector3
   private readonly bubbles: Bubbles
-  private readonly seeds: InstancedMesh<SphereGeometry, ShaderMaterial>
   private burning = Infinity
 
   /** `surface`: la forma que la contiene. `alarm`: brillo de aviso. `platform`: la que se hunde en ella, si la hay. */
@@ -61,10 +57,8 @@ export class Magma {
     this.mesh = new Mesh(geometry, new ShaderMaterial({ vertexShader: SWELL + VERTEX, fragmentShader: SWELL + FRAGMENT, uniforms }))
     this.mesh.frustumCulled = false
 
-    const open = places.filter((_, i) => shore[i] > 0.1)
-    this.bubbles = new Bubbles(open.filter(({ normal }) => normal.y > 0.95), 0, uniforms)
-    this.seeds = seedsOn(open.filter(({ normal }) => Math.abs(normal.z) > 0.98), uniforms)
-    this.object.add(this.mesh, this.bubbles.mesh, this.seeds)
+    this.bubbles = new Bubbles(places.filter(({ normal }, i) => shore[i] > 0.1 && normal.y > 0.95), 0, uniforms)
+    this.object.add(this.mesh, this.bubbles.mesh)
 
     // Siempre las mismas: números pseudoaleatorios con semilla fija.
     let seed = 11
@@ -78,7 +72,6 @@ export class Magma {
 
   dispose() {
     this.bubbles.mesh.dispose()
-    this.seeds.dispose()
   }
 
   /** El robot la ha tocado: da un sorbo y tiembla. */
@@ -122,40 +115,6 @@ export class Magma {
       )
     })
   }
-}
-
-/** Pepitas medio hundidas en las caras del corte, con la punta hacia el corazón de la sandía. */
-function seedsOn(spots: SurfacePoint[], uniforms: LavaUniforms) {
-  const geometry = new SphereGeometry(1, 14, 10)
-  const { position } = geometry.attributes
-  // Se afila hacia +y.
-  for (let i = 0; i < position.count; i++) {
-    const taper = 1 - 0.55 * Math.max(0, position.getY(i)) ** 1.5
-    position.setXYZ(i, position.getX(i) * taper, position.getY(i) * 1.15, position.getZ(i) * taper)
-  }
-  geometry.computeVertexNormals()
-  const seeds = new InstancedMesh(geometry, new ShaderMaterial({ vertexShader: SWELL + SEED_VERTEX, fragmentShader: SEED_FRAGMENT, uniforms }), SEEDS)
-  seeds.frustumCulled = false
-  let count = 0
-  for (const side of [-1, 1]) {
-    const face = spots.filter(({ normal }) => normal.z * side > 0)
-    // Dos arcos alternados, como en un gajo de verdad.
-    for (const [radius, amount, from] of [[1.02, 7, 20], [0.62, 5, 28]] as const) {
-      for (let i = 0; i < amount; i++) {
-        const angle = ((from + ((180 - 2 * from) * i) / (amount - 1) + Math.sin(i * 5.3 + side) * 4) * Math.PI) / 180
-        const reach = radius + Math.sin(i * 7.1 + side * 2) * 0.05
-        const at = new Vector3(Math.cos(angle) * reach, -Math.sin(angle) * reach, 0)
-        const gap = ({ point }: SurfacePoint) => Math.hypot(point.x - at.x, point.y - at.y)
-        const nearest = face.reduce((a, b) => (gap(b) < gap(a) ? b : a), face[0])
-        if (!nearest || gap(nearest) > 0.12 || count >= SEEDS) continue
-        at.z = nearest.point.z
-        const tip = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), Math.PI / 2 + Math.atan2(at.y, at.x) + Math.sin(i * 3.7) * 0.25)
-        seeds.setMatrixAt(count++, new Matrix4().compose(at, tip, new Vector3(0.042, 0.066, 0.032)))
-      }
-    }
-  }
-  seeds.count = count
-  return seeds
 }
 
 /** Lo que se hincha la superficie (w) y su pendiente (xyz). */
@@ -258,39 +217,6 @@ ${NET}
     // Brillos de borde nítido, como los del agua.
     vec3 halfway = normalize(view + normalize(vec3(-0.35, 0.62, 0.7)));
     color = mix(color, vec3(1.0, 0.95, 0.84), smoothstep(0.982, 0.99, dot(n, halfway)) * 0.7);
-    gl_FragColor = vec4(color, 1.0);
-  }
-`
-
-const SEED_VERTEX = /* glsl */ `
-  varying vec3 vNormal;
-  varying vec3 vView;
-
-  void main() {
-    vec3 spot = instanceMatrix[3].xyz;
-    vec4 at = instanceMatrix * vec4(position, 1.0);
-    // Suben y bajan con la lava.
-    at.z += sign(spot.z) * swell(spot).w;
-    at.xy += vec2(sin(time * 0.5 + spot.x * 9.0), cos(time * 0.4 + spot.y * 9.0)) * 0.012;
-    vec4 place = modelViewMatrix * at;
-    vNormal = normalMatrix * mat3(instanceMatrix) * (normal / vec3(dot(instanceMatrix[0], instanceMatrix[0]), dot(instanceMatrix[1], instanceMatrix[1]), dot(instanceMatrix[2], instanceMatrix[2])));
-    vView = -place.xyz;
-    gl_Position = projectionMatrix * place;
-  }
-`
-
-const SEED_FRAGMENT = /* glsl */ `
-  varying vec3 vNormal;
-  varying vec3 vView;
-
-  void main() {
-    vec3 n = normalize(vNormal);
-    vec3 view = normalize(vView);
-    vec3 color = vec3(0.13, 0.05, 0.08) + vec3(0.10, 0.06, 0.07) * max(0.0, dot(n, normalize(vec3(-0.35, 0.8, 0.45))));
-    // El borde recoge la luz de la lava.
-    color += vec3(0.75, 0.16, 0.04) * pow(1.0 - max(0.0, dot(n, view)), 2.5);
-    vec3 halfway = normalize(view + normalize(vec3(-0.35, 0.62, 0.7)));
-    color = mix(color, vec3(1.0, 0.95, 0.88), smoothstep(0.95, 0.975, dot(n, halfway)) * 0.8);
     gl_FragColor = vec4(color, 1.0);
   }
 `
