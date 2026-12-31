@@ -311,7 +311,8 @@ export const flightTest: Level = {
     const shore = 0.36 + 0.07 * Math.sin(3 * heading + 0.6)
     return (shore - Math.abs(latitude + 0.12 - 0.12 * Math.sin(2 * heading))) * PLANET
   },
-  flight: { core: planet },
+  // Redondo del todo: sobre las hondonadas del planeta, volar siguiéndolo lo dejaría atascado.
+  flight: { core: new RoundedBox(new Vector3(PLANET, PLANET, PLANET), PLANET) },
   view: [0.45, 0],
 }
 

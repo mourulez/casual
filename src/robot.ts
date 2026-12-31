@@ -39,6 +39,8 @@ export const BODY_HEIGHT = 0.29 * SIZE
 const SLEEP_HEIGHT = 0.2 * SIZE
 /** Hueco mínimo entre el centro del cuerpo y cualquier pared. */
 export const BODY_CLEARANCE = 0.25 * SIZE
+/** Agachado, el cuerpo puede acercarse más. */
+const BODY_LOW = 0.2 * SIZE
 const NUDGE_SPEED = 20
 const KNEE_CLEARANCE = 0.045 * SIZE
 const FOOT_REACH = 0.36 * SIZE
@@ -65,12 +67,19 @@ const FOOT_SEARCH = 0.42
 const STANCE = 8
 /** Lo que se agacha al encender los motores y al aterrizar. */
 const CROUCH = 0.68
-/** En el aire las patas cuelgan sueltas: lo que se abren y lo que bajan los pies. */
-const HANG = { reach: 0.72, drop: 1.56 }
-/** Cada pata es un péndulo flojo: se queda atrás al arrancar, se balancea al frenar y la arrastra el aire. Cada diagonal, a su ritmo. */
-const LOOSE = { stiffness: [52, 78], damping: 3.4, drag: 0.1, most: 0.24 }
+/** En el aire las patas cuelgan sueltas. Lo que se abren y lo que bajan los pies quieto en el aire, subiendo y cayendo: el aire las estira hacia abajo o se las levanta. */
+const HANG = { still: { reach: 0.6, drop: 1.5 }, rising: { reach: 0.5, drop: 1.62 }, falling: { reach: 0.54, drop: 1.4 } }
+/** Velocidades a las que ya van del todo estiradas o levantadas. */
+const WIND = { rising: 5, falling: 3 }
+/** Cada pata es un péndulo flojo: la inercia la deja atrás al arrancar y la lanza al frenar, y el aire la arrastra. Cada diagonal, a su ritmo. */
+const LOOSE = { stiffness: [48, 74], damping: 3.2, inertia: [0.16, 0.24], drag: 0.12, most: 0.3 }
 /** Al ir a tocar suelo se tensan y vuelven a la postura de pie: empiezan a la primera altura y están listas en la segunda. */
-const BRACE = { stiffness: 260, damping: 26, from: 0.85, ready: 0.42 }
+const BRACE = { stiffness: 520, damping: 38, from: 0.8, ready: 0.3 }
+/** Buscan el suelo algo más abajo que de pie. Una diagonal se planta un poco antes que la otra, a estas alturas. */
+const LAND_REACH = 1.2
+const TOUCH = [0.15, 0.07]
+/** Al caer, el cuerpo sigue bajando sobre las patas y rebota: muelle, freno, parte del golpe que recibe y lo más que se hunde. */
+const CUSHION = { stiffness: 230, damping: 17, share: 0.75, least: 0.7 }
 /** Lo que alcanza la pata sin quedar recta. */
 const LEG_REACH = (THIGH + SHIN) * 0.985
 /** Sitio que necesita la tobera entre el pie y el suelo. */
@@ -167,6 +176,10 @@ export class Robot {
   private brace = 0
   /** Velocidad sobre el suelo, en ejes del robot. */
   private readonly drift = new Vector3()
+  /** Velocidad completa en ejes del robot, para la inercia de las patas. */
+  private readonly motion = new Vector3()
+  /** Velocidad a la que sube o baja el cuerpo sobre las patas. */
+  private heave = 0
   private deadTime = 0
   private pieces: Piece[] = []
   /** Lo que se ilumina cuando le da el rayo. */
@@ -235,6 +248,8 @@ export class Robot {
     this.brace = 1
     this.falling = Infinity
     this.drift.set(0, 0, 0)
+    this.motion.set(0, 0, 0)
+    this.heave = 0
     this.deadTime = 0
     for (const { part, size } of this.pieces) part.scale.copy(size)
     this.pieces = []
@@ -261,9 +276,9 @@ export class Robot {
     }
   }
 
-  /** Amortigua el golpe con las patas. */
-  land() {
-    this.height = BODY_HEIGHT * CROUCH
+  /** Toca suelo cayendo a `speed`: lo amortigua con las patas. */
+  land(speed: number) {
+    this.heave = -speed * CUSHION.share
   }
 
   /** `look`: dirección (en el espacio de la forma) hacia la que debe mirar. */
@@ -401,10 +416,10 @@ export class Robot {
     return new Matrix4().makeBasis(this.up.clone().cross(this.heading), this.up, this.heading)
   }
 
-  /** Dónde debería apoyarse un pie según la posición y la velocidad del cuerpo. */
-  private home(leg: Leg): Vector3 {
+  /** Dónde debería apoyarse un pie según la posición y la velocidad del cuerpo. `drop`: lo que le falta para tocar suelo. */
+  private home(leg: Leg, drop = 0): Vector3 {
     const offset = leg.side.clone().multiplyScalar(FOOT_REACH).applyMatrix4(this.frame())
-    const center = this.position.clone().addScaledVector(this.velocity, 0.12)
+    const center = this.position.clone().addScaledVector(drop ? this.velocity.clone().projectOnPlane(this.up) : this.velocity, 0.12).addScaledVector(this.up, -drop)
     const reach = (scale: number) => this.foothold(center.clone().addScaledVector(offset, scale))
     let foot = reach(1)
     if (!this.hazard || this.doomed) return foot
@@ -414,12 +429,16 @@ export class Robot {
   }
 
   private updateFlight(dt: number) {
-    this.lifted += (Number(this.airborne) - this.lifted) * (1 - Math.exp(-(this.airborne ? 9 : 18) * dt))
+    this.lifted += (Number(this.airborne) - this.lifted) * (1 - Math.exp(-(this.airborne ? 30 : 18) * dt))
     this.thrust += (Number(this.thrusting) - this.thrust) * (1 - Math.exp(-10 * dt))
     const brace = this.airborne ? 1 - MathUtils.smoothstep(this.falling, BRACE.ready, BRACE.from) : 1
-    this.brace += (brace - this.brace) * (1 - Math.exp(-14 * dt))
+    this.brace += (brace - this.brace) * (1 - Math.exp(-24 * dt))
+    const motion = this.velocity.clone().applyQuaternion(new Quaternion().setFromRotationMatrix(this.frame()).invert())
+    const jolt = motion.clone().sub(this.motion)
+    this.motion.copy(motion)
     for (const leg of this.legs) {
-      leg.jet?.update(dt, this.airborne || this.thrusting, this.thrusting ? 1 : 0)
+      // Las toberas se recogen antes de pisar.
+      leg.jet?.update(dt, this.thrusting || (this.airborne && brace < 0.4), this.thrusting ? 1 : 0)
       if (!this.airborne) {
         if (this.lifted < 0.01) {
           leg.hang.copy(this.standing(leg))
@@ -427,10 +446,10 @@ export class Robot {
         }
         continue
       }
-      this.dangle(leg, dt)
-      // Los pies ya apuntan a donde caerían.
+      this.dangle(leg, dt, jolt)
       leg.step = 1
-      leg.planted.copy(this.surface.project(this.position.clone().addScaledVector(leg.side.clone().applyMatrix4(this.frame()), FOOT_REACH)).point)
+      // Los pies ya apuntan a donde caerían, y el que toca suelo se queda ahí.
+      if (this.falling < BRACE.from && this.falling > TOUCH[leg.pair]) leg.planted.copy(this.home(leg, this.falling))
       leg.toe.copy(leg.side).applyMatrix4(this.frame())
     }
   }
@@ -440,19 +459,29 @@ export class Robot {
     return side.clone().multiplyScalar(FOOT_REACH).setY(-BODY_HEIGHT)
   }
 
-  private dangle(leg: Leg, dt: number) {
+  /** `jolt`: lo que ha cambiado la velocidad del cuerpo, en sus ejes. */
+  private dangle(leg: Leg, dt: number, jolt: Vector3) {
     const { side, pair, hang, swing } = leg
     const { brace } = this
     // Nunca se quedan quietas: cada una va un poco a su aire.
     const wander = (speed: number, shift: number) => Math.sin(this.time * speed + side.x * 1.7 + side.z * 2.9 + shift)
-    const loose = side.clone().multiplyScalar(HANG.reach * FOOT_REACH).setY(-HANG.drop * BODY_HEIGHT)
-      .add(new Vector3(wander(2.7, 0) * 0.06, wander(3.4, 1) * 0.04, wander(2.2, 2) * 0.06))
+    const { y } = this.motion
+    const wind = MathUtils.clamp(Math.abs(y) / (y > 0 ? WIND.rising : WIND.falling), 0, 1)
+    const blown = y > 0 ? HANG.rising : HANG.falling
+    const reach = MathUtils.lerp(HANG.still.reach, blown.reach, wind)
+    const loose = side.clone().multiplyScalar(reach * FOOT_REACH).setY(-MathUtils.lerp(HANG.still.drop, blown.drop, wind) * BODY_HEIGHT)
+      .add(new Vector3(wander(2.7, 0) * 0.07, wander(3.4, 1) * 0.05, wander(2.2, 2) * 0.07))
       .add(this.drift.clone().multiplyScalar(-LOOSE.drag).clampLength(0, LOOSE.most))
-    const target = loose.lerp(this.standing(leg), brace)
+    const landing = this.standing(leg)
+    landing.y *= LAND_REACH
+    const target = loose.lerp(landing, brace)
+    swing.addScaledVector(jolt, -LOOSE.inertia[pair] * (1 - brace))
     const stiffness = MathUtils.lerp(LOOSE.stiffness[pair], BRACE.stiffness, brace)
     const damping = MathUtils.lerp(LOOSE.damping, BRACE.damping, brace)
     swing.addScaledVector(target.sub(hang), stiffness * dt).multiplyScalar(Math.exp(-damping * dt))
     hang.addScaledVector(swing, dt)
+    // Ni se cruza por dentro del cuerpo ni sube más que la cadera.
+    hang.y = MathUtils.clamp(hang.y, -1.7 * BODY_HEIGHT, -0.5 * BODY_HEIGHT)
   }
 
   /** Dónde pisar cerca de un punto. Con el paso firme busca el rellano de debajo, no la pared de un escalón. */
@@ -486,7 +515,12 @@ export class Robot {
     const crouch = this.thrusting && !this.airborne
     this.level += ((this.airborne ? 0 : this.midLevel * 0.7) - this.level) * (1 - Math.exp(-10 * dt))
     const target = this.mood === 'asleep' ? SLEEP_HEIGHT : BODY_HEIGHT * (crouch ? CROUCH : 1)
-    this.height += (target - this.height) * (1 - Math.exp(-(crouch ? 32 : this.lifted > 0.01 ? 9 : 5) * dt))
+    if (this.steady && !crouch && !this.isDestroyed) {
+      this.heave = (this.heave + (target - this.height) * CUSHION.stiffness * dt) * Math.exp(-CUSHION.damping * dt)
+      this.height = Math.max(BODY_HEIGHT * CUSHION.least, this.height + this.heave * dt)
+    } else {
+      this.height += (target - this.height) * (1 - Math.exp(-(crouch ? 32 : 5) * dt))
+    }
     const speed = this.velocity.length() * (1 - this.lifted)
     let bob = Math.sin(this.time * (this.mood === 'asleep' ? 1.6 : 2.6)) * 0.007
     bob += Math.sin(this.time * 21) * 0.01 * Math.min(1, speed)
@@ -495,7 +529,7 @@ export class Robot {
     bob += this.float * (0.03 + Math.sin(this.time * 1.9) * 0.025)
     const at = this.position.clone().addScaledVector(this.up, this.height + bob + this.level)
     const clear = at.clone()
-    if (this.mood !== 'asleep') keepClear(this.surface, clear, BODY_CLEARANCE)
+    if (this.mood !== 'asleep') keepClear(this.surface, clear, this.steady ? Math.min(BODY_CLEARANCE, Math.max(BODY_LOW, this.height * 0.95)) : BODY_CLEARANCE)
     // En un rincón cerrado la salida cambia de lado de golpe: se suaviza para que el cuerpo no tiemble.
     this.nudge.lerp(clear.sub(at), 1 - Math.exp(-NUDGE_SPEED * dt))
     this.body.position.copy(at).add(this.nudge)
@@ -544,7 +578,7 @@ export class Robot {
   }
 
   /** En el aire los pies cuelgan del cuerpo, pero no se inclinan con él: tiran hacia abajo. */
-  private hangFoot({ foot, side, hang, hip }: Leg) {
+  private hangFoot({ foot, side, hang, hip, pair }: Leg) {
     const turn = new Quaternion().setFromRotationMatrix(this.frame())
     const shake = Math.sin(this.time * 83 + side.x * 2 + side.z) * 0.004 * this.thrust
     const from = this.body.position.clone().add(hip.clone().applyQuaternion(this.body.quaternion))
@@ -552,11 +586,13 @@ export class Robot {
     const at = hang.clone().applyQuaternion(turn).add(this.body.position).addScaledVector(this.up, shake)
     at.add(ankle).sub(from).clampLength(0, LEG_REACH).add(from).sub(ankle)
     // Junto al suelo aún no hay sitio para estirarse: la pata se despliega según sube.
-    keepClear(this.surface, at, JET_ROOM)
+    keepClear(this.surface, at, JET_ROOM * (1 - this.brace))
     // La pezuña acompaña a la pata, y la llama con ella.
     const up = from.sub(at).normalize().multiplyScalar(0.8 * (1 - this.brace)).add(this.up).normalize()
-    foot.position.lerp(at, this.lifted)
-    foot.quaternion.slerp(basis(up, side.clone().applyQuaternion(turn)), this.lifted)
+    // Al bajar, cada pie se clava en su sitio antes de que llegue el cuerpo.
+    const contact = 1 - MathUtils.smoothstep(this.falling, TOUCH[pair], TOUCH[pair] + 0.16)
+    foot.position.lerp(at, this.lifted * (1 - contact))
+    foot.quaternion.slerp(basis(up, side.clone().applyQuaternion(turn)), this.lifted * (1 - contact))
   }
 }
 

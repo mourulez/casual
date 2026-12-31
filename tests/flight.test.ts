@@ -23,7 +23,7 @@ function flyTo(game: Game, to: Vector3) {
   game.thrust(true)
   run(game, 0.2)
   for (let i = 0; i < 600 && game.flight!.active; i++) {
-    const over = to.clone().sub(game.position).projectOnPlane(game.up)
+    const over = to.clone().sub(game.ground.point).projectOnPlane(game.up)
     if (over.length() < 0.2 && to.dot(game.position) > 0) game.thrust(false)
     game.move(over, Math.min(over.length(), PAD_SPEED * DT))
     game.update(DT)

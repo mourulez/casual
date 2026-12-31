@@ -5,16 +5,20 @@ import type { Surface, SurfacePoint } from './surface.ts'
 /** Lo que tardan los micromotores en salir de las pezuñas antes de levantar al robot. */
 const WARM_UP = 0.06
 /** Aunque se suelte enseguida, empujan esto: el despegue más corto ya es un salto. */
-const MIN_BURN = 0.1
-const THRUST = 26
-const RISE = 4.4
+const MIN_BURN = 0.07
+/** Arranca de golpe y llega frenando: `EASE` dice desde cuánto antes del tope. */
+const THRUST = 60
+const RISE = 7.5
+const EASE = 1.7
 /** Lo que sube como mucho sobre el sitio del que despegó, pase por donde pase: ahí los motores ya solo lo sostienen. */
 export const CEILING = 1.8
-const GRAVITY = 7
+const GRAVITY = 14
 /** Al soltar mientras sube frena así de rápido: la altura depende de cuánto se mantiene pulsado. */
-const BRAKE = 18
-/** Planeando no cae más deprisa que esto. */
-const GLIDE = 1.15
+const BRAKE = 45
+/** No cae más deprisa que esto: da tiempo a elegir dónde. */
+const FALL = 3.2
+/** Si algo lo ha empujado por encima de su tope, vuelve a él así de despacio. */
+const SINK = 1.2
 /** Batería por segundo con los motores a tope, y la que recupera por segundo al pisar suelo. */
 const BURN = 3.2
 const REFILL = 5
@@ -90,11 +94,10 @@ export class Flight {
 
     const height = position.clone().sub(point).dot(up)
     if (this.thrusting) {
-      // Si algo lo ha empujado por encima de su tope, vuelve a él.
-      const top = Math.max(-GLIDE, RISE * Math.min(1, (this.limit - altitude) * 3))
+      const top = Math.max(-SINK, RISE * Math.min(1, (this.limit - altitude) * EASE))
       this.speed = Math.min(top, this.speed + THRUST * dt)
     } else {
-      this.speed = Math.max(-GLIDE, this.speed - (this.speed > 0 ? BRAKE : GRAVITY) * dt)
+      this.speed = Math.max(-FALL, this.speed - (this.speed > 0 ? BRAKE : GRAVITY) * dt)
     }
     this.height = height + this.speed * dt
     // También toca suelo si es una loma la que viene hacia él.

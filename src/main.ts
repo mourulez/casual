@@ -403,7 +403,7 @@ function face(ease: number) {
 /** Un paso donde el dedo mueve al robot: camina o vuela, la forma gira para que siga en su sitio y los motores echan humo. */
 function fly(dt: number) {
   const flight = game.flight!
-  const { airborne } = flight
+  const { airborne, speed } = flight
   if (game.phase === 'playing') {
     // Va hacia donde se aparta el dedo: a la derecha de la pantalla es x, y hacia arriba, alejarse por el suelo.
     const { x, y } = controls.flow
@@ -414,11 +414,11 @@ function fly(dt: number) {
   if (game.phase === 'playing') face(1 - Math.exp(-14 * dt))
   const { ground } = game
   if (!airborne && flight.airborne) {
-    world.puff(ground, 1.5)
+    world.puff(ground, 2.2)
     $('#hint').classList.add('off')
   }
   if (airborne && !flight.airborne) {
-    robot.land()
+    robot.land(-speed)
     world.puff(ground, 0.9)
   }
   world.castShade(ground.point, game.up, flight.airborne ? flight.height : 0)
