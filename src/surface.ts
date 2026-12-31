@@ -47,6 +47,20 @@ export class RoundedBox implements Surface {
   }
 }
 
+/** Un suelo llano sin fin, a cierta altura: la gravedad tira siempre hacia el mismo lado. */
+export class Floor implements Surface {
+  readonly half = new Vector3()
+  private readonly top: number
+
+  constructor(top: number) {
+    this.top = top
+  }
+
+  project(p: Vector3): SurfacePoint {
+    return { point: new Vector3(p.x, this.top, p.z), normal: new Vector3(0, 1, 0) }
+  }
+}
+
 /** Un dónut tumbado: gira alrededor del eje y. */
 export class Torus implements Surface {
   readonly half: Vector3

@@ -72,6 +72,10 @@ export class Game {
   /** Lo que la plataforma o la cinta han movido al robot en la última actualización. */
   readonly carried = new Vector3()
 
+  /** Acaba de soltarse de una pared o del techo, o de agarrarse: tiene que darse la vuelta. */
+  tumbled = false
+  private letGo = false
+
   private readonly finder: PathFinder
   private readonly both?: Surface
   private speed = 0
@@ -155,6 +159,7 @@ export class Game {
     this.boarding = false
     this.crossing = null
     this.settling = 0
+    this.tumbled = this.letGo = false
     this.carried.set(0, 0, 0)
   }
 
@@ -171,7 +176,9 @@ export class Game {
   /** El dedo sigue puesto, o se ha levantado: enciende o apaga los micromotores. */
   thrust(on: boolean) {
     if (!this.flight || (on && this.phase !== 'playing')) return
-    this.flight.hold(on)
+    // De una pared o del techo no despega: se suelta.
+    if (on && this.clings && !this.flight.airborne && this.up.dot(this.gravity) < 0.5) this.letGo = true
+    else this.flight.hold(on)
   }
 
   /** Avanza `distance` hacia `heading`, andando o volando. Por el aire va a la misma altura, siguiendo la forma del planeta. */
@@ -186,10 +193,16 @@ export class Game {
       const altitude = signedDistance(core, this.position)
       const { point, normal } = core.project(this.position.clone().add(step))
       this.position.copy(point).addScaledVector(normal, altitude)
+      this.level.flight!.grip?.clampPoint(this.position, this.position)
       return
     }
     // El paso se da a lo largo de lo que pisa: contra la pared de un escalón, hacia arriba.
     const { surface } = this.level
+    if (this.level.flight!.grip) {
+      const next = surface.project(step.add(this.position)).point
+      this.position.copy(surface.project(this.level.flight!.grip.clampPoint(next, next)).point)
+      return
+    }
     const { normal } = surface.project(this.position)
     step.applyQuaternion(new Quaternion().setFromUnitVectors(up, normal))
     this.position.copy(surface.project(step.add(this.position)).point)
@@ -211,9 +224,29 @@ export class Game {
     flight.airborne = true
   }
 
-  /** Hacia arriba en el aire. */
+  /** Hacia dónde queda su cabeza: en el aire, hacia arriba; agarrado, lejos de lo que pisa. */
   get up(): Vector3 {
+    if (this.clings && !this.flight!.airborne) return this.level.surface.project(this.position).normal
+    return this.gravity
+  }
+
+  /** Lo contrario de hacia donde se cae. */
+  get gravity(): Vector3 {
     return (this.level.flight?.core ?? this.level.surface).project(this.position).normal
+  }
+
+  /** Aquí los pies se agarran a todo. */
+  get clings(): boolean {
+    return Boolean(this.level.flight?.grip)
+  }
+
+  /** Dónde cae su sombra y a qué altura está, también colgado del techo. */
+  get shadow(): { point: Vector3; up: Vector3; height: number } {
+    const { ground, gravity, flight } = this
+    if (!this.clings || this.up.dot(gravity) > 0.9) return { point: ground.point, up: gravity, height: flight?.airborne ? flight.height : 0 }
+    const body = this.position.clone().addScaledVector(this.up, BODY_HEIGHT)
+    const { point } = below(this.level.surface, body, gravity)
+    return { point, up: gravity, height: Math.max(0, body.sub(point).dot(gravity) - BODY_HEIGHT) }
   }
 
   /** Lo que tiene debajo: lo que pisa o, en el aire, donde caería. */
@@ -254,6 +287,7 @@ export class Game {
 
   update(dt: number) {
     this.carried.set(0, 0, 0)
+    this.tumbled = false
     this.beam?.update(dt)
     if (this.phase === 'won') this.settleOnGoal(dt)
     // Sin batería, la cinta lo sigue llevando, pero ya no recoge nada.
@@ -277,11 +311,31 @@ export class Game {
     const gap = body.sub(point).dot(normal)
     if (gap >= BODY_GAP) return
     this.position.addScaledVector(normal, BODY_GAP - gap)
-    if (normal.dot(up) < -0.5) flight.speed = Math.min(flight.speed, 0)
+    if (normal.dot(up) < -0.5) {
+      const rising = flight.speed > 0
+      flight.speed = Math.min(flight.speed, 0)
+      if (rising && this.clings && normal.dot(up) < -0.9) {
+        flight.cling()
+        this.tumble(point)
+      }
+    }
+  }
+
+  /** Pasa a tener los pies en `to` sin que el cuerpo se mueva apenas: se da la vuelta sobre sí mismo. */
+  private tumble(to: Vector3) {
+    this.carried.copy(to).sub(this.position)
+    this.position.copy(to)
+    this.tumbled = true
   }
 
   private fly(flight: Flight, dt: number) {
     const { hazard, goal } = this.level
+    if (this.letGo) {
+      this.letGo = false
+      const body = this.position.clone().addScaledVector(this.up, BODY_HEIGHT)
+      flight.drop()
+      this.tumble(body.addScaledVector(this.up, -BODY_HEIGHT))
+    }
     const { up } = this
     const altitude = signedDistance(this.level.flight!.core, this.position)
     this.battery = flight.update(dt, this.position, this.ground, up, altitude, this.battery, this.capacity)

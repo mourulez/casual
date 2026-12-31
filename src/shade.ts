@@ -112,7 +112,7 @@ const DARKEN = /* glsl */ `
   // Lo que está el robot por encima de este punto: solo da sombra a lo que tiene debajo, y no a la otra cara del planeta.
   float shaded = 0.0;
   float above = shadeLift - dot(vPlace - shadeSpot, shadeUp);
-  if (above > -0.3 && dot(vPlace, shadeUp) > 0.0 && all(greaterThan(shadeAt, vec2(0.0))) && all(lessThan(shadeAt, vec2(1.0)))) {
+  if (above > -0.3 && dot(vPlace - shadeSpot, shadeUp) > -3.0 && all(greaterThan(shadeAt, vec2(0.0))) && all(lessThan(shadeAt, vec2(1.0)))) {
     float blur = 0.012 + 0.014 * clamp(above, 0.0, 3.0);
     for (int i = 0; i < ${TAPS}; i++) {
       float turn = float(i) * 2.4;

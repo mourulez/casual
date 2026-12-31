@@ -36,6 +36,8 @@ export class Controls {
   /** Giro por segundo, o velocidad del robot donde el dedo lo mueve a él. */
   private readonly spin = { x: 0, y: 0 }
   private pointer: number | null = null
+  /** Cuántas veces se ha apoyado el dedo: cambia con cada gesto. */
+  touches = 0
   private dragging = false
   private pressed = 0
   /** Cómo se mueve el robot al girar la forma; nada si solo se gira la vista. Entonces tampoco se puede dejar pulsado. */
@@ -58,6 +60,7 @@ export class Controls {
     element.addEventListener('pointerdown', (e) => {
       if (this.pointer !== null) return
       this.pointer = e.pointerId
+      this.touches++
       element.setPointerCapture(e.pointerId)
       this.dragging = false
       if (!this.drive) this.spin.x = this.spin.y = 0

@@ -62,8 +62,13 @@ const FLIGHT_WIDE = 2.1
 /** Lo que ocupa el robot por encima de sus pies, y lo cerca que puede quedar del borde de arriba, en píxeles. */
 const HEAD_ROOM = 0.8
 const HEAD_MARGIN = 24
+/** Donde el robot se agarra a todo la forma no gira con él: solo se inclina esto, lo justo para ver de frente lo que pisa. */
+const GRIP_TILT = 0.42
+/** Lo que se ve a los lados en esos niveles. */
+const GRIP_WIDE = 2.95
 const GROUND_HINT = $('#hint').innerHTML
 const FLIGHT_HINT = 'Desliza el dedo y mantenlo para que el robot no pare de andar.<br />Deja pulsado sin mover para despegar y desliza para volar.'
+const GRIP_HINT = 'Sube por la pared y anda boca abajo por el techo.<br />Deja pulsado sin mover para soltarte, y en el suelo, para despegar.'
 let levelIndex = levelFromAddress()
 let { game, world, robot, ghost, silhouette } = build()
 
@@ -309,7 +314,7 @@ function restart() {
   if (game.flight) {
     face(1)
   }
-  $('#hint').innerHTML = trial ? FLIGHT_HINT : GROUND_HINT
+  $('#hint').innerHTML = game.clings ? GRIP_HINT : trial ? FLIGHT_HINT : GROUND_HINT
   document.body.classList.remove('dark')
   setPaused(false)
 }
@@ -367,7 +372,7 @@ function update(dt: number) {
   }
 
   // Caminando mira hacia donde va; quieto, se gira hacia la cámara, salvo donde se mueve girando la forma: ahí se queda como estaba.
-  const flown = game.position.clone().sub(before)
+  const flown = game.position.clone().sub(before).sub(game.flight ? game.carried : new Vector3())
   const look = game.ahead
     ? game.ahead.clone().sub(game.position)
     : game.flight
@@ -375,6 +380,10 @@ function update(dt: number) {
     : world.object.worldToLocal(camera.position.clone()).sub(game.position)
   robot.surface = game.footing
   robot.carry(game.carried)
+  if (game.tumbled) {
+    robot.tumble()
+    course = null
+  }
   robot.position.copy(game.position)
   robot.charge = game.charge
   robot.wading = game.wading
@@ -395,9 +404,47 @@ function update(dt: number) {
 
 /** Gira a la vez la forma y el robot para dejarlo en su sitio de la pantalla: no cambia dónde está, solo cómo se ve. */
 function face(ease: number) {
+  if (game.clings) {
+    // Del suelo al techo pasa por la vista de frente, sin que nada se ponga del revés.
+    const { up } = game
+    const wanted = new Quaternion().setFromAxisAngle(up.clone().cross(new Vector3(0, 0, 1)).normalize(), Math.min(GRIP_TILT, up.angleTo(new Vector3(0, 0, 1))))
+    pivot.quaternion.slerp(wanted, ease)
+    return
+  }
   const seen = game.position.clone().applyQuaternion(pivot.quaternion).normalize()
   const turn = new Quaternion().setFromUnitVectors(seen, FLIGHT_VIEW)
   pivot.quaternion.premultiply(new Quaternion().slerp(turn, ease)).normalize()
+}
+
+/** Rumbo que llevaba el robot, con el dedo y lo que era arriba entonces, para seguir recto al doblar una esquina. */
+let course: { finger: Vector2; last: Vector2; touch: number; up: Vector3; heading: Vector3 } | null = null
+/** Lo que tiene que cambiar el dedo para que el robot vuelva a hacerle caso tal como se ve en pantalla. */
+const NEW_COURSE = 0.6
+const SAME_FACE = 0.03
+
+/**
+ * Hacia dónde anda agarrado a paredes y techos: hacia donde apunta el dedo en la pantalla, también boca abajo. Si al
+ * andar cambia de cara y el dedo no se ha movido, sigue recto: empujando hacia la pared, sube por ella y sale por el techo.
+ */
+function gripHeading(x: number, y: number): Vector3 {
+  const { up } = game
+  const finger = new Vector2(x, -y)
+  if (finger.length() < 1e-3) return new Vector3()
+  finger.normalize()
+  // En un rincón cuenta como si ya estuviera en el suelo o en el techo.
+  const face = Math.abs(up.y) > 0.35 ? new Vector3(0, Math.sign(up.y), 0) : new Vector3(Math.sign(up.x), 0, 0)
+  const direct = () => new Vector3(finger.x, finger.y, 0)
+    .applyQuaternion(new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), face)).projectOnPlane(up).normalize()
+  if (!course || course.touch !== controls.touches || Math.abs(course.finger.angleTo(finger)) > NEW_COURSE) {
+    course = { finger, last: finger, touch: controls.touches, up, heading: direct() }
+  } else if (course.up.angleTo(up) < SAME_FACE) {
+    Object.assign(course, { finger, last: finger, heading: direct() })
+  } else {
+    const turned = Math.atan2(course.last.cross(finger), course.last.dot(finger))
+    course.last = finger
+    course.heading.projectOnPlane(up).normalize().applyAxisAngle(up, turned)
+  }
+  return course.heading.clone()
 }
 
 /** Un paso donde el dedo mueve al robot: camina o vuela, la forma gira para que siga en su sitio y los motores echan humo. */
@@ -407,21 +454,24 @@ function fly(dt: number) {
   if (game.phase === 'playing') {
     // Va hacia donde se aparta el dedo: a la derecha de la pantalla es x, y hacia arriba, alejarse por el suelo.
     const { x, y } = controls.flow
-    const heading = new Vector3(x, -y * FLIGHT_VIEW.z, y * FLIGHT_VIEW.y)
-    game.move(heading.applyQuaternion(pivot.quaternion.clone().invert()), Math.hypot(x, y) * dt)
+    const heading = game.clings
+      ? gripHeading(x, y)
+      : new Vector3(x, -y * FLIGHT_VIEW.z, y * FLIGHT_VIEW.y).applyQuaternion(pivot.quaternion.clone().invert())
+    game.move(heading, Math.hypot(x, y) * dt)
   }
   game.update(dt)
-  if (game.phase === 'playing') face(1 - Math.exp(-14 * dt))
+  if (game.phase === 'playing') face(1 - Math.exp(-(game.clings ? 5 : 14) * dt))
   const { ground } = game
   if (!airborne && flight.airborne) {
-    world.puff(ground, 2.2)
+    if (flight.thrusting) world.puff(ground, 2.2)
     $('#hint').classList.add('off')
   }
   if (airborne && !flight.airborne) {
-    robot.land(-speed)
+    robot.land(Math.abs(speed))
     world.puff(ground, 0.9)
   }
-  world.castShade(ground.point, game.up, flight.airborne ? flight.height : 0)
+  const { point, up, height } = game.shadow
+  world.castShade(point, up, height)
   if (flight.airborne && flight.thrusting) world.exhaust(dt, game.position, ground.normal)
   robot.airborne = flight.airborne
   robot.thrusting = flight.thrusting
@@ -444,7 +494,7 @@ function resize() {
   const wide = Math.min(world.radius, FLIGHT_WIDE * zoom)
   // El robot sube lo mismo en un mapa grande: arriba solo crece el propio mapa.
   const top = FLIGHT_TOP + FLIGHT_WIDE * (zoom - 1)
-  const radius = game.flight ? Math.max(wide, (top * size) / 2 / (center - margin)) : world.radius
+  const radius = game.clings ? GRIP_WIDE : game.flight ? Math.max(wide, (top * size) / 2 / (center - margin)) : world.radius
   camera.position.z = (radius + VIEW_MARGIN) / Math.sin(angle)
   middle = center
   frame()
@@ -460,7 +510,7 @@ function frame() {
     camera.updateProjectionMatrix()
   }
   place(middle)
-  if (!game.flight) return
+  if (!game.flight || game.clings) return
   const head = pivot.localToWorld(game.position.clone().addScaledVector(game.up, HEAD_ROOM)).project(camera)
   const over = HEAD_MARGIN - ((1 - head.y) / 2) * innerHeight
   if (over > 0) place(middle + over)
@@ -533,5 +583,5 @@ renderer.setAnimationLoop((now) => {
 
 // Acceso para pruebas manuales; no se incluye en la versión publicada.
 if (import.meta.env.DEV) {
-  Object.assign(window, { casual: { get game() { return game }, get robot() { return robot }, get world() { return world }, get ghost() { return ghost }, pivot, camera, renderer, scene, update, Vector3, Quaternion } })
+  Object.assign(window, { casual: { get game() { return game }, get robot() { return robot }, get world() { return world }, get ghost() { return ghost }, get silhouette() { return silhouette }, pivot, camera, renderer, scene, update, Vector3, Quaternion } })
 }

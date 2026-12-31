@@ -83,6 +83,8 @@ const LAND_REACH = 1.2
 const TOUCH = [0.15, 0.07]
 /** Al caer, el cuerpo sigue bajando sobre las patas y rebota: muelle, freno, parte del golpe que recibe y lo más que se hunde. */
 const CUSHION = { stiffness: 230, damping: 17, share: 0.75, least: 0.7 }
+/** Voltereta al soltarse del techo o agarrarse a él, en radianes por segundo: nunca más lenta que `least`. */
+const FLIP = { least: 4, ease: 5 }
 /** Lo que alcanza la pata sin quedar recta. */
 const LEG_REACH = (THIGH + SHIN) * 0.985
 /** Sitio que necesita la tobera entre el pie y el suelo. */
@@ -151,6 +153,8 @@ export class Robot {
   private readonly core: Surface
   /** Mantiene el cuerpo a la altura media de los pies en vez de seguir cada canto. */
   private readonly steady: boolean
+  /** Anda también por paredes y techos. */
+  private readonly grip: boolean
   /** Altura media del corro de los pies respecto al punto que pisa, y la que ya ha tomado el cuerpo. */
   private midLevel = 0
   private level = 0
@@ -183,6 +187,8 @@ export class Robot {
   private readonly motion = new Vector3()
   /** Velocidad a la que sube o baja el cuerpo sobre las patas. */
   private heave = 0
+  /** Se está dando la vuelta en el aire: ha pasado del suelo al techo o al revés. */
+  private tumbling = false
   private deadTime = 0
   private pieces: Piece[] = []
   /** Lo que se ilumina cuando le da el rayo. */
@@ -192,6 +198,7 @@ export class Robot {
     this.surface = surface
     this.core = flight?.core ?? surface
     this.steady = Boolean(flight)
+    this.grip = Boolean(flight?.grip)
     this.hazard = hazard
     const paint = paintMaterial()
     this.skin = [paint, this.screen.material]
@@ -253,6 +260,7 @@ export class Robot {
     this.drift.set(0, 0, 0)
     this.motion.set(0, 0, 0)
     this.heave = 0
+    this.tumbling = false
     this.deadTime = 0
     for (const { part, size } of this.pieces) part.scale.copy(size)
     this.pieces = []
@@ -279,6 +287,16 @@ export class Robot {
     }
   }
 
+  /** Lo que era arriba ha cambiado de golpe: se da la vuelta alrededor de su cuerpo. */
+  tumble() {
+    this.tumbling = true
+  }
+
+  /** Con las patas en el aire, vuele o no. */
+  private get loose(): boolean {
+    return this.airborne || this.tumbling
+  }
+
   /** Toca suelo cayendo a `speed`: lo amortigua con las patas. */
   land(speed: number) {
     this.heave = -speed * CUSHION.share
@@ -301,13 +319,30 @@ export class Robot {
 
     // Mira un poco por delante para inclinarse a tiempo al entrar en un rincón o cruzar una arista.
     const ahead = this.position.clone().addScaledVector(this.velocity, LOOK_AHEAD)
-    this.up.lerp(this.uprightAt(ahead), 1 - Math.exp(-(this.steady ? 10 : 14) * dt)).normalize()
+    if (this.tumbling) this.flip(dt)
+    else this.up.lerp(this.uprightAt(ahead), 1 - Math.exp(-(this.steady ? 10 : 14) * dt)).normalize()
     this.turn(dt, look)
     this.updateFlight(dt)
-    if (!this.airborne) this.updateSteps(dt)
+    if (!this.loose) this.updateSteps(dt)
     this.poseBody(dt)
     this.poseFace(dt)
     for (const leg of this.legs) this.poseLeg(leg)
+  }
+
+  /** Hacia dónde va a quedar su espalda cuando acabe de darse la vuelta. */
+  private get righted(): Vector3 {
+    return (this.airborne ? this.core : this.surface).project(this.position).normal
+  }
+
+  private flip(dt: number) {
+    const target = this.righted
+    const angle = this.up.angleTo(target)
+    // Boca abajo del todo se puede girar hacia cualquier lado: da una voltereta hacia delante.
+    const axis = this.up.clone().cross(angle > 2.8 ? this.heading : target).normalize()
+    const step = Math.min(angle, (FLIP.least + angle * FLIP.ease) * dt)
+    this.up.applyAxisAngle(axis, step)
+    this.heading.applyAxisAngle(axis, step)
+    if (angle - step < 0.05) this.tumbling = false
   }
 
   /** Hacia dónde queda su espalda en un punto. */
@@ -326,7 +361,8 @@ export class Robot {
     this.midLevel = MathUtils.clamp(middle.dot(this.up), -0.2, 0.2)
     const plane = new Vector3()
     ring.forEach((at, i) => plane.add(at.clone().cross(ring[(i + 1) % STANCE])))
-    return plane.lengthSq() > 1e-6 && plane.dot(this.up) > 0 ? plane.normalize() : normal
+    // Al dar la vuelta a un borde fino, el corro se reparte entre las dos caras y no vale.
+    return plane.lengthSq() > 1e-6 && plane.dot(this.up) > 0 && plane.normalize().dot(normal) > (this.grip ? 0.8 : -1) ? plane : normal
   }
 
   /** Lo que toca ver en la pantalla. */
@@ -432,7 +468,7 @@ export class Robot {
   }
 
   private updateFlight(dt: number) {
-    this.lifted += (Number(this.airborne) - this.lifted) * (1 - Math.exp(-(this.airborne ? 30 : 18) * dt))
+    this.lifted += (Number(this.loose) - this.lifted) * (1 - Math.exp(-(this.loose ? 30 : 18) * dt))
     this.thrust += (Number(this.thrusting) - this.thrust) * (1 - Math.exp(-10 * dt))
     const brace = this.airborne ? 1 - MathUtils.smoothstep(this.falling, BRACE.ready, BRACE.from) : 1
     this.brace += (brace - this.brace) * (1 - Math.exp(-30 * dt))
@@ -442,7 +478,7 @@ export class Robot {
     for (const leg of this.legs) {
       // Las toberas se recogen antes de pisar.
       leg.jet?.update(dt, this.thrusting || (this.airborne && this.falling > 1), this.thrusting ? 1 : 0)
-      if (!this.airborne) {
+      if (!this.loose) {
         if (this.lifted < 0.01) {
           leg.hang.copy(this.standing(leg))
           leg.swing.set(0, 0, 0)
@@ -452,7 +488,8 @@ export class Robot {
       this.dangle(leg, dt, jolt)
       leg.step = 1
       // Los pies ya apuntan a donde caerían, y el que toca suelo se queda ahí.
-      if (this.falling < BRACE.from && this.falling > TOUCH[leg.pair]) leg.planted.copy(this.home(leg, this.falling))
+      if (!this.airborne) leg.planted.copy(this.home(leg))
+      else if (this.falling < BRACE.from && this.falling > TOUCH[leg.pair]) leg.planted.copy(this.home(leg, this.falling))
       leg.toe.copy(leg.side).applyMatrix4(this.frame())
     }
   }
@@ -530,7 +567,7 @@ export class Robot {
     if (this.mood === 'happy') bob += Math.abs(Math.sin(this.time * 7)) * 0.09
     this.float += (Number(this.wading && this.mood !== 'asleep') - this.float) * (1 - Math.exp(-3 * dt))
     bob += this.float * (0.03 + Math.sin(this.time * 1.9) * 0.025)
-    const at = this.position.clone().addScaledVector(this.up, this.height + bob + this.level)
+    const at = this.position.clone().addScaledVector(this.tumbling ? this.righted : this.up, this.height + bob + this.level)
     const clear = at.clone()
     if (this.mood !== 'asleep') keepClear(this.surface, clear, this.steady ? Math.min(BODY_CLEARANCE, Math.max(BODY_LOW, this.height * 0.95)) : BODY_CLEARANCE)
     // En un rincón cerrado la salida cambia de lado de golpe: se suaviza para que el cuerpo no tiemble.

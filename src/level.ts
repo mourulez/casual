@@ -1,4 +1,4 @@
-import { Quaternion, Vector3 } from 'three'
+import { Box3, Quaternion, Vector3 } from 'three'
 import type { BeamSetup } from './beam.ts'
 import { Frosting, RingBelt } from './belt.ts'
 import type { Belt } from './belt.ts'
@@ -10,7 +10,7 @@ import { MAGMA_SWELL } from './magma.ts'
 import { PLATFORM_SIZE, summit } from './platform.ts'
 import type { PlatformRoute } from './platform.ts'
 import type { Rind } from './rind.ts'
-import { Egg, Gourd, Horseshoe, Moebius, Pebble, RoundedBox, stairs, Torus, TunnelDrop } from './surface.ts'
+import { Egg, Floor, Gourd, Horseshoe, Moebius, Pebble, RoundedBox, stairs, Torus, TunnelDrop } from './surface.ts'
 import type { Surface } from './surface.ts'
 import { depthAt } from './water.ts'
 import type { Volume } from './water.ts'
@@ -49,6 +49,8 @@ export interface Level {
     floats?: Surface
     /** Cuántas veces más lejos se pone la cámara, para que quepa un mapa más grande. */
     zoom?: number
+    /** Los pies se agarran a paredes y techos: anda por ellos sin que la forma gire, y dejando pulsado se suelta. No sale de esta caja. */
+    grip?: Box3
   }
   /** Lo fina que es la malla de la forma; si no se dice, la de siempre. */
   cell?: number
@@ -421,8 +423,29 @@ function course({ core, riser, over }: Ground): Level {
 export const stepsTest = course(cubeGround)
 export const ballTest = course(ballGround)
 
+/**
+ * Una C de lado sobre un suelo: se sube andando por la pared y se acaba boca abajo en el techo. También se llega volando:
+ * al dar con él, se agarra.
+ */
+const GROUND = -1.5
+const ROOM = { wall: -1.3, height: 2.35, corner: 0.55 }
+const hook = rounded(
+  0.36,
+  place(new Vector3(-0.25, -0.1, 0), block(new Vector3(1.75, 1.8, 1.15), 0.36)),
+  invert(place(new Vector3(ROOM.wall + 3, GROUND + ROOM.height - 2, 0), block(new Vector3(3, 2, 9), ROOM.corner))),
+)
+const cave = new Sculpture(new Vector3(3, 2.5, 1.9), joined(ROOM.corner, hook, place(new Vector3(0, GROUND - 0.35, 0), block(new Vector3(2.8, 0.35, 1.7), 0.3))))
+export const ceilingTest: Level = {
+  surface: cave,
+  start: on(cave, 1.1, GROUND, 0.3),
+  goal: on(cave, -0.9, 1.7, 0),
+  stars: [on(cave, 0.3, GROUND + ROOM.height, 0.1), on(cave, -2, 0.2, 0)],
+  flight: { core: new Floor(GROUND), floats: new Sculpture(cave.half, hook), grip: new Box3(new Vector3(-2.45, -9, -0.75), new Vector3(2.45, 9, 0.8)) },
+  view: [0, 0],
+}
+
 /** Niveles de prueba, fuera del listado: se abren con su nombre en la dirección, como `#cubo`. */
-export const trials: Record<string, Level> = { cubo: stepsTest, esfera: ballTest, vuelo: flightTest }
+export const trials: Record<string, Level> = { techo: ceilingTest, cubo: stepsTest, esfera: ballTest, vuelo: flightTest }
 
 /** El progreso se guarda por número de nivel. Si cambia el orden no se convierte: se borra con `#reset`. */
 export const levels: Level[] = [

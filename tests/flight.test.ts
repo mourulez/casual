@@ -5,7 +5,7 @@ import { CEILING } from '../src/flight.ts'
 import { PAD_SPEED } from '../src/controls.ts'
 import { signedDistance } from '../src/surface.ts'
 import { BATTERY, Game } from '../src/game.ts'
-import { ballTest, flightTest, levels, stepsTest } from '../src/level.ts'
+import { ballTest, ceilingTest, flightTest, levels, stepsTest } from '../src/level.ts'
 import type { Level } from '../src/level.ts'
 import { block, either, place, Sculpture } from '../src/sculpt.ts'
 
@@ -271,5 +271,56 @@ test('va igual de deprisa andando, volando bajo o alto, y al doblar una arista',
         assert.ok(Math.abs(speed / PAD_SPEED - 1) < 0.02, `a ${altitude} va a ${speed}`)
       }
     }
+  }
+})
+
+/** Sube andando por la pared de dentro hasta quedar boca abajo. */
+function hang(game: Game) {
+  let heading = new Vector3(-1, 0, 0)
+  for (let i = 0; i < 400 && !(game.up.y < -0.99 && game.position.x > -0.3); i++) {
+    heading = march(game, heading)
+    game.update(DT)
+    assert.equal(game.flight!.airborne, false)
+    assert.ok(Math.abs(signedDistance(ceilingTest.surface, game.position)) < 1e-3)
+  }
+  assert.ok(game.up.y < -0.99, 'no llega al techo')
+}
+
+test('por la pared se sube al techo y se anda boca abajo; al dejar pulsado cae de pie en el suelo', () => {
+  const game = new Game(ceilingTest)
+  hang(game)
+  const { point, height } = game.shadow
+  assert.ok(Math.abs(point.y - ceilingTest.start.y) < 0.01 && height > 1, 'la sombra marca el suelo de debajo')
+  const { x } = game.position
+  game.thrust(true)
+  game.update(DT)
+  assert.ok(game.flight!.airborne && game.tumbled && game.up.y > 0.99)
+  // Con el dedo puesto, los motores no se encienden solos.
+  run(game, 2, () => assert.equal(game.flight!.thrusting, false))
+  assert.equal(game.flight!.airborne, false)
+  assert.ok(Math.abs(game.position.y - ceilingTest.start.y) < 0.01 && Math.abs(game.position.x - x) < 0.01)
+})
+
+test('volando hasta el techo se agarra a él y se queda aunque se suelte el dedo', () => {
+  const game = new Game(ceilingTest)
+  game.thrust(true)
+  run(game, 1.2)
+  game.thrust(false)
+  run(game, 1)
+  assert.equal(game.flight!.active, false)
+  assert.ok(game.up.y < -0.99)
+})
+
+test('donde se agarra a todo no se sale de la forma, vaya hacia donde vaya', () => {
+  const { grip } = ceilingTest.flight!
+  for (let i = 0; i < 12; i++) {
+    const game = new Game({ ...ceilingTest, goal: new Vector3(0, 99, 0) })
+    let heading = new Vector3(Math.cos((i * Math.PI) / 6), 0, Math.sin((i * Math.PI) / 6))
+    run(game, 12, () => {
+      const before = game.position.clone()
+      heading = march(game, heading)
+      assert.ok(grip!.distanceToPoint(game.position) < 0.02, `se sale: ${game.position.toArray()}`)
+      assert.ok(game.position.distanceTo(before) < 0.1, 'da un salto')
+    })
   }
 })

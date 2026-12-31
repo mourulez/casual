@@ -73,6 +73,21 @@ export class Flight {
     this.held = false
   }
 
+  /** Se suelta de donde estaba agarrado: cae sin motores hasta que se vuelva a pulsar. */
+  drop() {
+    this.airborne = true
+    this.speed = 0
+    this.burning = null
+  }
+
+  /** Se agarra a algo en pleno vuelo. */
+  cling() {
+    this.airborne = false
+    this.speed = 0
+    this.height = 0
+    this.burning = null
+  }
+
   hold(on: boolean) {
     this.held = on
     // En el aire los motores ya están fuera.
