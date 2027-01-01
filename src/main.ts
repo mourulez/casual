@@ -10,7 +10,7 @@ import { levels } from './level.ts'
 import { Menu } from './menu.ts'
 import { Portrait } from './portrait.ts'
 import { colorOf, gateOf, groupOf, Progress } from './progress.ts'
-import { Robot } from './robot.ts'
+import { BODY_HEIGHT, Robot } from './robot.ts'
 import { Silhouette } from './shade.ts'
 import { World } from './world.ts'
 
@@ -21,10 +21,12 @@ const VIEW_MARGIN = 0.32
 const VIEW_TOP = 5.06
 /** Lo que se ve a los lados como mucho: una forma más ancha puede salirse, porque el robot está siempre en el centro. */
 const VIEW_WIDE = 3.36
-/** Lo que ocupa el robot por encima de sus pies, y lo cerca que puede quedar del borde de arriba: en píxeles y en parte de la pantalla. */
+/** Lo que ocupa el robot por encima de sus pies, y lo cerca que puede quedar del borde de arriba, con la batería encima: en píxeles y en parte de la pantalla. */
 const HEAD_ROOM = 0.8
-const HEAD_MARGIN = 24
+const HEAD_MARGIN = 54
 const HEAD_SHARE = 0.13
+/** Lo que queda la batería por encima del centro del cuerpo, en la pantalla. */
+const BATTERY_LIFT = 0.5
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!
 
@@ -184,7 +186,6 @@ function closePanel() {
 
 /** Las estrellas caen de una en una en sus huecos, cada una con más confeti que la anterior. */
 function countStars() {
-  // Solo aquí se ve cuántas había: durante la partida es parte del misterio.
   $('#stars').ariaLabel = `${game.stars} de ${game.taken.length} estrellas`
   const slots = [...$('#stars').children]
   slots.forEach((slot) => slot.classList.remove('on'))
@@ -259,8 +260,25 @@ async function buyStar() {
   replay($('.total'), 'hit')
 }
 
+/** Las estrellas que lleva cogidas, sin decir cuáles. */
+function updateCount() {
+  const label = `${game.stars} de ${game.taken.length} estrellas`
+  if ($('#count').ariaLabel === label) return
+  $('#count').ariaLabel = label
+  ;[...$('#count').children].forEach((slot, i) => slot.classList.toggle('on', i < game.stars))
+}
+
+/** La batería va encima del robot, siempre derecha y del mismo tamaño. */
+function pinBattery() {
+  const body = pivot.localToWorld(game.position.clone().addScaledVector(game.up, BODY_HEIGHT))
+  const { x, y } = body.add(new Vector3(0, BATTERY_LIFT, 0)).project(camera)
+  $('#battery').style.transform = `translate(${((1 + x) / 2) * innerWidth}px, ${((1 - y) / 2) * innerHeight}px)`
+}
+
 function updateBattery() {
   const { battery } = game.flight
+  // Al ganar, la bandera ondea ahí mismo; electrocutado o quemado, ya no dice nada.
+  $('#battery').classList.toggle('off', game.phase !== 'playing' && game.phase !== 'lost')
   $('#battery i').style.width = `${battery * 100}%`
   $('#battery').classList.toggle('low', battery <= LOW_BATTERY)
   $('#battery').ariaValueNow = String(Math.round(battery * 100))
@@ -316,6 +334,7 @@ function update(dt: number) {
   robot.spin = flight.spin
   robot.update(dt, look)
   updateBattery()
+  updateCount()
 }
 
 /** Ha llegado a la bandera o ha perdido. La caja sale en cuanto acaba su animación, y al ganar, cuando queda centrado. */
@@ -406,11 +425,10 @@ function resize() {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
   renderer.setSize(innerWidth, innerHeight, false)
   camera.aspect = innerWidth / innerHeight
-  // La forma cabe siempre entera por encima de la batería; si sobra sitio, queda centrada.
+  // La forma cabe siempre entera, centrada.
   const margin = 12
-  const bottom = $('#battery').getBoundingClientRect().top - margin
-  const size = Math.min(innerWidth, bottom - margin)
-  const center = Math.min(innerHeight / 2, bottom - size / 2)
+  const size = Math.min(innerWidth, innerHeight - 2 * margin)
+  const center = innerHeight / 2
   const angle = Math.atan((size / innerHeight) * Math.tan(MathUtils.degToRad(camera.fov / 2)))
   // Al volar sube por encima de la forma: en apaisado hay que alejarse para que no se salga por arriba.
   const radius = Math.max(Math.min(world.radius, VIEW_WIDE), (VIEW_TOP * size) / 2 / (center - margin))
@@ -489,6 +507,7 @@ renderer.setAnimationLoop((now) => {
   if (!paused) update(dt)
   if (!$('#panel').hidden && $('#panel').dataset.kind !== 'won') portrait.update(dt)
   frame()
+  pinBattery()
   silhouette.prepare(renderer, world.object, game.position)
   ghost.prepare(renderer, camera)
   renderer.render(scene, camera)
