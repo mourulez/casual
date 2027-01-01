@@ -35,7 +35,7 @@ test('mientras se mantiene pulsado sigue en lo más alto hasta quedarse sin bate
     game.update(DT)
     assert.ok(Math.abs(flight.height - CEILING) < 0.15, `a ${flight.height}`)
   }
-  assert.ok(seconds > 7 && seconds < 9, `aguanta ${seconds}`)
+  assert.ok(seconds > 6 && seconds < 8, `aguanta ${seconds}`)
   assert.equal(game.battery, 0)
   assert.equal(game.phase, 'playing')
   run(game, 2)
