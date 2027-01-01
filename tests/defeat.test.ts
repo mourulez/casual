@@ -34,7 +34,7 @@ test('la recarga de emergencia deja seguir una sola vez por intento, y solo sin 
   game.lose('lost')
   game.recharge()
   assert.equal(game.phase, 'playing')
-  assert.equal(game.flight.battery, 0.2)
+  assert.equal(game.battery, 20)
   game.lose('lost')
   game.recharge()
   assert.equal(game.phase, 'lost')

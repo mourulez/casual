@@ -17,7 +17,7 @@ test('da una vuelta entera, y la acaba antes de tocar el suelo', () => {
   assert.ok(spinHeight(SPIN.land - 0.02) > 0)
 })
 
-test('flota, vuelve a caer donde estaba y no gasta batería', () => {
+test('flota, vuelve a caer donde estaba y gasta lo que un salto corto', () => {
   const game = new Game(free)
   game.spin()
   let top = 0
@@ -25,7 +25,7 @@ test('flota, vuelve a caer donde estaba y no gasta batería', () => {
   assert.ok(top > 0.45 && top < 0.65, `sube ${top}`)
   assert.ok(!game.flight.airborne && game.flight.spin === null)
   assert.ok(game.position.distanceTo(free.start) < 1e-3)
-  assert.equal(game.flight.battery, 1)
+  assert.equal(Math.round(game.battery), 97)
 })
 
 test('en el aire no empieza otro, y con los motores se puede seguir hacia arriba', () => {
