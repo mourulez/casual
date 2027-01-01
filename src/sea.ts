@@ -1,6 +1,7 @@
 import {
   BufferGeometry, Float32BufferAttribute, Group, InstancedMesh, Matrix3, Matrix4, Mesh, MeshBasicMaterial, ShaderMaterial, SphereGeometry, Vector3,
 } from 'three'
+import { School } from './fish.ts'
 import { ball, DEPTH } from './land.ts'
 import { RAFT_HALF } from './raft.ts'
 import type { Raft } from './raft.ts'
@@ -25,6 +26,8 @@ export class Sea {
   private readonly uniforms
   private readonly bubbles = new InstancedMesh(new SphereGeometry(1, 8, 6), new MeshBasicMaterial({ color: '#c9fbff' }), BUBBLES)
 
+  private readonly school: School
+
   constructor(relief: Relief, rafts: number, shade: Shade) {
     this.rafts = Array.from({ length: rafts }, () => new Matrix3())
     this.uniforms = {
@@ -45,7 +48,8 @@ export class Sea {
     paintShade(material, shade)
     const water = new Mesh(waterGeometry(relief), material)
     water.renderOrder = ORDER
-    this.object.add(water, this.bubbles)
+    this.school = new School(relief)
+    this.object.add(water, this.bubbles, this.school.mesh)
     this.scatter(relief)
   }
 
@@ -65,6 +69,7 @@ export class Sea {
 
   update(dt: number) {
     this.uniforms.time.value += dt
+    this.school.update(dt)
     this.uniforms.zap.value = Math.min(ZAP_TIME, this.uniforms.zap.value + dt)
   }
 
