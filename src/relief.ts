@@ -12,10 +12,13 @@ const OVERHANG = 0.12
 /** Los pies no pisan más cerca del borde que esto, y lo que se apartan como mucho para encontrarlo. */
 const TOEHOLD = 0.12
 const STRETCH = 0.6
-/** Mitad del ancho de los caminos, lo que serpentean y lo que se funden donde se juntan. */
-const PATH = 0.16
+/** Mitad del ancho de los caminos, que es el del robot con las patas puestas, lo que serpentean y lo que se funden donde se juntan. */
+const PATH = 0.53
 const WANDER = 0.26
 const JUNCTION = 0.35
+/** Lo que la hierba queda por encima de los caminos, y lo que ocupa el bordillo. */
+const TURF = 0.075
+const KERB = 0.15
 /** Separación con la que se miden las pendientes. */
 const PROBE = 0.02
 
@@ -49,10 +52,17 @@ export interface Path {
 export class Relief implements Surface {
   readonly half: Vector3
   readonly planet: Planet
+  /** Los caminos, con sus ejes ya calculados: `ahead`, hacia dónde va, y `side`, a un lado. */
+  private readonly trails: { from: Vector3; side: Vector3; ahead: Vector3; angle: number }[]
+  private readonly spot = new Vector3()
 
   constructor(planet: Planet) {
     this.planet = planet
-    this.half = new Vector3().setScalar(planet.sea + BANK + HILLS + 0.05)
+    this.half = new Vector3().setScalar(planet.sea + BANK + HILLS + TURF + 0.05)
+    this.trails = planet.paths.map(({ from, to }) => {
+      const side = from.clone().cross(to).normalize()
+      return { from, side, ahead: side.clone().cross(from), angle: from.angleTo(to) }
+    })
   }
 
   /** Lo que hay hasta la orilla, medido por el suelo: positivo en tierra y negativo en el agua. `d`: dirección unitaria. */
@@ -69,8 +79,13 @@ export class Relief implements Surface {
     return this.shore(d)
   }
 
-  /** Altura de la tierra sobre el agua: la playa sube despacio desde la orilla. Pasada la orilla sigue a ras de agua. */
+  /** Altura de la tierra sobre el agua, con la hierba algo más alta que los caminos y la playa. */
   top(d: Vector3, shore = this.shore(d)): number {
+    return this.soil(d, shore) + TURF * MathUtils.smoothstep(this.grass(d, shore), -KERB / 2, KERB / 2)
+  }
+
+  /** La misma altura sin contar la hierba: la playa sube despacio desde la orilla. Pasada la orilla sigue a ras de agua. */
+  private soil(d: Vector3, shore = this.shore(d)): number {
     const dry = Math.max(0, shore)
     const beach = BANK * (1 - Math.exp(-(1.2 * dry + 5 * dry * dry)))
     const inland = MathUtils.smoothstep(shore, 0.4, 1.4)
@@ -86,22 +101,23 @@ export class Relief implements Surface {
 
   /** Lo que hay hasta el camino más cercano, medido por el suelo; negativo dentro. */
   private trail(d: Vector3): number {
-    const { sea, paths } = this.planet
+    const { sea } = this.planet
+    // El borde no va recto: entra y sale un poco.
+    const rough = 0.045 * Math.sin(17 * d.x + 9 * d.z) + 0.035 * Math.sin(23 * d.z - 14 * d.y + 8 * d.x)
     let least = Infinity
-    paths.forEach(({ from, to }, i) => {
-      const angle = from.angleTo(to)
-      const side = from.clone().cross(to).normalize()
-      const t = MathUtils.clamp(Math.atan2(side.clone().cross(from).dot(d), from.dot(d)) / angle, 0, 1)
+    for (let i = 0; i < this.trails.length; i++) {
+      const { from, side, ahead, angle } = this.trails[i]
+      const t = MathUtils.clamp(Math.atan2(ahead.dot(d), from.dot(d)) / angle, 0, 1)
       // Cada uno serpentea a su manera, y a ratos se estrecha.
       const gone = t * angle * sea
-      const bend = WANDER * Math.sin(t * Math.PI) * (Math.sin(gone * 1.5 + i * 2.1) + 0.45 * Math.sin(gone * 3.3 + i * 4.7))
-      const on = from.clone().applyAxisAngle(side, t * angle).addScaledVector(side, bend / sea).normalize()
-      const off = sea * on.angleTo(d) - PATH * (1 + 0.3 * Math.sin(gone * 2.6 + i * 1.3) + 0.15 * Math.sin(gone * 6.1 + i))
+      const bend = WANDER * Math.sin(t * Math.PI) * (Math.sin(gone * 1.5 + i * 2.1) + 0.3 * Math.sin(gone * 3.3 + i * 4.7))
+      const on = this.spot.copy(from).multiplyScalar(Math.cos(t * angle)).addScaledVector(ahead, Math.sin(t * angle)).addScaledVector(side, bend / sea)
+      const off = sea * on.normalize().distanceTo(d) - PATH * (1 + 0.1 * Math.sin(gone * 2.6 + i * 1.3))
       // Donde se juntan, el rincón se redondea.
       const mix = Math.max(0, 1 - Math.abs(off - least) / JUNCTION)
-      least = Math.min(off, least) - (least < Infinity ? (mix * mix * JUNCTION) / 4 : 0)
-    })
-    return least
+      least = Math.min(off, least) - (mix * mix * JUNCTION) / 4
+    }
+    return least + rough
   }
 
   /** Dónde crece la hierba (positivo) y dónde está la tierra desnuda. */
@@ -133,8 +149,8 @@ export class Relief implements Surface {
     const radius = this.radiusAt(d)
     const point = d.clone().multiplyScalar(radius)
     if (radius <= this.planet.sea) return { point, normal: d }
-    // La orilla no cuenta como pared: la pendiente es solo la de las lomas.
-    return { point, normal: d.clone().sub(this.slope(d, (at) => this.top(at))).normalize() }
+    // Ni la orilla ni el bordillo de la hierba lo inclinan: la pendiente es solo la de las lomas.
+    return { point, normal: d.clone().sub(this.slope(d, (at) => this.soil(at))).normalize() }
   }
 
   distance(p: Vector3): number {

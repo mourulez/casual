@@ -50,6 +50,7 @@ Cada subida a `main` se publica en GitHub Pages con `.github/workflows/deploy.ym
 - `src/relief.ts`: un planeta con tierra, agua e islas: dónde está la orilla, las lomas y la hierba.
 - `src/raft.ts`: las plataformas que flotan.
 - `src/land.ts` y `src/sea.ts`: cómo se dibujan la tierra, la playa y el agua.
+- `src/fish.ts`: los peces, que son solo un adorno.
 - `src/surface.ts` y `src/mesh.ts`: qué es una forma, la esfera y cómo se saca la malla de cualquier forma.
 - `src/controls.ts`: el pad invisible.
 - `src/game.ts` y `src/flight.ts`: las reglas y el movimiento del robot, sin dibujo; el vuelo y la batería.

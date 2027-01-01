@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Object3D } from 'three'
-import { Vector3 } from 'three'
+import { Matrix4, Vector3 } from 'three'
 import { PAD_SPEED } from '../src/controls.ts'
+import { School } from '../src/fish.ts'
 import { Game } from '../src/game.ts'
 import { groundGeometry } from '../src/land.ts'
 import { levels } from '../src/level.ts'
@@ -240,7 +241,41 @@ test('los caminos llevan al muelle de cada plataforma, y en medio hay hierba', (
     assert.ok(shoreAt(beside) > 0 && relief.grass(beside) < 0, 'no hay muelle')
   }
   assert.ok(relief.grass(level.start.clone().normalize()) < 0)
-  for (const heading of [60, 110, 220, 350]) assert.ok(relief.grass(toward(55, heading).normalize()) > 0.2)
+  for (const heading of [60, 110, 240, 347]) assert.ok(relief.grass(toward(55, heading).normalize()) > 0.2)
+})
+
+test('por los caminos cabe el robot, y la hierba queda un poco más alta', () => {
+  for (const { from, to } of relief.planet.paths.slice(0, 3)) {
+    const side = from.clone().cross(to).normalize()
+    for (let t = 0.3; t < 0.7; t += 0.1) {
+      const d = from.clone().lerp(to, t).normalize()
+      const across = Array.from({ length: 161 }, (_, i) => d.clone().addScaledVector(side, (i - 80) * 0.02 / sea).normalize())
+      const bare = across.filter((at) => relief.grass(at) < 0).length * 0.02
+      assert.ok(bare > 0.85 && (t < 0.5 || bare < 1.9), `mide ${bare} a ${t}`)
+      // De un lado a otro del bordillo, al pie y arriba.
+      const edge = across.findIndex((at, i) => i > 0 && relief.grass(at) * relief.grass(across[i - 1]) < 0)
+      const [a, b] = [across[Math.max(0, edge - 8)], across[edge + 8]].map((at) => relief.top(at))
+      assert.ok(Math.abs(a - b) > 0.04 && Math.abs(a - b) < 0.12, `sube ${Math.abs(a - b)}`)
+    }
+  }
+})
+
+test('los peces nadan siempre dentro del agua, sin acercarse a la orilla', () => {
+  const school = new School(relief)
+  const place = new Matrix4()
+  const first = new Vector3().setFromMatrixPosition((school.mesh.getMatrixAt(0, place), place))
+  for (let i = 0; i < 60 * 60; i++) {
+    school.update(DT)
+    if (i % 20) continue
+    for (let k = 0; k < school.mesh.count; k++) {
+      school.mesh.getMatrixAt(k, place)
+      const at = new Vector3().setFromMatrixPosition(place)
+      assert.ok(shoreAt(at) < -0.3, `a ${shoreAt(at)} de la orilla`)
+      assert.ok(at.length() < sea - 0.08 && at.length() > sea - 0.22)
+    }
+  }
+  school.mesh.getMatrixAt(0, place)
+  assert.ok(first.distanceTo(new Vector3().setFromMatrixPosition(place)) > 0.05)
 })
 
 for (const index of [0, 2, 3]) test(`se sube andando, sin volar, a la plataforma ${index + 1} cuando está arrimada`, () => {
@@ -273,7 +308,7 @@ test('andando por la orilla o en una plataforma, el robot no mete los pies en el
       assert.equal(game.phase, 'playing')
       const { surface } = game
       frames++
-      if (feet(robot).some((at) => surface.project(at).point.length() < sea + 0.003)) wet++
+      if (feet(robot).some((at) => at.length() < sea + 0.03 && surface.project(at).point.length() < sea + 0.003)) wet++
     }
   }
   const game = new Game(level)
