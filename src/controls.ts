@@ -1,71 +1,139 @@
-import { Quaternion, Vector3 } from 'three'
-import type { Object3D } from 'three'
+import { Vector2 } from 'three'
 
-const TAP_DISTANCE = 10
-const TAP_TIME = 400
-const X = new Vector3(1, 0, 0)
-const Y = new Vector3(0, 1, 0)
+/** Lo que hay que mantener el dedo quieto para despegar, y para volver a dar gas en el aire, en milisegundos. */
+const HOLD_TIME = { walking: 170, airborne: 100 }
+/** Lo que frena al soltar el dedo: en el aire tiene más inercia. */
+const FRICTION = { walking: 6, airborne: 2.5 }
+/** Lo que tiene que moverse el dedo para empezar a dirigir al robot, y lo que puede temblar sin que cuente como moverse. */
+const DRAG_DISTANCE = 10
+const STILL = 3
+/** Velocidad del robot con el pad a tope: la misma andando que volando, esté donde esté. */
+export const PAD_SPEED = 2.4
+/** Lo que tarda en hacer caso. */
+const EASE = 10
+/** Radio del pad, en píxeles. Si el dedo se va más lejos arrastra el centro: así cambiar de sentido es inmediato. */
+const PAD = 60
+/** Cerca del centro no hace nada. */
+const PAD_REST = 8
+/** Si se vuelve a pulsar antes de estos milisegundos, despega con la carrera que llevaba al soltar. */
+const RUN_UP = 350
+/** Al agarrarse a una pared se queda quieto esto antes de seguir al dedo: da tiempo a soltar y saltar desde ahí. */
+const GRAB_TIME = 400
 
-/** Arrastrar gira el objeto (con inercia); un toque corto avisa con su posición en pantalla. */
+/**
+ * El control del robot, con un solo dedo. Es un pad invisible: donde se apoya es el centro, y el robot va hacia donde se
+ * aparta, tanto más deprisa cuanto más lejos, hasta que se suelta. Dejar pulsado sin mover avisa para despegar.
+ */
 export class Controls {
-  private readonly target: Object3D
-  private readonly spin = { x: 0, y: 0 }
+  /** Velocidad que lleva el robot, hacia la derecha y hacia abajo de la pantalla. */
+  readonly flow = new Vector2()
+  /** Cuántas veces se ha apoyado el dedo: cambia con cada gesto. */
+  touches = 0
+  /** El robot está en el aire. */
+  airborne = false
+
+  private readonly onHold: (on: boolean) => void
   private pointer: number | null = null
   private dragging = false
+  private holding = false
+  /** Desde cuándo está quieto el dedo. */
+  private pressed = 0
+  /** Dónde se apoyó el dedo y dónde se paró por última vez. */
+  private readonly start = new Vector2()
+  private readonly still = new Vector2()
+  /** Centro del pad y lo que el dedo se aparta de él. */
+  private readonly center = new Vector2()
+  private readonly push = new Vector2()
+  /** Velocidad que llevaba al soltar, y cuándo fue. */
+  private readonly run = new Vector2()
+  private released = -Infinity
+  /** Gesto con el que se agarró a una pared, y hasta cuándo no se le hace caso. */
+  private grabbed = { touch: -1, until: 0 }
 
-  constructor(element: HTMLElement, target: Object3D, onTap: (x: number, y: number) => void) {
-    this.target = target
-    let start = { x: 0, y: 0, time: 0 }
-    let last = { x: 0, y: 0, time: 0 }
-
+  /** `onHold`: el dedo se ha quedado pulsado, o se ha soltado después. */
+  constructor(element: HTMLElement, onHold: (on: boolean) => void) {
+    this.onHold = onHold
     element.addEventListener('pointerdown', (e) => {
       if (this.pointer !== null) return
-      this.pointer = e.pointerId
       element.setPointerCapture(e.pointerId)
+      this.pointer = e.pointerId
+      this.touches++
       this.dragging = false
-      this.spin.x = this.spin.y = 0
-      start = last = { x: e.clientX, y: e.clientY, time: e.timeStamp }
+      this.pressed = performance.now()
+      if (this.pressed - this.released > RUN_UP) this.run.copy(this.flow)
+      this.push.set(0, 0)
+      for (const point of [this.start, this.still, this.center]) point.set(e.clientX, e.clientY)
     })
     element.addEventListener('pointermove', (e) => {
-      if (e.pointerId !== this.pointer) return
-      if (!this.dragging && Math.hypot(e.clientX - start.x, e.clientY - start.y) < TAP_DISTANCE) return
-      this.dragging = true
-      const scale = 4.2 / Math.min(innerWidth, innerHeight)
-      const dx = (e.clientX - last.x) * scale
-      const dy = (e.clientY - last.y) * scale
-      const dt = Math.max(1, e.timeStamp - last.time) / 1000
-      this.rotate(dx, dy)
-      this.spin.x += (dx / dt - this.spin.x) * 0.4
-      this.spin.y += (dy / dt - this.spin.y) * 0.4
-      last = { x: e.clientX, y: e.clientY, time: e.timeStamp }
+      if (e.pointerId === this.pointer) this.drag(new Vector2(e.clientX, e.clientY))
     })
-    const release = (e: PointerEvent, tap: boolean) => {
+    const release = (e: PointerEvent) => {
       if (e.pointerId !== this.pointer) return
       this.pointer = null
-      if (tap && !this.dragging && e.timeStamp - start.time < TAP_TIME) onTap(e.clientX, e.clientY)
-      // Si el dedo se detuvo antes de soltar, no hay inercia.
-      if (e.timeStamp - last.time > 80) this.spin.x = this.spin.y = 0
+      this.push.set(0, 0)
+      if (this.dragging) {
+        this.run.copy(this.flow)
+        this.released = performance.now()
+      }
+      this.letGo()
     }
-    element.addEventListener('pointerup', (e) => release(e, true))
-    element.addEventListener('pointercancel', (e) => release(e, false))
+    element.addEventListener('pointerup', release)
+    element.addEventListener('pointercancel', release)
+  }
+
+  private drag(at: Vector2) {
+    if (!this.dragging && at.distanceTo(this.start) < (this.holding ? STILL : DRAG_DISTANCE)) {
+      // Un arrastre que empieza despacio no es dejar pulsado: la espera cuenta desde que el dedo se para.
+      if (at.distanceTo(this.still) > STILL) {
+        this.still.copy(at)
+        this.pressed = performance.now()
+      }
+      return
+    }
+    // Si ya estaba dejando pulsado lo sigue estando: el mismo dedo sostiene al robot y lo dirige.
+    this.dragging = true
+    this.push.copy(at).sub(this.center).clampLength(0, PAD)
+    this.center.copy(at).sub(this.push)
   }
 
   update(dt: number) {
-    if (this.pointer !== null) return
-    this.rotate(this.spin.x * dt, this.spin.y * dt)
-    const friction = Math.exp(-4 * dt)
-    this.spin.x *= friction
-    this.spin.y *= friction
+    const now = performance.now()
+    const mode = this.airborne ? 'airborne' : 'walking'
+    const touching = this.pointer !== null
+    if (touching && !this.dragging && !this.holding && now - this.pressed > HOLD_TIME[mode]) {
+      this.holding = true
+      this.onHold(true)
+    }
+    if (this.grabbed.touch === this.touches && now < this.grabbed.until) return
+    if (touching && (this.dragging || !this.holding)) {
+      this.flow.lerp(this.dragging ? this.wanted() : this.run, 1 - Math.exp(-EASE * dt))
+    } else {
+      this.flow.multiplyScalar(Math.exp(-FRICTION[mode] * dt))
+    }
   }
 
+  /** Se ha agarrado a una pared: pierde la carrera y, si el dedo sigue puesto, espera un momento. */
+  grab() {
+    this.flow.set(0, 0)
+    this.grabbed = { touch: this.touches, until: performance.now() + GRAB_TIME }
+  }
+
+  /** Deja al robot parado y sin motores, aunque el dedo siga puesto. */
   stop() {
-    this.spin.x = this.spin.y = 0
+    for (const speed of [this.flow, this.push, this.run]) speed.set(0, 0)
+    this.airborne = false
+    this.letGo()
   }
 
-  private rotate(yaw: number, pitch: number) {
-    this.target.quaternion
-      .premultiply(new Quaternion().setFromAxisAngle(Y, yaw))
-      .premultiply(new Quaternion().setFromAxisAngle(X, pitch))
-      .normalize()
+  /** Velocidad que pide el pad. */
+  private wanted(): Vector2 {
+    const push = Math.max(0, this.push.length() - PAD_REST) / (PAD - PAD_REST)
+    return this.push.clone().setLength(push * PAD_SPEED)
+  }
+
+  private letGo() {
+    if (!this.holding) return
+    this.holding = false
+    this.onHold(false)
   }
 }

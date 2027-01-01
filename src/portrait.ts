@@ -1,16 +1,18 @@
 import {
   CircleGeometry, DirectionalLight, HemisphereLight, Mesh, PerspectiveCamera, Scene, ShadowMaterial, Vector3, WebGLRenderer,
 } from 'three'
+import type { Defeat } from './game.ts'
 import { Robot } from './robot.ts'
 import type { Face } from './screen.ts'
 import type { Surface } from './surface.ts'
 
-export type PortraitKind = 'pause' | 'lost' | 'dead' | 'shocked'
+type PortraitKind = 'pause' | Defeat
 
 /** Suelo plano para posar. */
 const floor: Surface = {
   half: new Vector3(1, 1, 1),
   project: (p) => ({ point: new Vector3(p.x, 0, p.z), normal: new Vector3(0, 1, 0) }),
+  distance: (p) => p.y,
 }
 const FRONT = new Vector3(0.12, 0, 1).normalize()
 const FACES: Record<PortraitKind, Face> = { pause: 'bars', lost: 'crosses', dead: 'skulls', shocked: 'skulls' }

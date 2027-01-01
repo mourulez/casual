@@ -2,11 +2,16 @@ import { Vector3 } from 'three'
 import { signedDistance } from './surface.ts'
 import type { Surface, SurfacePoint } from './surface.ts'
 
-export interface SurfaceMesh {
+interface SurfaceMesh {
   vertices: SurfacePoint[]
   /** Índices de cada cuadrilátero, en sentido antihorario visto desde fuera. */
   quads: [number, number, number, number][]
 }
+
+/** Puntos por lado de los bloques en que se reparte la rejilla. */
+const BLOCK = 6
+/** Margen para no saltarse un trozo de superficie donde la distancia es solo aproximada. */
+const CAUTION = 1.6
 
 /**
  * Cubre de cuadriláteros cualquier forma, también con entrantes («surface nets»): pone un vértice
@@ -20,10 +25,21 @@ export function meshSurface(surface: Surface, cell: number): SurfaceMesh {
     new Vector3(x - (sx - 1) / 2, y - (sy - 1) / 2, z - (sz - 1) / 2).multiplyScalar(cell)
 
   const distance = new Float32Array(sx * sy * sz)
-  for (let z = 0, i = 0; z < sz; z++) {
-    for (let y = 0; y < sy; y++) {
-      for (let x = 0; x < sx; x++, i++) {
-        distance[i] = signedDistance(surface, corner(x, y, z))
+  // La rejilla va por bloques: si la superficie queda lejos del centro de uno, no hace falta mirar sus puntos.
+  const middle = (BLOCK - 1) / 2
+  const far = middle * Math.sqrt(3) * cell * CAUTION
+  for (let bz = 0; bz < sz; bz += BLOCK) {
+    for (let by = 0; by < sy; by += BLOCK) {
+      for (let bx = 0; bx < sx; bx += BLOCK) {
+        const around = signedDistance(surface, corner(bx + middle, by + middle, bz + middle))
+        const skip = Math.abs(around) > far
+        for (let z = bz; z < Math.min(sz, bz + BLOCK); z++) {
+          for (let y = by; y < Math.min(sy, by + BLOCK); y++) {
+            for (let x = bx; x < Math.min(sx, bx + BLOCK); x++) {
+              distance[x + y * stride[1] + z * stride[2]] = skip ? around : signedDistance(surface, corner(x, y, z))
+            }
+          }
+        }
       }
     }
   }

@@ -76,7 +76,7 @@ button:focus-visible { outline: 3px solid #2b3350; outline-offset: 3px; }
 body::after { content: ''; position: fixed; inset: 0; background: #1b1f3a; opacity: 0; pointer-events: none; transition: opacity 0.9s; }
 body.dark::after { opacity: 0.5; }
 
-/* Caja central: la misma para pausa, éxito y fracaso. Solo cambia `data-kind`. */
+/* Caja central: la misma para la pausa, el final y las derrotas. Solo cambia `data-kind`. */
 #panel { position: fixed; inset: 0; z-index: 1; padding: 20px; display: grid; place-items: center; animation: fade 0.25s; }
 #panel[data-kind='pause'] { background: #2b335066; }
 #panel[data-kind='won'] { background: #fff3; }
@@ -150,10 +150,8 @@ body.dark::after { opacity: 0.5; }
 .tile span svg { width: 32%; fill: #ffffff2e; }
 .tile span .gold { fill: #ffd23f; stroke: none; }
 .tile:disabled { cursor: default; background: color-mix(in srgb, var(--tile) 42%, #fdf1e7); box-shadow: none; }
-.tile:disabled b, .tile.missing > svg { opacity: 0.55; }
+.tile:disabled b { opacity: 0.55; }
 .locked span { opacity: 0.35; }
-.missing b { font-size: 19px; }
-.missing > svg { width: 24px; margin-bottom: 6px; }
 /* El siguiente por superar. */
 .fresh { outline: 4px solid #fff; animation: beckon 1.6s ease-in-out infinite; }
 .gate { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; }

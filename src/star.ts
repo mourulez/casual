@@ -3,10 +3,12 @@ import type { BufferGeometry, MeshBasicMaterial } from 'three'
 
 const Y = new Vector3(0, 1, 0)
 /** Altura a la que flota sobre la superficie. */
-const HEIGHT = 0.3
+export const HEIGHT = 0.3
 /** Altura sobre el suelo, encima de la cabeza del robot, a la que acaba al recogerla. */
 const OVERHEAD = 1.05
 const COLLECT_TIME = 0.75
+/** Del centro a la punta. */
+export const STAR_RADIUS = 0.18
 
 /** Estrella que flota y gira; al recogerla vuela sobre el robot y desaparece. */
 export class Star {
@@ -15,20 +17,20 @@ export class Star {
     new MeshStandardMaterial({ color: '#ffc93d', roughness: 0.35, emissive: '#ff9d00', emissiveIntensity: 0.35 }),
   )
   taken = false
-  /** Aro del suelo; se desvanece al recogerla. */
-  ring?: Mesh<BufferGeometry, MeshBasicMaterial>
-  /** Punto de la superficie sobre el que flota. */
-  readonly point: Vector3
 
+  /** Punto de la superficie sobre el que flota. */
+  private readonly point: Vector3
   private readonly normal: Vector3
+  /** Aro del suelo; se desvanece al recogerla. */
+  private readonly ring: Mesh<BufferGeometry, MeshBasicMaterial>
   private time = 0
   /** Progreso de la recogida, de 0 a 1. */
   private collected = 0
 
-  constructor(point: Vector3, normal: Vector3) {
+  constructor(point: Vector3, normal: Vector3, ring: Mesh<BufferGeometry, MeshBasicMaterial>) {
     this.point = point
     this.normal = normal
-    this.mesh.castShadow = true
+    this.ring = ring
     this.update(0, point, normal)
   }
 
@@ -44,10 +46,8 @@ export class Star {
     const t = this.collected
     const { mesh } = this
     mesh.visible = t < 1
-    if (this.ring) {
-      this.ring.visible = t < 0.5
-      this.ring.material.opacity = 1 - MathUtils.smoothstep(t, 0, 0.5)
-    }
+    this.ring.visible = t < 0.5
+    this.ring.material.opacity = 1 - MathUtils.smoothstep(t, 0, 0.5)
     if (!mesh.visible) return
     const flight = MathUtils.smoothstep(t, 0, 0.6)
     const hover = HEIGHT + Math.sin(this.time * 2.2) * 0.03
