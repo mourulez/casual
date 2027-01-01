@@ -2,13 +2,12 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Quaternion, Vector3 } from 'three'
 import type { Object3D } from 'three'
-import { PAD_SPEED } from '../src/controls.ts'
 import { Game } from '../src/game.ts'
 import { levels } from '../src/level.ts'
 import type { Level } from '../src/level.ts'
 import { Robot } from '../src/robot.ts'
 import { signedDistance } from '../src/surface.ts'
-import { DT } from './play.ts'
+import { DT, paceOf } from './play.ts'
 import { planetoid } from './shapes.ts'
 
 const WALKS = 10
@@ -64,7 +63,7 @@ function stroll(level: Level): number {
       const before = game.position.clone()
       heading.applyQuaternion(new Quaternion().setFromUnitVectors(up, game.up)).projectOnPlane(game.up).normalize()
       up = game.up
-      if (beat < 200) game.move(heading, PAD_SPEED * DT)
+      if (beat < 200) game.move(heading, paceOf(game) * DT)
       game.update(DT)
       if (airborne && !flight.airborne) robot.land(Math.abs(speed))
       robot.airborne = flight.airborne
@@ -82,6 +81,6 @@ function stroll(level: Level): number {
   return bad
 }
 
-for (const [name, level] of Object.entries({ 'el nivel 1': levels[0], 'un planeta con construcciones': planetoid })) {
+for (const [name, level] of Object.entries({ 'una esfera': levels[1], 'un planeta con construcciones': planetoid })) {
   test(`en ${name} ninguna pata atraviesa una pared`, () => assert.equal(stroll(level), 0))
 }

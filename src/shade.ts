@@ -87,12 +87,16 @@ const DARKEN = /* glsl */ `
   gl_FragColor.rgb *= mix(vec3(1.0), vec3(0.32, 0.36, 0.5), shaded);`
 
 /** La pinta en el sombreador de lo que se pisa. */
-export function paintShade(shader: WebGLProgramParametersWithUniforms, shade: Shade) {
+export function paintShade(shader: Pick<WebGLProgramParametersWithUniforms, 'uniforms' | 'vertexShader' | 'fragmentShader'>, shade: Shade) {
   Object.assign(shader.uniforms, { shadeSpot: shade.spot, shadeUp: shade.up, outline: shade.outline, toOutline: shade.toOutline, shadeLift: shade.lift })
   // `vPlace`: el punto que se pinta, en los ejes de la forma.
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nvarying vec3 vPlace;')
-    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPlace = position;')
+    .replace('#include <begin_vertex>', `#include <begin_vertex>
+      vPlace = position;
+      #ifdef USE_INSTANCING
+        vPlace = (instanceMatrix * vec4(position, 1.0)).xyz;
+      #endif`)
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', `#include <common>
       varying vec3 vPlace;

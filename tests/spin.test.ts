@@ -8,7 +8,7 @@ import { Robot } from '../src/robot.ts'
 import { SPIN, spinHeight, spinTwist } from '../src/spin.ts'
 import { DT, march, run } from './play.ts'
 
-const free = { ...levels[0], goal: new Vector3(0, 99, 0), stars: [] }
+const free = { ...levels[1], goal: new Vector3(0, 99, 0), stars: [] }
 
 test('da una vuelta entera, y la acaba antes de tocar el suelo', () => {
   assert.ok(Math.abs(spinTwist(0)) < 1e-9)

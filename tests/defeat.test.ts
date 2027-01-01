@@ -7,7 +7,7 @@ import { levels } from '../src/level.ts'
 import { Robot } from '../src/robot.ts'
 import { DT, run } from './play.ts'
 
-const [level] = levels
+const [, level] = levels
 const ASIDE = new Vector3(1, 0, 0)
 
 test('sin batería en el aire cae, y ya no responde al dedo', () => {

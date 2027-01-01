@@ -7,10 +7,11 @@ const FRICTION = { walking: 6, airborne: 2.5 }
 /** Lo que tiene que moverse el dedo para empezar a dirigir al robot, y lo que puede temblar sin que cuente como moverse. */
 const DRAG_DISTANCE = 10
 const STILL = 3
-/** Velocidad del robot con el pad a tope: la misma andando que volando, esté donde esté. */
-export const PAD_SPEED = 2.4
-/** Lo que tarda en hacer caso. */
+/** Velocidad del robot con el pad a tope: andando va más deprisa que volando. */
+export const PAD_SPEED = { walking: 3.3, airborne: 2.4 }
+/** Lo que tarda en hacer caso, y en perder en el aire la carrera que traía del suelo. */
 const EASE = 10
+const EASE_RUN = 3.5
 /** Radio del pad, en píxeles. Si el dedo se va más lejos arrastra el centro: así cambiar de sentido es inmediato. */
 const PAD = 60
 /** Cerca del centro no hace nada. */
@@ -126,7 +127,10 @@ export class Controls {
     }
     if (this.grabbed.touch === this.touches && now < this.grabbed.until) return
     if (touching && (this.dragging || !this.holding)) {
-      this.flow.lerp(this.dragging ? this.wanted() : this.run, 1 - Math.exp(-EASE * dt))
+      const wanted = this.dragging ? this.wanted(PAD_SPEED[mode]) : this.run
+      // Al despegar en carrera no frena de golpe.
+      const running = this.airborne && this.flow.length() > PAD_SPEED.airborne && wanted.dot(this.flow) > 0
+      this.flow.lerp(wanted, 1 - Math.exp(-(running ? EASE_RUN : EASE) * dt))
     } else {
       this.flow.multiplyScalar(Math.exp(-FRICTION[mode] * dt))
     }
@@ -147,9 +151,9 @@ export class Controls {
   }
 
   /** Velocidad que pide el pad. */
-  private wanted(): Vector2 {
+  private wanted(most: number): Vector2 {
     const push = Math.max(0, this.push.length() - PAD_REST) / (PAD - PAD_REST)
-    return this.push.clone().setLength(push * PAD_SPEED)
+    return this.push.clone().setLength(push * most)
   }
 
   private letGo() {

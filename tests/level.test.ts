@@ -9,8 +9,8 @@ import { Sphere } from '../src/surface.ts'
 import { MESH_CELL } from '../src/world.ts'
 import { goTo, run } from './play.ts'
 
-// Mientras los niveles compartan forma basta con mirarla una vez.
-const distinct = [...new Set(levels)]
+// Mientras los niveles compartan forma basta con mirarla una vez. El nivel 1, que no se cruza andando, tiene sus pruebas en ocean.test.ts.
+const distinct = [...new Set(levels)].filter(({ relief }) => !relief)
 
 test('hay tantos niveles como casillas, todos con tres estrellas', () => {
   assert.equal(levels.length, TOTAL_LEVELS)

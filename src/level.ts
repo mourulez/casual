@@ -1,4 +1,7 @@
 import { MathUtils, Vector3 } from 'three'
+import { RAFT_HALF } from './raft.ts'
+import type { Route } from './raft.ts'
+import { Relief } from './relief.ts'
 import { TOTAL_LEVELS } from './progress.ts'
 import { Sphere } from './surface.ts'
 import type { Surface } from './surface.ts'
@@ -15,13 +18,19 @@ export interface Level {
   goal: Vector3
   /** Estrellas opcionales. */
   stars: Vector3[]
+  /** El mismo `surface`, si es un planeta con agua. Tocarla electrocuta. */
+  relief?: Relief
+  /** Plataformas que flotan en ella. */
+  rafts?: Route[]
+  /** Segundos que dan de sí los motores con la batería llena, si no son los de siempre. */
+  fuel?: number
 }
 
 const planet = new Sphere(2.6)
 
-/** Punto del planeta: grados desde lo más alto y rumbo, también en grados, desde el frente hacia la derecha. */
-const at = (down: number, heading: number) =>
-  new Vector3().setFromSphericalCoords(planet.radius, MathUtils.degToRad(down), MathUtils.degToRad(heading))
+/** Punto de una esfera: grados desde lo más alto y rumbo, también en grados, desde el frente hacia la derecha. */
+const at = (down: number, heading: number, radius = planet.radius) =>
+  new Vector3().setFromSphericalCoords(radius, MathUtils.degToRad(down), MathUtils.degToRad(heading))
 
 /** Una esfera sin nada más. La bandera está en la otra punta y las estrellas bajan en espiral hacia ella. */
 const sphere: Level = {
@@ -31,5 +40,52 @@ const sphere: Level = {
   stars: [at(50, 40), at(95, 160), at(135, 280)],
 }
 
+/** Radio del agua del nivel 1, y el hueco que dejan las plataformas al arrimarse a tierra. */
+const SEA = 3.05
+const GAP = 0.06
+
+/**
+ * Nivel 1: arriba, una tierra grande; debajo, un océano que electrocuta, y la bandera en una isla en la otra punta. Se
+ * cruza en plataformas: una baja desde la costa y otra llega a la isla. Otras dos van a mar abierto, cerca de las estrellas
+ * que flotan allí. Los caminos de tierra llevan al muelle de cada una. Los motores dan para saltar entre ellas, no para cruzar volando.
+ */
+function ocean(): Level {
+  const toward = (down: number, heading: number) => at(down, heading, 1)
+  const island = toward(180, 0)
+  /** Rumbos de los tres muelles de la tierra, y del de la isla. */
+  const [front, back, side, last] = [12, 165, 322, 62]
+  const paths = [
+    ...[front, back, side].map((heading) => ({ from: toward(0, 0), to: toward(100, heading) })),
+    { from: island, to: toward(165, last) },
+  ]
+  const relief = new Relief({ sea: SEA, coast: MathUtils.degToRad(77), islands: [{ center: island, radius: 0.66 }], paths })
+  const on = (down: number, heading: number) => relief.project(toward(down, heading)).point
+  /** Lo más cerca de tierra que cabe una plataforma viniendo de mar abierto por ese rumbo. */
+  const dock = (heading: number, from: number, to: number, gap = GAP) => {
+    const room = (down: number) => -relief.shore(toward(down, heading)) - RAFT_HALF - gap
+    for (let i = 0; i < 40; i++) {
+      const middle = (from + to) / 2
+      if (room(middle) > 0) from = middle
+      else to = middle
+    }
+    return toward(from, heading)
+  }
+  return {
+    surface: relief,
+    core: new Sphere(SEA),
+    relief,
+    rafts: [
+      { from: dock(front, 120, 60), to: toward(124, front) },
+      { from: toward(126, 47), to: dock(last, 130, 180, 0.11), ahead: 4 },
+      { from: dock(back, 120, 60), to: toward(124, 176), ahead: 2 },
+      { from: dock(side, 120, 60, 0.18), to: toward(122, 272), ahead: 3 },
+    ],
+    start: on(0, 0),
+    goal: on(180, 0),
+    stars: [on(52, 215), on(126, 195), on(113, 288)],
+    fuel: 1.25,
+  }
+}
+
 /** El progreso se guarda por número de nivel. Si cambia el orden no se convierte: se borra con `#reset`. */
-export const levels: Level[] = Array.from({ length: TOTAL_LEVELS }, () => sphere)
+export const levels: Level[] = Array.from({ length: TOTAL_LEVELS }, (_, i) => (i === 0 ? ocean() : sphere))
