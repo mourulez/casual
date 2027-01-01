@@ -1,13 +1,14 @@
 import {
   BoxGeometry, BufferGeometry, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Vector3,
 } from 'three'
-import type { WebGLProgramParametersWithUniforms } from 'three'
+import type { Texture, WebGLProgramParametersWithUniforms } from 'three'
 import { RAFT_HALF, reachOf } from './raft.ts'
 import type { Raft } from './raft.ts'
 import { DECK } from './relief.ts'
 import type { Relief } from './relief.ts'
 import { paintShade } from './shade.ts'
 import type { Shade } from './shade.ts'
+import { dirt, leaves, texture, TILE } from './texture.ts'
 
 const Y = new Vector3(0, 1, 0)
 /** Cuadros por lado de cada una de las seis caras de la malla del planeta. */
@@ -20,6 +21,9 @@ const ROUND = 0.11
 const DRAFT = 0.16
 const RAFT_RINGS = [0.3, 0.55, 0.72, 0.82, 0.89, 0.94, 0.975, 0.995, 1]
 const RAFT_SIDES = 56
+
+/** Las texturas del suelo, que se dibujan una sola vez, al entrar en el primer nivel que las usa. */
+let drawn: Record<'leaves' | 'dirt', { value: Texture }> | undefined
 
 /** La tierra y las plataformas, que están hechas de lo mismo. */
 export class Land {
@@ -53,52 +57,78 @@ export class Land {
 }
 
 /**
- * Hierba, caminos de tierra y playa. Dónde está cada cosa viene ya calculado en cada vértice: el sombreador solo
- * desdibuja los bordes con un ruido barato y mezcla unos pocos colores, sin texturas.
+ * Hierba, caminos de tierra y playa. Dónde está cada cosa viene ya calculado en cada vértice; las hojas y las piedras
+ * salen de dos texturas dibujadas al cargar. El borde de la hierba es nítido y lo recortan sus propias hojas.
  */
 function soilMaterial(shade: Shade, sea: number, time: { value: number }): MeshStandardMaterial {
   const material = new MeshStandardMaterial({ roughness: 0.9, emissive: '#ffdf9e', emissiveIntensity: 0 })
+  drawn ??= { leaves: { value: texture(leaves()) }, dirt: { value: texture(dirt()) } }
+  const textures = drawn
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
     paintShade(shader, shade)
-    shader.uniforms.time = time
+    Object.assign(shader.uniforms, { time, ...textures })
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
         attribute float grass;
         attribute float shore;
         varying float vGrass;
         varying float vShore;
-        varying vec3 vOwn;`)
+        varying vec3 vOwn;
+        varying mat3 vTurn;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vGrass = grass;
         vShore = shore;
         // En los ejes de cada pieza: el dibujo de una plataforma viaja con ella.
-        vOwn = position;`)
+        vOwn = position;
+        vTurn = mat3(modelViewMatrix);
+        #ifdef USE_INSTANCING
+          vTurn = vTurn * mat3(instanceMatrix);
+        #endif`)
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform float time;
         varying float vGrass;
         varying float vShore;
         varying vec3 vOwn;
-        ${NOISE}`)
+        varying mat3 vTurn;
+        uniform sampler2D leaves;
+        uniform sampler2D dirt;
+        ${NOISE}
+        ${WRAPPED}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         float high = length(vPlace) - ${sea.toFixed(3)};
         float broad = noise(vOwn * 2.3);
-        float fine = noise(vOwn * 9.0);
-        float field = vGrass + (broad - 0.5) * 0.03;
+        // Solo se lee la textura que hace falta: las dos a la vez, únicamente en el borde; en lo hondo, ninguna.
+        vec3 leafSlope = vec3(0.0);
+        vec3 dirtSlope = vec3(0.0);
+        vec2 leaf = vec2(0.5);
+        vec2 stone = vec2(0.35, 0.0);
+        vec3 along = dFdx(vOwn);
+        vec3 across = dFdy(vOwn);
+        if (high > -0.14) {
+          if (vGrass > -0.12) leaf = wrapped(leaves, along, across, leafSlope);
+          if (vGrass < 0.12) stone = wrapped(dirt, along, across, dirtSlope);
+        }
+        float fine = stone.x;
 
-        vec3 soil = mix(vec3(0.5, 0.245, 0.115), vec3(0.7, 0.4, 0.2), 0.25 + 0.5 * broad + 0.25 * fine);
-        // El centro del camino está más pisado.
-        soil = mix(soil, vec3(0.76, 0.48, 0.27), 0.55 * smoothstep(-0.12, -0.4, field));
-        // Al pie de la hierba la tierra se oscurece poco a poco.
-        float cut = smoothstep(-0.22, -0.02, field);
-        vec3 sand = mix(vec3(0.83, 0.62, 0.36), vec3(0.93, 0.75, 0.48), 0.3 + 0.4 * broad + 0.3 * fine);
-        vec3 green = mix(vec3(0.21, 0.48, 0.14), vec3(0.27, 0.54, 0.155), broad);
-        // Hacia el canto amarillea, para acercarse al color de la tierra.
-        green = mix(green, vec3(0.43, 0.56, 0.18), 0.75 * (1.0 - smoothstep(0.0, 0.24, field)));
+        // La punta de cada hoja sobresale o se queda corta: el borde lo recortan ellas.
+        float field = vGrass + (leaf.x - 0.5) * 0.12;
+        float crisp = max(fwidth(field), 0.004);
+        float grassy = smoothstep(-crisp, crisp, field);
+
+        vec3 soil = mix(vec3(0.47, 0.235, 0.11), vec3(0.76, 0.46, 0.25), clamp(0.15 + 0.4 * broad + 0.9 * (fine - 0.3), 0.0, 1.0));
+        soil = mix(soil, mix(vec3(0.45, 0.29, 0.19), vec3(0.74, 0.54, 0.37), fine), 0.8 * stone.y);
+        vec3 sand = mix(vec3(0.8, 0.58, 0.32), vec3(0.95, 0.78, 0.51), clamp(0.2 + 0.4 * broad + 0.9 * (fine - 0.3), 0.0, 1.0));
+        vec3 green = mix(vec3(0.17, 0.42, 0.1), vec3(0.3, 0.58, 0.16), clamp(0.5 * broad + 0.5 * leaf.y, 0.0, 1.0));
+        // Entre las hojas hay sombra, y a las de arriba les da la luz.
+        green *= 0.62 + 0.62 * leaf.x;
         // El camino se pierde en la arena.
-        float beach = 1.0 - smoothstep(0.2, 0.5, vShore + (fine - 0.5) * 0.12);
-        vec3 bare = mix(soil, sand, beach) * mix(vec3(1.0), vec3(0.8, 0.76, 0.66), cut);
-        vec3 land = mix(bare, green, smoothstep(-0.075, 0.065, field));
+        float beach = 1.0 - smoothstep(0.2, 0.5, vShore + (fine - 0.4) * 0.2);
+        vec3 bare = mix(soil, sand, beach);
+        // La sombra estrecha que dejan las hojas en la tierra.
+        float under = smoothstep(-0.05, -0.005, field) * smoothstep(-0.075, -0.035, vGrass);
+        bare *= mix(vec3(1.0), vec3(0.5, 0.42, 0.4), under);
+        vec3 land = mix(bare, green, grassy);
 
         // La última ola sube por la arena y la deja mojada.
         float lap = 0.055 + 0.045 * sin(time * 0.9 + broad * 7.0) + (fine - 0.5) * 0.03;
@@ -109,7 +139,11 @@ function soilMaterial(shade: Shade, sea: number, time: { value: number }): MeshS
         // El fondo empieza siendo arena y se pierde en el azul.
         vec3 bed = mix(sand * vec3(0.62, 0.86, 0.8), vec3(0.06, 0.4, 0.46), smoothstep(-0.01, -0.13, high));
         bed = mix(bed, vec3(0.01, 0.13, 0.28), smoothstep(-0.1, -0.42, high));
-        diffuseColor.rgb = mix(bed, land, smoothstep(-0.012, 0.0, high));`)
+        float emerged = smoothstep(-0.012, 0.0, high);
+        diffuseColor.rgb = mix(bed, land, emerged);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        vec3 bumps = mix(dirtSlope * mix(0.8, 0.4, beach), leafSlope * 0.9, grassy) * emerged;
+        normal = normalize(normal - vTurn * (bumps - dot(bumps, normalize(vOwn)) * normalize(vOwn)));`)
   }
   return material
 }
@@ -130,6 +164,28 @@ const NOISE = /* glsl */ `
       mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
       mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y),
       f.z);
+  }`
+
+/** Una textura puesta desde los tres ejes, sin polos ni costuras: devuelve altura y tono, y deja la pendiente en `slope`. */
+const WRAPPED = /* glsl */ `
+  vec2 wrapped(sampler2D drawing, vec3 along, vec3 across, out vec3 slope) {
+    vec3 facing = pow(abs(normalize(vOwn)), vec3(20.0));
+    facing /= facing.x + facing.y + facing.z;
+    // Cada eje, desplazado: así no se ve el mismo dibujo en espejo donde se juntan. Casi siempre basta con un eje. Los otros dos se descartan y los pesos se vuelven a ajustar.
+    facing = max(facing - 0.02, 0.0);
+    facing /= facing.x + facing.y + facing.z;
+    vec3 p = vOwn / ${TILE.toFixed(1)};
+    along /= ${TILE.toFixed(1)};
+    across /= ${TILE.toFixed(1)};
+    vec4 none = vec4(0.5, 0.5, 0.0, 0.0);
+    vec4 x = facing.x > 0.0 ? textureGrad(drawing, p.zy + 0.31, along.zy, across.zy) : none;
+    vec4 y = facing.y > 0.0 ? textureGrad(drawing, p.xz, along.xz, across.xz) : none;
+    vec4 z = facing.z > 0.0 ? textureGrad(drawing, p.xy + 0.67, along.xy, across.xy) : none;
+    x.rg = (x.rg * 2.0 - 1.0) * facing.x;
+    y.rg = (y.rg * 2.0 - 1.0) * facing.y;
+    z.rg = (z.rg * 2.0 - 1.0) * facing.z;
+    slope = vec3(y.r + z.r, x.g + z.g, x.r + y.g);
+    return x.ba * facing.x + y.ba * facing.y + z.ba * facing.z;
   }`
 
 /** Altura sobre el agua de lo que se ve: bajo ella, la playa sigue bajando poco a poco hasta el fondo. */
