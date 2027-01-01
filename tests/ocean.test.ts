@@ -137,13 +137,12 @@ test('la playa sube sin escalones, y a una plataforma arrimada se sube sin dar u
   }
 })
 
-test('sobre una plataforma viaja con ella sin moverse, y ahí también se recarga', () => {
+test('sobre una plataforma viaja con ella sin moverse ni gastar batería', () => {
   for (const index of level.rafts!.keys()) {
     const game = aboard(index)
-    game.flight.battery = 0
     run(game, 30, () => assert.ok(gap(game, centerOf(game.rafts[index])) < 1e-3))
     assert.equal(game.phase, 'playing')
-    assert.equal(game.flight.battery, 1)
+    assert.equal(game.battery, 100)
   }
 })
 
@@ -161,7 +160,7 @@ test('saltar o hacer el molinillo en una plataforma en marcha acaba encima de el
   }
 })
 
-test('con la batería llena no se llega volando de la costa a la isla', () => {
+test('en un solo vuelo no se llega volando de la costa a la isla', () => {
   for (let heading = 0; heading < 360; heading += 15) {
     const game = new Game({ ...level, rafts: [] })
     let down = 40
@@ -231,6 +230,8 @@ test('se pueden coger las tres estrellas y llegar a la bandera', () => {
   assert.equal(game.phase, 'won')
   assert.equal(game.stars, 3)
   assert.ok(game.centered)
+  // De sobra: sin fallar se gasta una quinta parte.
+  assert.ok(game.battery > 75 && game.battery < 90, `queda ${game.battery}`)
 })
 
 test('los caminos llevan al muelle de cada plataforma, y en medio hay hierba', () => {

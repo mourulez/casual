@@ -14,6 +14,8 @@ export interface Level {
   /** Lo mismo que `surface` con las esquinas en curva, para que el cuerpo las doble sin tirones. Solo hace falta si las tiene rectas. */
   path?: Surface
   start: Vector3
+  /** Dónde está el panel solar al que empieza enchufado, si lo hay. */
+  charger?: Vector3
   /** Dónde está la bandera. */
   goal: Vector3
   /** Estrellas opcionales. */
@@ -22,7 +24,7 @@ export interface Level {
   relief?: Relief
   /** Plataformas que flotan en ella. */
   rafts?: Route[]
-  /** Segundos que dan de sí los motores con la batería llena, si no son los de siempre. */
+  /** Segundos que aguantan los motores en cada vuelo, si no son los de siempre. */
   fuel?: number
 }
 
@@ -32,10 +34,14 @@ const planet = new Sphere(2.6)
 const at = (down: number, heading: number, radius = planet.radius) =>
   new Vector3().setFromSphericalCoords(radius, MathUtils.degToRad(down), MathUtils.degToRad(heading))
 
+/** Rumbo del panel solar visto desde el inicio: a un lado y algo atrás, para que se vea el cable. */
+const CHARGER = 245
+
 /** Una esfera sin nada más. La bandera está en la otra punta y las estrellas bajan en espiral hacia ella. */
 const sphere: Level = {
   surface: planet,
   start: at(0, 0),
+  charger: at(23, CHARGER),
   goal: at(180, 0),
   stars: [at(50, 40), at(95, 160), at(135, 280)],
 }
@@ -81,6 +87,7 @@ function ocean(): Level {
       { from: dock(side, 120, 60, 0.18), to: toward(122, 272), ahead: 3 },
     ],
     start: on(0, 0),
+    charger: on(18.5, CHARGER),
     goal: on(180, 0),
     stars: [on(52, 215), on(126, 195), on(113, 288)],
     fuel: 1.25,

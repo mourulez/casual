@@ -9,7 +9,7 @@ import { DT, goTo, march, run } from './play.ts'
 
 const [, level] = levels
 /** Sin nada que ganar por el camino. */
-const free = { ...level, goal: new Vector3(0, 99, 0), stars: [] }
+const free = { ...level, charger: undefined, goal: new Vector3(0, 99, 0), stars: [] }
 
 test('un toque mantenido apenas un instante da un salto corto', () => {
   const game = new Game(free)
@@ -23,7 +23,7 @@ test('un toque mantenido apenas un instante da un salto corto', () => {
   assert.ok(game.position.distanceTo(free.start) < 1e-3)
 })
 
-test('mientras se mantiene pulsado sigue en lo más alto; sin batería cae, y no vuelve a despegar solo', () => {
+test('mientras se mantiene pulsado sigue en lo más alto; cuando los motores no dan más cae, y no vuelve a despegar solo', () => {
   const game = new Game(free)
   const { flight } = game
   game.thrust(true)
@@ -36,28 +36,75 @@ test('mientras se mantiene pulsado sigue en lo más alto; sin batería cae, y no
     assert.ok(Math.abs(flight.height - CEILING) < 0.15, `a ${flight.height}`)
   }
   assert.ok(seconds > 2.5 && seconds < 4, `aguanta ${seconds}`)
-  assert.equal(flight.battery, 0)
+  assert.equal(flight.fuel, 0)
   run(game, 4)
   assert.ok(!flight.airborne && !flight.thrusting)
   assert.equal(game.phase, 'playing')
 })
 
-test('la batería solo la gastan los motores y se recarga al pisar suelo', () => {
+test('todo gasta un poco de batería menos estar quieto, y no se recarga sola', () => {
   const game = new Game(free)
-  const { flight } = game
-  run(game, 1, () => march(game, new Vector3(1, 0, 0)))
-  assert.equal(flight.battery, 1)
+  const spent = (seconds: number, each?: () => void) => {
+    const before = game.battery
+    run(game, seconds, each)
+    return before - game.battery
+  }
+  assert.equal(spent(3), 0)
+  const walking = spent(1, () => march(game, new Vector3(1, 0, 0)))
+  assert.ok(walking > 0.5 && walking < 1.2, `andar gasta ${walking}`)
   game.thrust(true)
-  run(game, 1)
+  const flying = spent(1)
   game.thrust(false)
-  game.update(DT)
-  const left = flight.battery
-  assert.ok(left > 0.6 && left < 0.75, `queda ${left}`)
-  run(game, 0.2)
-  assert.ok(flight.airborne)
-  assert.equal(flight.battery, left)
-  run(game, 2)
-  assert.equal(flight.battery, 1)
+  assert.ok(flying > 3 && flying < 5, `volar gasta ${flying}`)
+  assert.ok(spent(3) < 0.1)
+  assert.ok(!game.flight.airborne)
+})
+
+test('cada vuelo dura lo mismo, quede la batería que quede', () => {
+  const game = new Game(free)
+  const flight = () => {
+    let seconds = 0
+    game.thrust(true)
+    run(game, 6, () => (seconds += Number(game.flight.thrusting) * DT))
+    game.thrust(false)
+    return seconds
+  }
+  const first = flight()
+  assert.ok(Math.abs(flight() - first) < 0.05)
+  assert.ok(game.battery < 85)
+})
+
+test('sin batería se pierde, pero si se acaba en el aire antes cae, y aún puede ganar', () => {
+  const walked = new Game(free)
+  walked.battery = 0.5
+  run(walked, 2, () => march(walked, new Vector3(1, 0, 0)))
+  assert.equal(walked.phase, 'lost')
+
+  const flown = new Game(free)
+  flown.battery = 2
+  flown.thrust(true)
+  run(flown, 0.8)
+  assert.ok(flown.battery === 0 && flown.flight.airborne && !flown.flight.thrusting)
+  assert.equal(flown.phase, 'playing')
+  flown.thrust(true)
+  assert.ok(!flown.flight.thrusting)
+  run(flown, 2)
+  assert.equal(flown.phase, 'lost')
+
+  const lucky = new Game({ ...level, start: level.goal })
+  lucky.position.addScaledVector(lucky.up, 1)
+  lucky.flight.drop()
+  lucky.battery = 0
+  run(lucky, 2)
+  assert.equal(lucky.phase, 'won')
+
+  const spun = new Game(free)
+  spun.battery = 1
+  spun.spin()
+  run(spun, 0.5)
+  assert.equal(spun.phase, 'playing')
+  run(spun, 1)
+  assert.equal(spun.phase, 'lost')
 })
 
 test('vuela igual de deprisa bajo o alto, y andando va más rápido', () => {

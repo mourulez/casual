@@ -31,8 +31,15 @@ const LEAP = { speed: 7, ease: 6, least: 0.8, brake: 0.2, rise: 0.35 }
 /** Para agarrarse tiene que ir hacia la pared, no solo pasar rozando. */
 const TOWARD = 1e-3
 
-/** Parte de la batería que devuelve la recarga de emergencia. */
-const EMERGENCY = 0.2
+/** La batería va de 0 a esto, y es una sola carga para todo el nivel. */
+export const FULL = 100
+/** Lo que gasta cada cosa: moverse, por metro; los motores, por segundo; y cada molinillo. Quieto no gasta. */
+const COST = { move: 0.3, thrust: 4, spin: 1 }
+/** Lo que devuelve la recarga de emergencia. */
+const EMERGENCY = 20
+
+/** El panel solar no se atraviesa: lo cerca que puede pasar el robot, hasta qué altura, y lo deprisa que lo aparta. */
+const CHARGER = { gap: 0.62, height: 0.6, push: 6 }
 
 /** Reglas del nivel, sin nada de dibujo: así se pueden probar solas. */
 export class Game {
@@ -44,6 +51,10 @@ export class Game {
   /** Dónde pisa. En el aire, dónde están sus pies. */
   readonly position = new Vector3()
   phase: Phase = 'playing'
+  /** De 0 a `FULL`. La gasta todo lo que hace, y no se recarga sola. */
+  battery = FULL
+  /** Sigue enchufado al panel solar: se suelta en cuanto hace algo. */
+  plugged = true
   /** La recarga de emergencia solo se puede usar una vez por intento. */
   recharged = false
   /** Estrellas ya recogidas. */
@@ -121,6 +132,8 @@ export class Game {
   reset() {
     this.phase = 'playing'
     this.recharged = false
+    this.battery = FULL
+    this.plugged = true
     this.taken = this.level.stars.map(() => false)
     this.position.copy(this.level.start)
     this.last.copy(this.position)
@@ -132,7 +145,13 @@ export class Game {
     this.leaping = null
   }
 
-  /** Pierde la partida. Hoy solo electrocuta el agua: las otras dos están listas, con sus animaciones y sus cajas. */
+  /** Gasta batería. Si se acaba en el aire, cae; se pierde al pisar. */
+  private spend(amount: number) {
+    this.battery = Math.max(0, this.battery - amount)
+    if (this.battery === 0) this.flight.cut()
+  }
+
+  /** Pierde la partida: sin batería, quemado o electrocutado. Quemarse aún no lo usa ninguna regla, pero está listo. */
   lose(how: Defeat) {
     if (this.phase !== 'playing') return
     this.phase = how
@@ -143,13 +162,14 @@ export class Game {
   recharge() {
     if (this.phase !== 'lost' || this.recharged) return
     this.recharged = true
-    this.flight.battery = EMERGENCY
+    this.battery = EMERGENCY
     this.phase = 'playing'
   }
 
   /** El dedo sigue puesto, o se ha levantado: enciende o apaga los micromotores. */
   thrust(on: boolean) {
-    if (on && this.phase !== 'playing') return
+    if (on && (this.phase !== 'playing' || this.battery === 0)) return
+    if (on) this.plugged = false
     // Del techo no despega: se suelta.
     if (on && !this.flight.airborne && this.up.dot(this.gravity) <= WALL.hung) this.letGo = true
     else this.flight.hold(on)
@@ -157,7 +177,12 @@ export class Game {
 
   /** Da una vuelta sobre sí mismo, flotando. Solo desde el suelo: en una pared o un techo no hace nada. */
   spin() {
-    if (this.phase === 'playing' && this.up.dot(this.gravity) > WALL.floor) this.flight.whirl()
+    const { flight } = this
+    if (this.phase !== 'playing' || flight.spin !== null || this.up.dot(this.gravity) <= WALL.floor) return
+    flight.whirl()
+    if (flight.spin === null) return
+    this.plugged = false
+    this.spend(COST.spin)
   }
 
   /** Avanza `distance` hacia `heading`, andando o volando. */
@@ -166,6 +191,8 @@ export class Game {
     const step = heading.clone().projectOnPlane(this.up)
     if (step.lengthSq() < 1e-8) return
     step.setLength(distance)
+    this.plugged = false
+    this.spend(distance * COST.move)
     if (this.flight.airborne) this.glide(step)
     else this.position.copy(this.track.project(step.add(this.position)).point)
   }
@@ -185,6 +212,8 @@ export class Game {
       return
     }
     this.fly(dt)
+    if (this.flight.airborne && this.flight.thrusting) this.spend(COST.thrust * dt)
+    this.avoidCharger(dt)
     this.last.copy(this.position)
     this.touchStars()
     if (!this.flight.airborne && this.sea?.wet(this.position)) {
@@ -194,7 +223,24 @@ export class Game {
     if (!this.flight.airborne && this.nearGoal) {
       this.phase = 'won'
       this.flight.land()
-    }
+    } else if (this.battery === 0 && !this.flight.airborne && this.flight.spin === null) this.lose('lost')
+  }
+
+  /** Rodea el panel solar y, si le cae encima, resbala hacia un lado. */
+  private avoidCharger(dt: number) {
+    const { charger } = this.level
+    if (!charger) return
+    const { point, normal } = this.surface.project(charger)
+    const away = this.position.clone().sub(point)
+    if (away.dot(normal) > CHARGER.height || away.length() > CHARGER.gap + CHARGER.height) return
+    away.projectOnPlane(normal)
+    const inside = CHARGER.gap - away.length()
+    if (inside <= 0) return
+    // Justo en el centro da igual hacia dónde.
+    if (away.lengthSq() < 1e-8) away.copy(this.level.start).sub(point).projectOnPlane(normal)
+    away.setLength(Math.min(inside, CHARGER.push * dt))
+    if (this.flight.airborne) this.glide(away)
+    else this.position.copy(this.track.project(away.add(this.position)).point)
   }
 
   /** Mueve las plataformas. La que tenga debajo lo lleva con ella, también en el aire: si salta en el sitio, cae encima. */

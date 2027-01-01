@@ -3,10 +3,11 @@ import {
 } from 'three'
 import { Confetti } from './confetti.ts'
 import { Controls } from './controls.ts'
-import { Game } from './game.ts'
+import { FULL, Game } from './game.ts'
 import type { Defeat } from './game.ts'
 import { Ghost } from './ghost.ts'
 import { levels } from './level.ts'
+import type { Level } from './level.ts'
 import { Menu } from './menu.ts'
 import { Portrait } from './portrait.ts'
 import { colorOf, gateOf, groupOf, Progress } from './progress.ts'
@@ -95,7 +96,7 @@ function build() {
   const game = new Game(level)
   const world = new World(level)
   const robot = new Robot({ ...level, surface: game.surface })
-  const ghost = new Ghost(robot.object, [world.shape])
+  const ghost = new Ghost(robot.object, world.solids)
   const silhouette = new Silhouette(robot.object, world.shade)
   world.object.add(robot.object)
   pivot.add(world.object)
@@ -224,11 +225,14 @@ function setPaused(value: boolean) {
   else closePanel()
 }
 
+/** Al empezar le da la espalda al panel solar, que está enchufado ahí. */
+const facing = ({ start, charger }: Level) => (charger ? start.clone().sub(charger) : new Vector3(0.3, 0, 1))
+
 function restart() {
   ended = announced = false
   document.body.classList.remove('dark')
   game.reset()
-  robot.place(game.level.start, new Vector3(0.3, 0, 1))
+  robot.place(game.level.start, facing(game.level))
   world.reset()
   controls.stop()
   course = null
@@ -276,7 +280,7 @@ function pinBattery() {
 }
 
 function updateBattery() {
-  const { battery } = game.flight
+  const battery = game.battery / FULL
   // Al ganar, la bandera ondea ahí mismo; electrocutado o quemado, ya no dice nada.
   $('#battery').classList.toggle('off', game.phase !== 'playing' && game.phase !== 'lost')
   $('#battery i').style.width = `${battery * 100}%`
@@ -327,12 +331,14 @@ function update(dt: number) {
   const look = moved.length() > 0.25 * dt ? moved.normalize() : new Vector3()
   robot.carry(game.carried)
   robot.position.copy(game.position)
-  robot.charge = flight.battery
+  robot.charge = game.battery / FULL
   robot.airborne = flight.airborne
   robot.thrusting = flight.thrusting
   robot.falling = flight.falling
+  robot.fuel = flight.fuel
   robot.spin = flight.spin
   robot.update(dt, look)
+  world.charge(dt, game.plugged ? robot.port : null)
   updateBattery()
   updateCount()
 }

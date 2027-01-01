@@ -22,9 +22,8 @@ const BRAKE = 120
 const FALL = 3.7
 /** Si algo lo ha empujado por encima de su tope, vuelve a él así de despacio. */
 const SINK = 1.2
-/** Segundos que duran los motores con la batería llena, si el nivel no dice otra cosa, y parte que se recupera por segundo al pisar. */
+/** Segundos que aguantan los motores en cada vuelo, si el nivel no dice otra cosa. */
 const FUEL = 1 / 0.32
-const REFILL = 0.5
 
 /** Con más pendiente que esto no se puede aterrizar. */
 const LEVEL = 0.35
@@ -45,15 +44,15 @@ export function below(surface: Surface, p: Vector3, up: Vector3): SurfacePoint {
   return surface.project(p)
 }
 
-/** Vuelo del robot: sube mientras se mantiene pulsado y quede batería, y después cae. */
+/** Vuelo del robot: sube mientras se mantiene pulsado y aguanten los motores, y después cae. La batería la lleva `Game`. */
 export class Flight {
   /** Tiene las patas en el aire. */
   airborne = false
   /** Velocidad hacia arriba. */
   speed = 0
   height = 0
-  /** De 0 a 1. Solo la gastan los motores. */
-  battery = 1
+  /** Lo que les queda a los motores en este vuelo, de 1 a 0. Al pisar suelo vuelven a estar como nuevos. */
+  fuel = 1
   /** Segundos que lleva haciendo el molinillo; nada si no lo hace. */
   spin: number | null = null
   /** Hasta dónde puede subir en este vuelo, medido desde el planeta. */
@@ -61,10 +60,10 @@ export class Flight {
   /** Segundos con los motores a tope; negativo mientras salen y nada si están apagados. */
   private burning: number | null = null
   private held = false
-  /** Parte de la batería que gastan los motores por segundo. */
+  /** Parte de `fuel` que gastan por segundo. */
   private readonly burn: number
 
-  /** `fuel`: segundos que dan de sí los motores con la batería llena. */
+  /** `fuel`: segundos que aguantan los motores en cada vuelo. */
   constructor(fuel = FUEL) {
     this.burn = 1 / fuel
   }
@@ -89,7 +88,7 @@ export class Flight {
     this.airborne = false
     this.speed = 0
     this.height = 0
-    this.battery = 1
+    this.fuel = 1
     this.burning = null
     this.held = false
     this.spin = null
@@ -143,8 +142,8 @@ export class Flight {
       if (this.burning >= 0) {
         if (!this.airborne) this.speed = KICK
         this.airborne = true
-        this.battery = Math.max(0, this.battery - this.burn * dt)
-        if (this.battery === 0 || (!this.held && this.burning > MIN_BURN)) this.burning = null
+        this.fuel = Math.max(0, this.fuel - this.burn * dt)
+        if (this.fuel === 0 || (!this.held && this.burning > MIN_BURN)) this.burning = null
       }
     }
     if (this.spin !== null) {
@@ -153,7 +152,7 @@ export class Flight {
       if (this.spin >= SPIN.land) this.spin = null
     }
     if (!this.airborne) {
-      this.battery = Math.min(1, this.battery + REFILL * dt)
+      this.fuel = 1
       return
     }
 
