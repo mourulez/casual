@@ -35,9 +35,9 @@ const TOWARD = 1e-3
 export const FULL = 100
 /**
  * Lo que gasta, igual en todos los niveles. El tiempo, por segundo, aunque no haga nada; andar, además, por metro; cada
- * vez que salta, volando o con el molinillo; y los motores, además, por segundo.
+ * vez que salta, volando o con el molinillo; y los motores, además, por segundo. Es lo único que limita el vuelo.
  */
-export const COST = { time: 0.8, walk: 0.12, jump: 2, thrust: 2.2 }
+export const COST = { time: 0.6, walk: 0.12, jump: 2, thrust: 11.4 }
 /** Lo que devuelve la recarga de emergencia. */
 const EMERGENCY = 20
 
@@ -47,7 +47,7 @@ const CHARGER = { gap: 0.62, height: 0.6, push: 6 }
 /** Reglas del nivel, sin nada de dibujo: así se pueden probar solas. */
 export class Game {
   readonly level: Level
-  readonly flight: Flight
+  readonly flight = new Flight()
   /** Lo que se pisa, con las plataformas donde estén ahora. */
   readonly surface: Surface
   readonly rafts: Raft[]
@@ -80,7 +80,6 @@ export class Game {
 
   constructor(level: Level) {
     this.level = level
-    this.flight = new Flight(level.fuel)
     const { relief, rafts = [] } = level
     this.rafts = relief ? rafts.map((route) => new Raft(route, relief.planet.sea)) : []
     if (relief) this.sea = new Afloat(relief, this.rafts)

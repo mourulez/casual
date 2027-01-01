@@ -159,16 +159,27 @@ test('saltar o hacer el molinillo en una plataforma en marcha acaba encima de el
   }
 })
 
-test('en un solo vuelo no se llega volando de la costa a la isla', () => {
-  for (let heading = 0; heading < 360; heading += 15) {
-    const game = new Game({ ...level, rafts: [] })
-    let down = 40
-    while (shoreAt(toward(down, heading)) > 0) down += 0.5
-    game.position.copy(relief.project(toward(down, heading)).point)
-    game.thrust(true)
-    for (let i = 0; i < 600 && game.phase === 'playing'; i++) step(game, level.goal)
-    assert.equal(game.phase, 'shocked', `se llega desde el rumbo ${heading}`)
+test('se puede cruzar el mar volando, pero gasta mucha más batería que las plataformas', () => {
+  const game = new Game(level)
+  while (shoreAt(game.position) > 0.12) step(game, level.goal)
+  const before = game.battery
+  game.thrust(true)
+  for (let i = 0; i < 600 && game.phase === 'playing'; i++) {
+    step(game, level.goal)
+    if (gap(game, level.goal) < 1) game.thrust(false)
   }
+  assert.equal(game.phase, 'won')
+  const spent = before - game.battery
+  assert.ok(spent > 25 && spent < 50, `gasta ${spent}`)
+})
+
+test('si la batería se acaba sobre el mar, cae y se electrocuta', () => {
+  const game = new Game({ ...level, rafts: [] })
+  while (shoreAt(game.position) > 0.12) step(game, level.goal)
+  game.battery = 15
+  game.thrust(true)
+  for (let i = 0; i < 600 && game.phase === 'playing'; i++) step(game, level.goal)
+  assert.equal(game.phase, 'shocked')
 })
 
 test('se pueden coger las tres estrellas y llegar a la bandera', () => {
@@ -230,7 +241,7 @@ test('se pueden coger las tres estrellas y llegar a la bandera', () => {
   assert.equal(game.stars, 3)
   assert.ok(game.centered)
   // Un reto: da para las tres sin fallos, con unos segundos de margen.
-  assert.ok(game.battery > 20 && game.battery < 40, `queda ${game.battery}`)
+  assert.ok(game.battery > 10 && game.battery < 30, `queda ${game.battery}`)
 })
 
 test('los caminos llevan al muelle de cada plataforma, y en medio hay hierba', () => {

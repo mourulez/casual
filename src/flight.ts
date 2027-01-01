@@ -22,8 +22,6 @@ const BRAKE = 120
 const FALL = 3.7
 /** Si algo lo ha empujado por encima de su tope, vuelve a él así de despacio. */
 const SINK = 1.2
-/** Segundos que aguantan los motores en cada vuelo, si el nivel no dice otra cosa. */
-const FUEL = 1 / 0.32
 
 /** Con más pendiente que esto no se puede aterrizar. */
 const LEVEL = 0.35
@@ -44,15 +42,13 @@ export function below(surface: Surface, p: Vector3, up: Vector3): SurfacePoint {
   return surface.project(p)
 }
 
-/** Vuelo del robot: sube mientras se mantiene pulsado y aguanten los motores, y después cae. La batería la lleva `Game`. */
+/** Vuelo del robot: sube mientras se mantiene pulsado, y al soltar cae. La batería la lleva `Game`, que apaga los motores si se acaba. */
 export class Flight {
   /** Tiene las patas en el aire. */
   airborne = false
   /** Velocidad hacia arriba. */
   speed = 0
   height = 0
-  /** Lo que les queda a los motores en este vuelo, de 1 a 0. Al pisar suelo vuelven a estar como nuevos. */
-  fuel = 1
   /** Segundos que lleva haciendo el molinillo; nada si no lo hace. */
   spin: number | null = null
   /** Hasta dónde puede subir en este vuelo, medido desde el planeta. */
@@ -60,13 +56,6 @@ export class Flight {
   /** Segundos con los motores a tope; negativo mientras salen y nada si están apagados. */
   private burning: number | null = null
   private held = false
-  /** Parte de `fuel` que gastan por segundo. */
-  private readonly burn: number
-
-  /** `fuel`: segundos que aguantan los motores en cada vuelo. */
-  constructor(fuel = FUEL) {
-    this.burn = 1 / fuel
-  }
 
   /** Los motores empujan o están a punto. */
   get thrusting(): boolean {
@@ -88,7 +77,6 @@ export class Flight {
     this.airborne = false
     this.speed = 0
     this.height = 0
-    this.fuel = 1
     this.burning = null
     this.held = false
     this.spin = null
@@ -142,8 +130,7 @@ export class Flight {
       if (this.burning >= 0) {
         if (!this.airborne) this.speed = KICK
         this.airborne = true
-        this.fuel = Math.max(0, this.fuel - this.burn * dt)
-        if (this.fuel === 0 || (!this.held && this.burning > MIN_BURN)) this.burning = null
+        if (!this.held && this.burning > MIN_BURN) this.burning = null
       }
     }
     if (this.spin !== null) {
@@ -151,10 +138,7 @@ export class Flight {
       if (this.spin >= SPIN.leave) this.airborne = true
       if (this.spin >= SPIN.land) this.spin = null
     }
-    if (!this.airborne) {
-      this.fuel = 1
-      return
-    }
+    if (!this.airborne) return
 
     const height = position.clone().sub(point).dot(up)
     if (this.thrusting) {

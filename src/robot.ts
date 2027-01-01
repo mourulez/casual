@@ -104,8 +104,8 @@ const WHIRL = { open: 1.62, lag: 0.0075, most: 0.6, stiffness: 420, damping: 24,
 const LEG_REACH = (THIGH + SHIN) * 0.985
 /** Sitio que necesita la tobera entre el pie y el suelo. */
 const JET_ROOM = 0.07
-/** La llama empieza a encogerse cuando a los motores les queda esta parte. */
-const FADING = 0.45
+/** La llama se va apagando cuando queda menos batería que esto. */
+const FADING = 0.15
 
 const Y = new Vector3(0, 1, 0)
 
@@ -164,8 +164,6 @@ export class Robot {
   charge = 1
   /** Los micromotores empujan, o están a punto. */
   thrusting = false
-  /** Lo que les queda en este vuelo, de 1 a 0: al final la llama se va apagando. */
-  fuel = 1
   airborne = false
   /** Altura a la que planea hacia el suelo; infinita si está subiendo. */
   falling = Infinity
@@ -275,7 +273,6 @@ export class Robot {
     this.mood = 'normal'
     this.charge = 1
     this.thrusting = this.airborne = false
-    this.fuel = 1
     this.lifted = this.thrust = 0
     this.midLevel = this.level = 0
     this.brace = 1
@@ -532,7 +529,7 @@ export class Robot {
     this.motion.copy(motion)
     for (const leg of this.legs) {
       // Las toberas se recogen antes de pisar.
-      leg.jet.update(dt, this.thrusting || (this.airborne && this.spin === null && this.falling > 1), this.thrusting ? MathUtils.lerp(0.35, 1, MathUtils.smoothstep(this.fuel, 0, FADING)) : 0)
+      leg.jet.update(dt, this.thrusting || (this.airborne && this.spin === null && this.falling > 1), this.thrusting ? MathUtils.lerp(0.35, 1, MathUtils.smoothstep(this.charge, 0, FADING)) : 0)
       if (!this.loose) {
         if (this.lifted < 0.01) {
           leg.hang.copy(this.standing(leg))

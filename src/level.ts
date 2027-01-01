@@ -24,8 +24,6 @@ export interface Level {
   relief?: Relief
   /** Plataformas que flotan en ella. */
   rafts?: Route[]
-  /** Segundos que aguantan los motores en cada vuelo, si no son los de siempre. */
-  fuel?: number
 }
 
 const planet = new Sphere(2.6)
@@ -53,7 +51,7 @@ const GAP = 0.06
 /**
  * Nivel 1: arriba, una tierra grande; debajo, un océano que electrocuta, y la bandera en una isla en la otra punta. Se
  * cruza en plataformas: una baja desde la costa y otra llega a la isla. Otras dos van a mar abierto, cerca de las estrellas
- * que flotan allí. Los caminos de tierra llevan al muelle de cada una. Los motores dan para saltar entre ellas, no para cruzar volando.
+ * que flotan allí. Los caminos de tierra llevan al muelle de cada una. También se puede cruzar volando, pero gasta mucha más batería.
  */
 function ocean(): Level {
   const toward = (down: number, heading: number) => at(down, heading, 1)
@@ -90,7 +88,6 @@ function ocean(): Level {
     charger: on(18.5, CHARGER),
     goal: on(180, 0),
     stars: [on(52, 215), on(126, 195), on(113, 288)],
-    fuel: 1.25,
   }
 }
 

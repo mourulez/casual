@@ -121,7 +121,7 @@ let panelTimers: number[] = []
 
 const TITLES = { pause: 'Pausa', won: '¡Nivel superado!', lost: '¡Sin batería!', dead: '¡Achicharrado!', shocked: '¡Electrocutado!' }
 /** Consejo para la próxima vez. */
-const ADVICE = { dead: 'La lava mata. Crúzala volando.', shocked: 'El agua da calambre. Crúzala en las plataformas.' }
+const ADVICE = { dead: 'La lava mata. Crúzala volando.', shocked: 'El agua da calambre. Crúzala volando o en las plataformas.' }
 
 /** La misma caja sirve para la pausa, el final y las derrotas. */
 function openPanel(kind: 'pause' | 'won' | Defeat) {
@@ -335,7 +335,6 @@ function update(dt: number) {
   robot.airborne = flight.airborne
   robot.thrusting = flight.thrusting
   robot.falling = flight.falling
-  robot.fuel = flight.fuel
   robot.spin = flight.spin
   robot.update(dt, look)
   world.charge(dt, game.plugged ? robot.port : null)

@@ -23,23 +23,24 @@ test('un toque mantenido apenas un instante da un salto corto', () => {
   assert.ok(game.position.distanceTo(free.start) < 1e-3)
 })
 
-test('mientras se mantiene pulsado sigue en lo más alto; cuando los motores no dan más cae, y no vuelve a despegar solo', () => {
+test('mientras se mantiene pulsado sigue en lo más alto hasta quedarse sin batería; entonces cae y pierde', () => {
   const game = new Game(free)
   const { flight } = game
   game.thrust(true)
   run(game, 1)
   let heading = new Vector3(1, 0, 0.3)
   let seconds = 1
-  for (; flight.thrusting && seconds < 10; seconds += DT) {
+  for (; flight.thrusting && seconds < 30; seconds += DT) {
     heading = march(game, heading)
     game.update(DT)
     assert.ok(Math.abs(flight.height - CEILING) < 0.15, `a ${flight.height}`)
   }
-  assert.ok(seconds > 2.5 && seconds < 4, `aguanta ${seconds}`)
-  assert.equal(flight.fuel, 0)
-  run(game, 4)
-  assert.ok(!flight.airborne && !flight.thrusting)
+  assert.ok(seconds > 7 && seconds < 9, `aguanta ${seconds}`)
+  assert.equal(game.battery, 0)
   assert.equal(game.phase, 'playing')
+  run(game, 2)
+  assert.ok(!flight.airborne)
+  assert.equal(game.phase, 'lost')
 })
 
 test('la batería baja sola desde que se desenchufa; andar gasta un poco más y saltar, bastante más', () => {
@@ -57,10 +58,10 @@ test('la batería baja sola desde que se desenchufa; andar gasta un poco más y 
   game.thrust(false)
   const falling = spent(1)
   assert.ok(Math.abs(still - 2 * COST.time) < 0.01)
-  assert.ok(walking > still * 1.3 && walking < still * 1.7, `andar gasta ${walking}, y quieto ${still}`)
+  assert.ok(walking > still * 1.3 && walking < still * 1.8, `andar gasta ${walking}, y quieto ${still}`)
   assert.ok(flying + falling > still * 2.5, `saltar gasta ${flying + falling}`)
   assert.ok(!game.flight.airborne)
-  run(game, 130)
+  run(game, 165)
   assert.equal(game.phase, 'lost')
 })
 
@@ -73,20 +74,6 @@ test('el salto se paga una vez, también si el molinillo encadena con el vuelo',
   assert.ok(Math.abs(100 - game.battery - COST.jump - 0.8 * COST.time - 0.5 * COST.thrust) < 0.1, `queda ${game.battery}`)
 })
 
-test('cada vuelo dura lo mismo, quede la batería que quede', () => {
-  const game = new Game(free)
-  const flight = () => {
-    let seconds = 0
-    game.thrust(true)
-    run(game, 6, () => (seconds += Number(game.flight.thrusting) * DT))
-    game.thrust(false)
-    return seconds
-  }
-  const first = flight()
-  assert.ok(Math.abs(flight() - first) < 0.05)
-  assert.ok(game.battery < 85)
-})
-
 test('sin batería se pierde, pero si se acaba en el aire antes cae, y aún puede ganar', () => {
   const walked = new Game(free)
   walked.battery = 0.5
@@ -94,9 +81,9 @@ test('sin batería se pierde, pero si se acaba en el aire antes cae, y aún pued
   assert.equal(walked.phase, 'lost')
 
   const flown = new Game(free)
-  flown.battery = 4
+  flown.battery = 7
   flown.thrust(true)
-  run(flown, 0.8)
+  run(flown, 0.7)
   assert.ok(flown.battery === 0 && flown.flight.airborne && !flown.flight.thrusting)
   assert.equal(flown.phase, 'playing')
   flown.thrust(true)
