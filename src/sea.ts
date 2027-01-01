@@ -153,29 +153,31 @@ const FRAGMENT = /* glsl */ `
       vec2 square = own.xz * own.xz;
       if (own.y > 0.0) rafts = min(rafts, sqrt(sqrt(dot(square, square))) - HALF);
     }
-    float edge = min(land, rafts);
 
     float facing = max(0.0, dot(n, eye));
     float fresnel = pow(1.0 - facing, 3.0);
     // Más clara junto a la tierra, donde hay poco fondo.
-    float shallow = exp(-max(0.0, land) * 3.0);
-    float body = 0.3 + 0.55 * fresnel + 0.16 * shallow;
+    float shallow = exp(-max(0.0, land) * 3.2);
+    float body = mix(0.34, 0.12, shallow) + 0.55 * fresnel;
     vec3 color = mix(vec3(0.1, 0.56, 0.68), vec3(0.34, 0.86, 0.88), clamp(0.15 + fresnel + shallow * 0.45, 0.0, 1.0));
 
     // La red se mira un poco por debajo de la superficie, doblada por las ondas.
     vec3 under = vPlace - (eye + slope * 2.5) * 0.22 / max(0.35, facing);
     float glow = net(under * 2.1);
     color += vec3(0.2, 0.55, 0.52) * glow;
-    body += glow * 0.3 * (1.0 - fresnel);
+    body += glow * 0.3 * (1.0 - fresnel) * (1.0 - 0.6 * shallow);
 
     // Brillo de borde nítido, como en un caramelo, que no gira con el planeta.
     vec3 shown = normalize(normalMatrix * n);
     vec3 halfway = normalize(normalize(normalMatrix * eye) + normalize(vec3(-0.35, 0.62, 0.7)));
     float shine = smoothstep(0.978, 0.986, dot(shown, halfway)) * 0.42;
-    // Espuma en la orilla, y unas ondas que salen de ella.
-    float ripple = sin(edge * 30.0 - time * 2.6) * exp(-max(0.0, edge) * 7.0);
-    float foam = 1.0 - smoothstep(0.03, 0.05, edge + 0.012 * sin(dot(vPlace, vec3(11.0, 7.0, 13.0)) + time * 1.5));
-    foam = max(foam * 0.9, 0.45 * smoothstep(0.28, 0.36, ripple));
+    // Olas que llegan a la playa, rotas a trozos, y una línea fina alrededor de las plataformas.
+    float crooked = 0.05 * sin(dot(vPlace, vec3(5.0, 3.0, 6.0))) + 0.02 * sin(dot(vPlace, vec3(-13.0, 9.0, 11.0)));
+    float roll = fract((land + crooked) * 2.6 + time * 0.16);
+    float broken = smoothstep(-0.35, 0.5, sin(dot(vPlace, vec3(7.0, -5.0, 8.0)) + floor((land + crooked) * 2.6 + time * 0.16) * 2.4));
+    float foam = smoothstep(0.86, 0.95, roll) * smoothstep(1.0, 0.97, roll) * broken * smoothstep(0.75, 0.1, land) * 0.75;
+    foam = max(foam, 0.8 * (1.0 - smoothstep(0.0, 0.03, land)));
+    foam = max(foam, 0.7 * (1.0 - smoothstep(0.012, 0.035, rafts)));
     float light = max(shine, foam);
     color = mix(color, vec3(0.93, 1.0, 1.0), light);
     body = mix(min(body, 1.0), 1.0, light);

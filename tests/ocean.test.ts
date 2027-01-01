@@ -21,7 +21,7 @@ const toward = (down: number, heading: number) =>
 
 /** Un paso hacia `to`, sin pasarse. */
 function step(game: Game, to: Vector3) {
-  const way = to.clone().sub(game.position).projectOnPlane(game.up)
+  const way = to.clone().setLength(game.position.length()).sub(game.position).projectOnPlane(game.up)
   game.move(way, Math.min(way.length(), paceOf(game) * DT))
   game.update(DT)
 }
@@ -121,6 +121,20 @@ test('tocar el agua electrocuta, andando o cayendo, y al reintentar todo vuelve 
   assert.equal(game.phase, 'playing')
   run(game, 2)
   assert.equal(game.phase, 'shocked')
+})
+
+test('la playa sube sin escalones, y a una plataforma arrimada se sube sin dar un salto', () => {
+  for (const index of [0, 2, 3]) {
+    const game = new Game(level)
+    const { from } = level.rafts![index]
+    const axis = Y.clone().cross(from).normalize()
+    let last: number | undefined
+    for (let off = -1.6; off < 0; off += 0.02) {
+      const length = game.surface.project(from.clone().applyAxisAngle(axis, off / sea)).point.length()
+      if (last !== undefined) assert.ok(Math.abs(length - last) < 0.025, `escalón de ${length - last} a ${off}`)
+      last = length
+    }
+  }
 })
 
 test('sobre una plataforma viaja con ella sin moverse, y ahí también se recarga', () => {
@@ -259,7 +273,7 @@ test('andando por la orilla o en una plataforma, el robot no mete los pies en el
       assert.equal(game.phase, 'playing')
       const { surface } = game
       frames++
-      if (feet(robot).some((at) => at.length() < sea + 0.05 || surface.project(at).point.length() < sea + 0.05)) wet++
+      if (feet(robot).some((at) => surface.project(at).point.length() < sea + 0.003)) wet++
     }
   }
   const game = new Game(level)

@@ -1,5 +1,5 @@
 import { MathUtils, Matrix4, Quaternion, Vector3 } from 'three'
-import { BANK } from './relief.ts'
+import { DECK } from './relief.ts'
 
 /** Plataforma que va y viene en línea recta sobre el agua, esperando un momento en cada punta. */
 export interface Route {
@@ -25,7 +25,7 @@ export class Raft {
   /** Lo que ha girado alrededor del planeta en el último fotograma. */
   readonly moved = new Quaternion()
   /** Altura de su cara de arriba sobre el agua. */
-  top = BANK
+  top = DECK
 
   private readonly sea: number
   private readonly start = new Quaternion()
@@ -53,7 +53,7 @@ export class Raft {
     this.time = this.ahead
     this.sunk = this.sinking = 0
     this.loaded = false
-    this.top = BANK
+    this.top = DECK
     this.place.copy(this.at(this.time))
     this.moved.identity()
   }
@@ -80,7 +80,7 @@ export class Raft {
       this.sinking = (this.sinking + (rest - this.sunk) * SPRING.stiffness * h) * Math.exp(-SPRING.damping * h)
       this.sunk += this.sinking * h
     }
-    this.top = BANK + this.sunk + SPRING.bob * Math.sin(this.time * 1.7)
+    this.top = DECK + this.sunk + SPRING.bob * Math.sin(this.time * 1.7)
   }
 
   private at(time: number): Quaternion {

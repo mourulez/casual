@@ -2,7 +2,7 @@
 
 Juego 3D de una sola pantalla para móvil. Un robot de cuatro patas anda y vuela sobre un planeta.
 
-El nivel 1 es un planeta con una tierra grande y un océano que hay que cruzar en plataformas flotantes. Los caminos de tierra llevan al muelle de cada una. Los otros 24 son aún un lienzo limpio: la misma esfera con tres estrellas y una bandera a cuadros.
+El nivel 1 es un planeta con una tierra grande y un océano que hay que cruzar en plataformas flotantes. Los caminos de tierra llevan hasta donde atraca cada una. Los otros 24 son aún un lienzo limpio: la misma esfera con tres estrellas y una bandera a cuadros.
 
 - **Desliza el dedo** y el robot anda hacia ese lado; el planeta gira bajo él para que no se mueva del sitio. Es un pad invisible: donde apoyas es el centro, cuanto más te apartas más corre, y sigue hasta que sueltas. Andando va más deprisa que volando (`PAD_SPEED` en `src/controls.ts`).
 - **Deja pulsado** sin mover y salen micromotores de las pezuñas: el robot sube hasta un tope, contado desde donde despegó, y se queda ahí hasta que sueltes o se agote la batería. Con el mismo dedo lo diriges mientras tanto. Si sueltas y vuelves a pulsar enseguida, despega en carrera. Volver a dejar pulsado en el aire da otro empujón.
@@ -49,7 +49,7 @@ Cada subida a `main` se publica en GitHub Pages con `.github/workflows/deploy.ym
 - `src/level.ts`: los niveles (forma, inicio, bandera y estrellas).
 - `src/relief.ts`: un planeta con tierra, agua e islas: dónde está la orilla, las lomas y la hierba.
 - `src/raft.ts`: las plataformas que flotan.
-- `src/land.ts` y `src/sea.ts`: cómo se dibujan la tierra, la vegetación y el agua.
+- `src/land.ts` y `src/sea.ts`: cómo se dibujan la tierra, la playa y el agua.
 - `src/surface.ts` y `src/mesh.ts`: qué es una forma, la esfera y cómo se saca la malla de cualquier forma.
 - `src/controls.ts`: el pad invisible.
 - `src/game.ts` y `src/flight.ts`: las reglas y el movimiento del robot, sin dibujo; el vuelo y la batería.

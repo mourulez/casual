@@ -51,10 +51,10 @@ export class World {
   private readonly land?: Land
   private readonly sea?: Sea
 
-  constructor({ surface, stars, goal, start, relief, rafts = [] }: Level) {
+  constructor({ surface, stars, goal, relief, rafts = [] }: Level) {
     this.surface = surface
     if (relief) {
-      this.land = new Land(relief, rafts.length, this.shade, [start, goal, ...stars])
+      this.land = new Land(relief, rafts.length, this.shade)
       this.sea = new Sea(relief, rafts.length, this.shade)
       this.shape = this.land.ground
       this.radius = relief.half.y
@@ -88,9 +88,9 @@ export class World {
     this.shade.lift.value = height
   }
 
-  /** Pone las plataformas en su sitio. `feet`: dónde está el robot, que aplasta las matas. */
-  float(rafts: Raft[], feet: Vector3) {
-    this.land?.float(rafts, feet)
+  /** Pone las plataformas en su sitio. */
+  float(rafts: Raft[]) {
+    this.land?.float(rafts)
     this.sea?.float(rafts)
   }
 
@@ -144,6 +144,7 @@ export class World {
     for (const star of this.stars) star.update(dt, point, normal)
     this.flag.update(dt)
     this.puffs.update(dt)
+    this.land?.update(dt)
     this.sea?.update(dt)
     const { material } = this.shape
     material.emissiveIntensity += ((this.celebrating ? SHINE : 0) - material.emissiveIntensity) * (1 - Math.exp(-3 * dt))

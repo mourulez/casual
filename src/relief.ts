@@ -2,18 +2,20 @@ import { MathUtils, Vector3 } from 'three'
 import type { Raft } from './raft.ts'
 import type { Surface, SurfacePoint } from './surface.ts'
 
-/** Lo que asoma la tierra sobre el agua en la orilla; tierra adentro hay lomas suaves. */
-export const BANK = 0.17
+/** Altura de la tierra sobre el agua al acabar la playa; más adentro hay lomas suaves. */
+const BANK = 0.17
+/** Altura de las plataformas: poco más que la playa, para subir de un paso. */
+export const DECK = 0.11
 const HILLS = 0.13
 /** Lo que se puede pasar el robot del borde antes de caer al agua: las patas de atrás aún lo sostienen. */
 const OVERHANG = 0.12
 /** Los pies no pisan más cerca del borde que esto, y lo que se apartan como mucho para encontrarlo. */
 const TOEHOLD = 0.12
 const STRETCH = 0.6
-/** Mitad del ancho de los caminos, lo que se ensanchan en el muelle y lo que serpentean. */
-const PATH = 0.17
-const APRON = 0.24
-const WANDER = 0.3
+/** Mitad del ancho de los caminos, lo que serpentean y lo que se funden donde se juntan. */
+const PATH = 0.16
+const WANDER = 0.26
+const JUNCTION = 0.35
 /** Separación con la que se miden las pendientes. */
 const PROBE = 0.02
 
@@ -67,37 +69,44 @@ export class Relief implements Surface {
     return this.shore(d)
   }
 
-  /** Altura de la tierra sobre el agua, como si no hubiera orilla. */
+  /** Altura de la tierra sobre el agua: la playa sube despacio desde la orilla. Pasada la orilla sigue a ras de agua. */
   top(d: Vector3, shore = this.shore(d)): number {
-    const inland = MathUtils.smoothstep(shore, 0.3, 1.3)
-    if (inland === 0) return BANK
+    const dry = Math.max(0, shore)
+    const beach = BANK * (1 - Math.exp(-(1.2 * dry + 5 * dry * dry)))
+    const inland = MathUtils.smoothstep(shore, 0.4, 1.4)
+    if (inland === 0) return beach
     const hills = 0.5 + 0.28 * Math.sin(4.1 * d.x + 1.2) * Math.cos(3.7 * d.z + 0.4) + 0.22 * Math.sin(5.3 * d.z - 2.9 * d.x)
-    return BANK + HILLS * inland * hills
+    return beach + HILLS * inland * hills
+  }
+
+  /** Ancho de la playa, que cambia a lo largo de la costa. */
+  beach(d: Vector3): number {
+    return 0.34 + 0.12 * Math.sin(5.1 * d.x - 3.7 * d.z + 1) + 0.07 * Math.sin(11 * d.z + 6 * d.x)
   }
 
   /** Lo que hay hasta el camino más cercano, medido por el suelo; negativo dentro. */
-  private trail(d: Vector3, shore: number): number {
+  private trail(d: Vector3): number {
     const { sea, paths } = this.planet
-    // Serpentean un poco, y se ensanchan en el muelle.
-    const wander = Math.sin(4.2 * d.x + 2.1 * d.y) * Math.cos(3.6 * d.z - 1.3 * d.y + 0.7)
-    const width = PATH * (1 + 0.14 * Math.sin(9 * d.x + 7 * d.z)) + APRON * (1 - MathUtils.smoothstep(shore, 0.15, 0.75))
     let least = Infinity
-    for (const { from, to } of paths) {
+    paths.forEach(({ from, to }, i) => {
       const angle = from.angleTo(to)
       const side = from.clone().cross(to).normalize()
-      const along = Math.atan2(side.clone().cross(from).dot(d), from.dot(d))
-      const t = MathUtils.clamp(along / angle, 0, 1)
-      const bend = WANDER * wander * Math.sin(t * Math.PI)
-      const nearest = from.clone().applyAxisAngle(side, t * angle)
-      const off = sea * nearest.angleTo(d)
-      least = Math.min(least, t > 0 && t < 1 ? Math.abs(sea * Math.asin(side.dot(d)) - bend) : off)
-    }
-    return least - width
+      const t = MathUtils.clamp(Math.atan2(side.clone().cross(from).dot(d), from.dot(d)) / angle, 0, 1)
+      // Cada uno serpentea a su manera, y a ratos se estrecha.
+      const gone = t * angle * sea
+      const bend = WANDER * Math.sin(t * Math.PI) * (Math.sin(gone * 1.5 + i * 2.1) + 0.45 * Math.sin(gone * 3.3 + i * 4.7))
+      const on = from.clone().applyAxisAngle(side, t * angle).addScaledVector(side, bend / sea).normalize()
+      const off = sea * on.angleTo(d) - PATH * (1 + 0.3 * Math.sin(gone * 2.6 + i * 1.3) + 0.15 * Math.sin(gone * 6.1 + i))
+      // Donde se juntan, el rincón se redondea.
+      const mix = Math.max(0, 1 - Math.abs(off - least) / JUNCTION)
+      least = Math.min(off, least) - (least < Infinity ? (mix * mix * JUNCTION) / 4 : 0)
+    })
+    return least
   }
 
   /** Dónde crece la hierba (positivo) y dónde está la tierra desnuda. */
   grass(d: Vector3, shore = this.shore(d)): number {
-    return 2 * Math.min(this.trail(d, shore), shore - 0.17)
+    return Math.min(this.trail(d), shore - this.beach(d))
   }
 
   /** Ahí solo hay agua. */
@@ -165,21 +174,32 @@ export class Afloat extends Relief {
     return this.rafts.reduce((most, raft) => Math.max(most, raft.reach(d)), this.shore(d))
   }
 
-  /** La plataforma que hay debajo de un punto, si la hay. */
+  /** La plataforma cuyo borde llega a un punto, aunque también haya tierra. */
+  private touching(d: Vector3): Raft | undefined {
+    return this.rafts.find((raft) => raft.reach(d) > -OVERHANG)
+  }
+
+  /** La plataforma que sostiene a quien esté encima de un punto, si la hay. */
   raftAt(p: Vector3): Raft | undefined {
     const d = p.clone().normalize()
     return this.rafts.find((raft) => raft.reach(d) > Math.max(-OVERHANG, this.shore(d)))
   }
 
   protected override radiusAt(d: Vector3): number {
-    const raft = this.raftAt(d)
-    return raft ? this.planet.sea + raft.top : super.radiusAt(d)
+    const raft = this.touching(d)
+    return raft ? this.planet.sea + this.climb(d, raft) : super.radiusAt(d)
   }
 
   override project(p: Vector3): SurfacePoint {
-    const raft = this.raftAt(p)
-    if (!raft) return super.project(p)
     const normal = p.clone().normalize()
-    return { point: normal.clone().multiplyScalar(this.planet.sea + raft.top), normal }
+    if (!this.touching(normal)) return super.project(p)
+    return { point: normal.clone().multiplyScalar(this.radiusAt(normal)), normal }
+  }
+
+  /** Altura sobre una plataforma. Si está arrimada a tierra, se sube a ella de un paso y no de golpe. */
+  private climb(d: Vector3, raft: Raft): number {
+    const near = MathUtils.smoothstep(this.shore(d), -0.6, -0.3)
+    const on = MathUtils.smoothstep(raft.reach(d), -OVERHANG, 0.08)
+    return MathUtils.lerp(raft.top, this.top(d), near * (1 - on))
   }
 }

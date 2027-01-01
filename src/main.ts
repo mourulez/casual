@@ -299,7 +299,7 @@ function update(dt: number) {
     world.puff(ground, 0.9)
   }
   if (flight.airborne && flight.thrusting) world.exhaust(dt, game.position, ground.normal)
-  world.float(game.rafts, game.position)
+  world.float(game.rafts)
   world.castShade(game.shadow)
   game.taken.forEach((taken, i) => taken && world.take(i))
   world.update(dt, ground)
