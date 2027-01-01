@@ -7,7 +7,7 @@ import { Game } from '../src/game.ts'
 import { levels } from '../src/level.ts'
 import { DT, goTo, march, run } from './play.ts'
 
-const [level] = levels
+const [, level] = levels
 /** Sin nada que ganar por el camino. */
 const free = { ...level, goal: new Vector3(0, 99, 0), stars: [] }
 

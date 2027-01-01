@@ -1,0 +1,264 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { Object3D } from 'three'
+import { Vector3 } from 'three'
+import { PAD_SPEED } from '../src/controls.ts'
+import { Game } from '../src/game.ts'
+import { groundGeometry } from '../src/land.ts'
+import { levels } from '../src/level.ts'
+import { Raft, RAFT_HALF } from '../src/raft.ts'
+import { Robot } from '../src/robot.ts'
+import { DT, run } from './play.ts'
+
+const [level] = levels
+const relief = level.relief!
+const { sea } = relief.planet
+const Y = new Vector3(0, 1, 0)
+const shoreAt = (p: Vector3) => relief.shore(p.clone().normalize())
+const centerOf = (raft: Raft) => Y.clone().applyQuaternion(raft.place).multiplyScalar(sea)
+const toward = (down: number, heading: number) =>
+  new Vector3().setFromSphericalCoords(sea, (down * Math.PI) / 180, (heading * Math.PI) / 180)
+
+/** Un paso hacia `to`, sin pasarse. */
+function step(game: Game, to: Vector3) {
+  const way = to.clone().sub(game.position).projectOnPlane(game.up)
+  game.move(way, Math.min(way.length(), PAD_SPEED * DT))
+  game.update(DT)
+}
+
+/** Lo que falta hasta un sitio, sin contar la altura. */
+const gap = (game: Game, to: Vector3) => game.position.angleTo(to) * sea
+
+/** Anda hasta un sitio. */
+function walk(game: Game, to: Vector3, near = 0.02) {
+  for (let i = 0; i < 1200 && game.phase === 'playing' && gap(game, to) > near; i++) step(game, to)
+  assert.ok(gap(game, to) <= near || game.phase === 'won', `no llega: ${game.phase}`)
+}
+
+/** Vuela hasta algo que puede moverse y aterriza en ello. */
+function fly(game: Game, to: () => Vector3) {
+  game.thrust(true)
+  let over = false
+  for (let i = 0; i < 400 && (i < 20 || game.flight.airborne); i++) {
+    step(game, to())
+    if (!over && gap(game, to()) < 0.25) {
+      over = true
+      game.thrust(false)
+    }
+  }
+  game.thrust(false)
+  assert.equal(game.phase, 'playing')
+  assert.ok(!game.flight.airborne)
+}
+
+/** Espera hasta que se cumpla algo. */
+function until(game: Game, done: () => boolean) {
+  for (let i = 0; i < 60 * 40 && !done(); i++) game.update(DT)
+  assert.ok(done() && game.phase === 'playing')
+}
+
+/** Empieza encima de una plataforma. */
+function aboard(index: number, options = level) {
+  const game = new Game(options)
+  game.position.copy(game.surface.project(centerOf(game.rafts[index])).point)
+  return game
+}
+
+test('la malla de la tierra mira hacia fuera y no tiene agujeros en los datos', () => {
+  const { attributes: { position, normal, grass }, index } = groundGeometry(relief)
+  for (const { array } of [position, normal, grass]) assert.ok(array.every(Number.isFinite))
+  const corner = (i: number) => new Vector3().fromBufferAttribute(position, index!.getX(i))
+  for (let i = 0; i < index!.count; i += 3) {
+    const [a, b, c] = [corner(i), corner(i + 1), corner(i + 2)]
+    assert.ok(b.clone().sub(a).cross(c.sub(a)).dot(a) > 0)
+  }
+})
+
+test('hay una zona grande de tierra y otra de agua, y la bandera está en una isla al otro lado', () => {
+  let land = 0
+  for (let i = 0; i < 4000; i++) {
+    // Reparto uniforme por la esfera.
+    const y = 1 - (2 * i + 1) / 4000
+    const turn = i * 2.399963
+    if (relief.shore(new Vector3(Math.sqrt(1 - y * y) * Math.cos(turn), y, Math.sqrt(1 - y * y) * Math.sin(turn))) > 0) land++
+  }
+  assert.ok(land / 4000 > 0.35 && land / 4000 < 0.55, `tierra: ${land / 4000}`)
+  assert.ok(level.start.angleTo(level.goal) > 3)
+  assert.ok(shoreAt(level.goal) > 0.5 && shoreAt(toward(160, 0)) < 0)
+})
+
+test('las plataformas nunca tocan tierra ni se tocan entre ellas', () => {
+  const rafts = level.rafts!.map((route) => new Raft(route, sea))
+  for (let t = 0; t < 120; t += 0.1) {
+    rafts.forEach((raft, i) => {
+      raft.update(0.1, false)
+      for (let k = 0; k < 24; k++) {
+        const [x, z] = [Math.sin((k * Math.PI) / 12), Math.cos((k * Math.PI) / 12)]
+        const size = RAFT_HALF / (x ** 4 + z ** 4) ** 0.25
+        const rim = new Vector3(x * size, Math.sqrt(sea ** 2 - size ** 2), z * size).normalize().applyQuaternion(raft.place)
+        assert.ok(relief.shore(rim) < -0.02, `la ${i + 1} toca tierra`)
+        for (const other of rafts) if (other !== raft) assert.ok(other.reach(rim) < -0.02, `la ${i + 1} choca`)
+      }
+    })
+  }
+})
+
+test('tocar el agua electrocuta, andando o cayendo, y al reintentar todo vuelve a su sitio', () => {
+  const game = new Game(level)
+  run(game, 1)
+  for (let i = 0; i < 400 && game.phase === 'playing'; i++) step(game, toward(150, 90))
+  assert.equal(game.phase, 'shocked')
+  assert.ok(Math.abs(shoreAt(game.position)) < 0.3 && Math.abs(game.position.length() - sea) < 0.01)
+  const places = game.rafts.map(({ place }) => place.clone())
+  game.reset()
+  assert.equal(game.phase, 'playing')
+  assert.ok(game.rafts.some(({ place }, i) => place.angleTo(places[i]) > 0.01))
+  assert.ok(game.position.distanceTo(level.start) < 1e-6)
+
+  game.position.copy(toward(150, 0)).multiplyScalar(1.5)
+  game.flight.drop()
+  run(game, 0.1)
+  assert.equal(game.phase, 'playing')
+  run(game, 2)
+  assert.equal(game.phase, 'shocked')
+})
+
+test('sobre una plataforma viaja con ella sin moverse, y ahí también se recarga', () => {
+  for (const index of level.rafts!.keys()) {
+    const game = aboard(index)
+    game.flight.battery = 0
+    run(game, 30, () => assert.ok(gap(game, centerOf(game.rafts[index])) < 1e-3))
+    assert.equal(game.phase, 'playing')
+    assert.equal(game.flight.battery, 1)
+  }
+})
+
+test('saltar o hacer el molinillo en una plataforma en marcha acaba encima de ella', () => {
+  for (const leap of [(game: Game) => game.spin(), (game: Game) => game.thrust(true)]) for (let wait = 0; wait < 14; wait++) {
+    const game = aboard(3)
+    run(game, wait)
+    leap(game)
+    run(game, 0.5)
+    assert.ok(game.flight.airborne)
+    game.thrust(false)
+    run(game, 2)
+    assert.equal(game.phase, 'playing')
+    assert.ok(gap(game, centerOf(game.rafts[3])) < 0.01)
+  }
+})
+
+test('con la batería llena no se llega volando de la costa a la isla', () => {
+  for (let heading = 0; heading < 360; heading += 15) {
+    const game = new Game({ ...level, rafts: [] })
+    let down = 40
+    while (shoreAt(toward(down, heading)) > 0) down += 0.5
+    game.position.copy(relief.project(toward(down, heading)).point)
+    game.thrust(true)
+    for (let i = 0; i < 600 && game.phase === 'playing'; i++) step(game, level.goal)
+    assert.equal(game.phase, 'shocked', `se llega desde el rumbo ${heading}`)
+  }
+})
+
+test('se pueden coger las tres estrellas y llegar a la bandera', () => {
+  const game = new Game(level)
+  const [out, last, far, cruise] = game.rafts
+  const over = (raft: Raft) => () => centerOf(raft)
+  const resting = (raft: Raft, end: 'from' | 'to') => {
+    const route = level.rafts![game.rafts.indexOf(raft)]
+    return () => centerOf(raft).angleTo(route[end]) < 0.01
+  }
+  /** Sitio en tierra junto a la punta de una plataforma. */
+  const bank = (raft: Raft) => relief.dry(centerOf(raft).applyAxisAngle(centerOf(raft).cross(Y).normalize(), (RAFT_HALF + 0.35) / sea))
+
+  walk(game, level.stars[0], 0.3)
+  assert.ok(game.taken[0])
+  // La de detrás: lleva cerca de la segunda estrella, y se vuelve en ella.
+  until(game, resting(far, 'from'))
+  const beach = bank(far)
+  walk(game, beach)
+  until(game, () => !resting(far, 'from')())
+  until(game, resting(far, 'from'))
+  fly(game, over(far))
+  until(game, resting(far, 'to'))
+  game.thrust(true)
+  for (let i = 0; i < 60 && !game.taken[1]; i++) {
+    step(game, level.stars[1])
+    // Un salto corto: a lo alto del vuelo pasaría por encima.
+    if (i === 8) game.thrust(false)
+  }
+  assert.ok(game.taken[1], 'no coge la segunda')
+  game.thrust(true)
+  for (let i = 0; i < 300 && game.flight.airborne; i++) {
+    step(game, centerOf(far))
+    if (gap(game, centerOf(far)) < 0.3) game.thrust(false)
+  }
+  assert.equal(game.phase, 'playing')
+  until(game, resting(far, 'from'))
+  fly(game, () => beach)
+  // La que pasea por debajo de la tercera.
+  const cape = relief.dry(toward(71, 325))
+  walk(game, cape)
+  until(game, resting(cruise, 'to'))
+  fly(game, over(cruise))
+  until(game, () => game.taken[2])
+  until(game, resting(cruise, 'to'))
+  fly(game, () => cape)
+  // Las dos que llevan a la isla.
+  until(game, resting(out, 'from'))
+  walk(game, bank(out))
+  until(game, resting(out, 'from'))
+  fly(game, over(out))
+  until(game, () => resting(out, 'to')() && resting(last, 'from')())
+  fly(game, over(last))
+  until(game, resting(last, 'to'))
+  walk(game, level.goal, 0.4)
+  run(game, 1.5)
+  assert.equal(game.phase, 'won')
+  assert.equal(game.stars, 3)
+  assert.ok(game.centered)
+})
+
+test('se sube a una plataforma arrimada andando, sin volar', () => {
+  const game = new Game(level)
+  const [out] = game.rafts
+  walk(game, toward(70, 12))
+  until(game, () => centerOf(out).angleTo(level.rafts![0].from) < 1e-6)
+  walk(game, centerOf(out), 0.1)
+  assert.equal(game.phase, 'playing')
+  run(game, 3)
+  assert.ok(gap(game, centerOf(out)) < 0.2)
+})
+
+test('andando por la orilla o en una plataforma, el robot no mete los pies en el agua', () => {
+  const feet = (robot: Robot) => (robot as unknown as { legs: { foot: Object3D }[] }).legs.map(({ foot }) => foot.position)
+  let wet = 0
+  let frames = 0
+  const follow = (game: Game, robot: Robot, move: () => void, count: number) => {
+    robot.place(game.position, new Vector3(0.3, 0, 1))
+    for (let i = 0; i < count; i++) {
+      const before = game.position.clone()
+      move()
+      game.update(DT)
+      robot.ride(game.ridden)
+      robot.position.copy(game.position)
+      const moved = game.position.clone().sub(before.applyQuaternion(game.ridden))
+      robot.update(DT, moved.length() > 1e-3 ? moved.normalize() : new Vector3())
+      assert.equal(game.phase, 'playing')
+      const { surface } = game
+      frames++
+      if (feet(robot).some((at) => at.length() < sea + 0.05 || surface.project(at).point.length() < sea + 0.05)) wet++
+    }
+  }
+  const game = new Game(level)
+  game.position.copy(relief.dry(toward(76, 0)))
+  // Da la vuelta entera a la costa, pegado al borde.
+  const robot = new Robot({ ...level, surface: game.surface })
+  follow(game, robot, () => {
+    const ahead = Y.clone().cross(game.position).normalize()
+    const inland = (0.05 - shoreAt(game.position)) * 6
+    game.move(ahead.addScaledVector(Y.clone().projectOnPlane(game.up).normalize(), inland), PAD_SPEED * 0.6 * DT)
+  }, 900)
+  const rider = aboard(3)
+  follow(rider, new Robot({ ...level, surface: rider.surface }), () => {}, 900)
+  assert.ok(wet / frames < 0.02, `pies mojados en ${wet} de ${frames} fotogramas`)
+})

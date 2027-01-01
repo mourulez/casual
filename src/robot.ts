@@ -293,6 +293,12 @@ export class Robot {
     }
   }
 
+  /** Lo lleva una plataforma alrededor del planeta: va entero con ella, sin dar pasos. */
+  ride(turn: Quaternion) {
+    for (const v of [this.position, this.lastPosition, this.up, this.heading]) v.applyQuaternion(turn)
+    for (const leg of this.legs) for (const v of [leg.planted, leg.from, leg.toe]) v.applyQuaternion(turn)
+  }
+
   /** Lo que era arriba ha cambiado de golpe: se da la vuelta alrededor de su cuerpo. */
   tumble() {
     this.tumbling = true
@@ -361,7 +367,7 @@ export class Robot {
     const ring = Array.from({ length: STANCE }, (_, i) => {
       const angle = (i / STANCE) * Math.PI * 2
       const at = point.clone().addScaledVector(this.heading, Math.cos(angle) * FOOT_REACH).addScaledVector(side, Math.sin(angle) * FOOT_REACH)
-      return this.path.project(at).point.sub(point)
+      return this.path.project(this.path.dry?.(at) ?? at).point.sub(point)
     })
     const middle = ring.reduce((sum, at) => sum.add(at), new Vector3()).divideScalar(STANCE)
     this.midLevel = MathUtils.clamp(middle.dot(this.up), -0.2, 0.2)
@@ -485,7 +491,8 @@ export class Robot {
   private home(leg: Leg, drop = 0): Vector3 {
     const offset = leg.side.clone().multiplyScalar(FOOT_REACH).applyMatrix4(this.frame())
     const center = this.position.clone().addScaledVector(drop ? this.velocity.clone().projectOnPlane(this.up) : this.velocity, 0.12).addScaledVector(this.up, -drop)
-    return this.foothold(center.add(offset))
+    const at = center.add(offset)
+    return this.foothold(this.surface.dry?.(at) ?? at)
   }
 
   private updateFlight(dt: number) {

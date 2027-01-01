@@ -1,6 +1,8 @@
-import { Vector3 } from 'three'
+import { Quaternion, Vector3 } from 'three'
 import { below, CEILING, Flight } from './flight.ts'
 import type { Level } from './level.ts'
+import { Raft } from './raft.ts'
+import { Afloat } from './relief.ts'
 import { BODY_HEIGHT } from './robot.ts'
 import { HEIGHT as STAR_HEIGHT, STAR_RADIUS } from './star.ts'
 import { signedDistance } from './surface.ts'
@@ -35,7 +37,10 @@ const EMERGENCY = 0.2
 /** Reglas del nivel, sin nada de dibujo: así se pueden probar solas. */
 export class Game {
   readonly level: Level
-  readonly flight = new Flight()
+  readonly flight: Flight
+  /** Lo que se pisa, con las plataformas donde estén ahora. */
+  readonly surface: Surface
+  readonly rafts: Raft[]
   /** Dónde pisa. En el aire, dónde están sus pies. */
   readonly position = new Vector3()
   phase: Phase = 'playing'
@@ -47,6 +52,8 @@ export class Game {
   tumbled = false
   /** Lo que han cambiado de sitio sus pies al darse la vuelta, sin que el cuerpo se moviera. */
   readonly carried = new Vector3()
+  /** Lo que lo ha llevado la plataforma que tiene debajo, girando alrededor del planeta. */
+  readonly ridden = new Quaternion()
 
   /** Va a soltarse del techo. */
   private letGo = false
@@ -54,9 +61,16 @@ export class Game {
   private leaping: { heading: Vector3; gone: number; left: number } | null = null
   /** Dónde estaba al acabar el fotograma anterior. */
   private readonly last = new Vector3()
+  /** Lo mismo que `surface`, si tiene agua. */
+  private readonly sea?: Afloat
 
   constructor(level: Level) {
     this.level = level
+    this.flight = new Flight(level.fuel)
+    const { relief, rafts = [] } = level
+    this.rafts = relief ? rafts.map((route) => new Raft(route, relief.planet.sea)) : []
+    if (relief) this.sea = new Afloat(relief, this.rafts)
+    this.surface = this.sea ?? level.surface
     this.reset()
   }
 
@@ -71,12 +85,12 @@ export class Game {
 
   /** El planeta, sin lo que tenga encima. */
   private get core(): Surface {
-    return this.level.core ?? this.level.surface
+    return this.level.core ?? this.surface
   }
 
   /** Por dónde anda. */
   private get track(): Surface {
-    return this.level.path ?? this.level.surface
+    return this.level.path ?? this.surface
   }
 
   /** Lo contrario de hacia donde se cae. */
@@ -91,7 +105,7 @@ export class Game {
 
   /** Lo que tiene debajo: lo que pisa o, en el aire, donde caería. */
   get ground(): SurfacePoint {
-    const { surface } = this.level
+    const { surface } = this
     return this.flight.airborne ? below(surface, this.position, this.up) : surface.project(this.position)
   }
 
@@ -100,7 +114,7 @@ export class Game {
     const { ground, gravity, up, flight } = this
     if (up.dot(gravity) > 0.9) return { point: ground.point, up: gravity, height: flight.airborne ? flight.height : 0 }
     const body = this.position.clone().addScaledVector(up, BODY_HEIGHT)
-    const { point } = below(this.level.surface, body, gravity)
+    const { point } = below(this.surface, body, gravity)
     return { point, up: gravity, height: Math.max(0, body.sub(point).dot(gravity) - BODY_HEIGHT) }
   }
 
@@ -111,12 +125,14 @@ export class Game {
     this.position.copy(this.level.start)
     this.last.copy(this.position)
     this.carried.set(0, 0, 0)
+    this.ridden.identity()
+    for (const raft of this.rafts) raft.reset()
     this.flight.reset()
     this.tumbled = this.letGo = false
     this.leaping = null
   }
 
-  /** Pierde la partida. Ninguna regla lo usa todavía: está listo, con sus animaciones y sus cajas, para el juego que venga. */
+  /** Pierde la partida. Hoy solo electrocuta el agua: las otras dos están listas, con sus animaciones y sus cajas. */
   lose(how: Defeat) {
     if (this.phase !== 'playing') return
     this.phase = how
@@ -157,6 +173,7 @@ export class Game {
   update(dt: number) {
     this.carried.set(0, 0, 0)
     this.tumbled = false
+    this.ride(dt)
     if (this.phase === 'won') {
       this.settleOnGoal(dt)
       return
@@ -170,10 +187,26 @@ export class Game {
     this.fly(dt)
     this.last.copy(this.position)
     this.touchStars()
+    if (!this.flight.airborne && this.sea?.wet(this.position)) {
+      this.lose('shocked')
+      return
+    }
     if (!this.flight.airborne && this.nearGoal) {
       this.phase = 'won'
       this.flight.land()
     }
+  }
+
+  /** Mueve las plataformas. La que tenga debajo lo lleva con ella, también en el aire: si salta en el sitio, cae encima. */
+  private ride(dt: number) {
+    this.ridden.identity()
+    const under = this.sea?.raftAt(this.position)
+    for (const raft of this.rafts) raft.update(dt, raft === under && !this.flight.airborne)
+    if (!under) return
+    this.ridden.copy(under.moved)
+    this.position.applyQuaternion(this.ridden)
+    this.last.applyQuaternion(this.ridden)
+    if (!this.flight.airborne) this.position.copy(this.surface.project(this.position).point)
   }
 
   private fly(dt: number) {
@@ -199,7 +232,7 @@ export class Game {
   /** En el aire, el cuerpo no atraviesa nada: resbala por los lados y, si da con la cabeza, deja de subir. */
   private bump(up: Vector3) {
     const body = this.position.clone().addScaledVector(up, BODY_HEIGHT)
-    const { point, normal } = this.level.surface.project(body)
+    const { point, normal } = this.surface.project(body)
     const gap = body.sub(point).dot(normal)
     if (gap >= BODY_GAP) return
     this.position.addScaledVector(normal, BODY_GAP - gap)

@@ -82,6 +82,6 @@ function stroll(level: Level): number {
   return bad
 }
 
-for (const [name, level] of Object.entries({ 'el nivel 1': levels[0], 'un planeta con construcciones': planetoid })) {
+for (const [name, level] of Object.entries({ 'una esfera': levels[1], 'un planeta con construcciones': planetoid })) {
   test(`en ${name} ninguna pata atraviesa una pared`, () => assert.equal(stroll(level), 0))
 }

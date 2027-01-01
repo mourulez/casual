@@ -22,8 +22,8 @@ const BRAKE = 120
 const FALL = 3.7
 /** Si algo lo ha empujado por encima de su tope, vuelve a él así de despacio. */
 const SINK = 1.2
-/** Parte de la batería que gastan los motores por segundo, y la que se recupera por segundo al pisar. */
-const BURN = 0.32
+/** Segundos que duran los motores con la batería llena, si el nivel no dice otra cosa, y parte que se recupera por segundo al pisar. */
+const FUEL = 1 / 0.32
 const REFILL = 0.5
 
 /** Con más pendiente que esto no se puede aterrizar. */
@@ -61,6 +61,13 @@ export class Flight {
   /** Segundos con los motores a tope; negativo mientras salen y nada si están apagados. */
   private burning: number | null = null
   private held = false
+  /** Parte de la batería que gastan los motores por segundo. */
+  private readonly burn: number
+
+  /** `fuel`: segundos que dan de sí los motores con la batería llena. */
+  constructor(fuel = FUEL) {
+    this.burn = 1 / fuel
+  }
 
   /** Los motores empujan o están a punto. */
   get thrusting(): boolean {
@@ -136,7 +143,7 @@ export class Flight {
       if (this.burning >= 0) {
         if (!this.airborne) this.speed = KICK
         this.airborne = true
-        this.battery = Math.max(0, this.battery - BURN * dt)
+        this.battery = Math.max(0, this.battery - this.burn * dt)
         if (this.battery === 0 || (!this.held && this.burning > MIN_BURN)) this.burning = null
       }
     }

@@ -12,6 +12,8 @@ export interface Surface {
   project(p: Vector3): SurfacePoint
   /** Distancia con signo, si se puede saber sin proyectar. Lejos de la superficie puede ser algo aproximada. */
   distance?(p: Vector3): number
+  /** Dónde poner un pie cerca de un punto, si hay sitios que es mejor no pisar. */
+  dry?(p: Vector3): Vector3
 }
 
 /** Distancia con signo a una forma: negativa por dentro. */

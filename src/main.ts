@@ -90,7 +90,9 @@ function browserStorage() {
 function build() {
   const level = levels[levelIndex]
   document.body.style.setProperty('--sky', colorOf(levelIndex))
-  const [game, world, robot] = [new Game(level), new World(level), new Robot(level)]
+  const game = new Game(level)
+  const world = new World(level)
+  const robot = new Robot({ ...level, surface: game.surface })
   const ghost = new Ghost(robot.object, [world.shape])
   const silhouette = new Silhouette(robot.object, world.shade)
   world.object.add(robot.object)
@@ -116,7 +118,7 @@ let panelTimers: number[] = []
 
 const TITLES = { pause: 'Pausa', won: '¡Nivel superado!', lost: '¡Sin batería!', dead: '¡Achicharrado!', shocked: '¡Electrocutado!' }
 /** Consejo para la próxima vez. */
-const ADVICE = { dead: 'La lava mata. Crúzala volando.', shocked: 'El rayo va y viene. Espera cerca y cruza en cuanto se apague.' }
+const ADVICE = { dead: 'La lava mata. Crúzala volando.', shocked: 'El agua da calambre. Crúzala en las plataformas.' }
 
 /** La misma caja sirve para la pausa, el final y las derrotas. */
 function openPanel(kind: 'pause' | 'won' | Defeat) {
@@ -273,6 +275,8 @@ function update(dt: number) {
   if (game.phase === 'playing') game.move(headingOf(controls.flow), controls.flow.length() * dt)
   const upright = game.up
   game.update(dt)
+  before.applyQuaternion(game.ridden)
+  robot.ride(game.ridden)
   if (game.tumbled) {
     robot.tumble()
     if (flight.airborne) course = null
@@ -295,6 +299,7 @@ function update(dt: number) {
     world.puff(ground, 0.9)
   }
   if (flight.airborne && flight.thrusting) world.exhaust(dt, game.position, ground.normal)
+  world.float(game.rafts, game.position)
   world.castShade(game.shadow)
   game.taken.forEach((taken, i) => taken && world.take(i))
   world.update(dt, ground)
@@ -322,6 +327,7 @@ function finish(how: 'won' | Defeat) {
       progress.record(levelIndex, game.stars)
       world.celebrate(game.position)
     } else document.body.classList.add('dark')
+    if (how === 'shocked') world.electrify(game.position)
     $('#pause').hidden = true
   }
   if (!announced && robot.settled && (how !== 'won' || game.centered)) {

@@ -1,10 +1,13 @@
 import {
-  BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, RingGeometry, Vector3,
+  BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, RingGeometry, Vector3,
 } from 'three'
 import { Flag } from './flag.ts'
 import { Puffs } from './jet.ts'
+import { Land } from './land.ts'
 import type { Level } from './level.ts'
 import { meshSurface } from './mesh.ts'
+import type { Raft } from './raft.ts'
+import { Sea } from './sea.ts'
 import { newShade, paintShade } from './shade.ts'
 import { Star } from './star.ts'
 import type { Surface, SurfacePoint } from './surface.ts'
@@ -44,14 +47,25 @@ export class World {
   /** Humo de los motores que falta por soltar. */
   private smoke = 0
   private celebrating = false
+  /** Tierra y agua, si el nivel las tiene. */
+  private readonly land?: Land
+  private readonly sea?: Sea
 
-  constructor({ surface, stars, goal }: Level) {
+  constructor({ surface, stars, goal, start, relief, rafts = [] }: Level) {
     this.surface = surface
-    const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.75, emissive: '#ffdf9e', emissiveIntensity: 0 })
-    material.onBeforeCompile = (shader) => paintShade(shader, this.shade)
-    const { geometry, radius } = shapeGeometry(surface)
-    this.shape = new Mesh(geometry, material)
-    this.radius = radius
+    if (relief) {
+      this.land = new Land(relief, rafts.length, this.shade, [start, goal, ...stars])
+      this.sea = new Sea(relief, rafts.length, this.shade)
+      this.shape = this.land.ground
+      this.radius = relief.half.y
+      this.object.add(this.land.object, this.sea.object)
+    } else {
+      const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.75, emissive: '#ffdf9e', emissiveIntensity: 0 })
+      material.onBeforeCompile = (shader) => paintShade(shader, this.shade)
+      const { geometry, radius } = shapeGeometry(surface)
+      this.shape = new Mesh(geometry, material)
+      this.radius = radius
+    }
 
     this.stars = stars.map((at) => {
       const { point, normal } = surface.project(at)
@@ -74,6 +88,17 @@ export class World {
     this.shade.lift.value = height
   }
 
+  /** Pone las plataformas en su sitio. `feet`: dónde está el robot, que aparta la hierba. */
+  float(rafts: Raft[], feet: Vector3) {
+    this.land?.float(rafts, feet)
+    this.sea?.float(rafts)
+  }
+
+  /** El robot ha caído al agua en `at`. */
+  electrify(at: Vector3) {
+    this.sea?.electrify(at)
+  }
+
   /** Humo a ras de suelo, al despegar o al aterrizar. */
   puff({ point, normal }: SurfacePoint, strength: number) {
     this.puffs.ring(point, normal, 12, strength)
@@ -91,8 +116,8 @@ export class World {
       if (!(child instanceof Mesh)) return
       child.geometry.dispose()
       child.material.dispose()
+      if (child instanceof InstancedMesh) child.dispose()
     })
-    this.puffs.mesh.dispose()
   }
 
   /** El robot toca la bandera. */
@@ -106,6 +131,7 @@ export class World {
     this.celebrating = false
     this.flag.reset()
     this.puffs.reset()
+    this.sea?.reset()
     for (const star of this.stars) star.reset()
   }
 
@@ -118,6 +144,8 @@ export class World {
     for (const star of this.stars) star.update(dt, point, normal)
     this.flag.update(dt)
     this.puffs.update(dt)
+    this.land?.update(dt)
+    this.sea?.update(dt)
     const { material } = this.shape
     material.emissiveIntensity += ((this.celebrating ? SHINE : 0) - material.emissiveIntensity) * (1 - Math.exp(-3 * dt))
   }
