@@ -38,13 +38,13 @@ button:focus-visible { outline: 3px solid #2b3350; outline-offset: 3px; }
 /* Batería de móvil: cuerpo, borne y carga. main.ts la lleva encima del robot: su punto de apoyo es el centro de abajo. */
 #battery {
   position: fixed;
-  left: -29px;
-  top: -28px;
-  width: 58px;
-  height: 28px;
-  padding: 3px;
-  border: 2.5px solid #2b3350;
-  border-radius: 9px;
+  left: -19px;
+  top: -18px;
+  width: 38px;
+  height: 18px;
+  padding: 2px;
+  border: 2px solid #2b3350;
+  border-radius: 6px;
   background: #fffc;
   pointer-events: none;
   will-change: transform;
@@ -53,17 +53,17 @@ button:focus-visible { outline: 3px solid #2b3350; outline-offset: 3px; }
 #battery::after {
   content: '';
   position: absolute;
-  left: calc(100% + 4px);
+  left: calc(100% + 3px);
   top: 50%;
-  width: 4px;
-  height: 11px;
-  margin-top: -5.5px;
-  border-radius: 0 4px 4px 0;
+  width: 3px;
+  height: 7px;
+  margin-top: -3.5px;
+  border-radius: 0 3px 3px 0;
   background: #2b3350;
 }
 #battery.off { opacity: 0; }
-#battery i { display: block; height: 100%; border-radius: 4px; background: #2b3350; }
-#battery svg { display: none; position: absolute; inset: 0; margin: auto; height: 20px; fill: #fff; stroke: #d92d43; stroke-width: 2.5; stroke-linejoin: round; paint-order: stroke; }
+#battery i { display: block; height: 100%; border-radius: 2.5px; background: #2b3350; }
+#battery svg { display: none; position: absolute; inset: 0; margin: auto; height: 14px; fill: #fff; stroke: #d92d43; stroke-width: 2.5; stroke-linejoin: round; paint-order: stroke; }
 #battery.low { border-color: #d92d43; }
 #battery.low::after, #battery.low i { background: #d92d43; }
 #battery.low svg { display: block; }

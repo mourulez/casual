@@ -26,7 +26,7 @@ const HEAD_ROOM = 0.8
 const HEAD_MARGIN = 54
 const HEAD_SHARE = 0.13
 /** Lo que queda la batería por encima del centro del cuerpo, en la pantalla. */
-const BATTERY_LIFT = 0.5
+const BATTERY_LIFT = 0.62
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!
 
