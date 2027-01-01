@@ -9,7 +9,7 @@ import {
   BufferGeometry, CapsuleGeometry, CylinderGeometry, Euler, Float32BufferAttribute, LatheGeometry, MathUtils, Matrix4, Quaternion,
   SphereGeometry, Vector2, Vector3,
 } from 'three'
-import { BODY_FLATNESS, BODY_RADIUS, BONE, FACE_TILT, FOOT_RADIUS, HIP_DISTANCE, hipDirection, KNEE_RADIUS, PAINT } from '../src/robot.ts'
+import { BODY_FLATNESS, BODY_RADIUS, BONE, FACE_TILT, FOOT_RADIUS, HIP_DISTANCE, hipDirection, KNEE_RADIUS, PAINT, PLUG, PLUG_OUT, PLUG_REACH } from '../src/robot.ts'
 
 const { lerp, smoothstep, clamp } = MathUtils
 type Paint = keyof typeof PAINT
@@ -200,12 +200,9 @@ function hipLip(direction: Vector3): BufferGeometry {
   return shape
 }
 
-/** Ranura tumbada, como la de un móvil, en la espalda. `half` y `radius`: medio largo y redondeo. */
-const PLUG = { lift: 0.5, half: 0.03, radius: 0.021 }
-const plugOut = new Vector3(0, Math.sin(PLUG.lift), -Math.cos(PLUG.lift))
+const plugOut = PLUG_OUT
 const plugWide = new Vector3(-1, 0, 0)
 const plugDown = plugOut.clone().cross(plugWide).normalize()
-const PLUG_REACH = bodyReach(plugOut)
 
 /** Tira cerrada que sigue el contorno de la ranura según un perfil [distancia al borde, altura]. */
 function plugSweep(profile: [number, number][]): BufferGeometry {

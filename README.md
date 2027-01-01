@@ -2,15 +2,16 @@
 
 Juego 3D de una sola pantalla para móvil. Un robot de cuatro patas anda y vuela sobre un planeta.
 
-El nivel 1 es un planeta con una tierra grande y un océano que hay que cruzar en plataformas flotantes. Los caminos de tierra llevan hasta donde atraca cada una. Los otros 24 son aún un lienzo limpio: la misma esfera con tres estrellas y una bandera a cuadros.
+El nivel 1 es un planeta con una tierra grande y un océano que se cruza en plataformas flotantes o volando, que gasta mucha más batería. Los caminos de tierra llevan hasta donde atraca cada una. Los otros 24 son aún un lienzo limpio: la misma esfera con tres estrellas y una bandera a cuadros.
 
 - **Desliza el dedo** y el robot anda hacia ese lado; el planeta gira bajo él para que no se mueva del sitio. Es un pad invisible: donde apoyas es el centro, cuanto más te apartas más corre, y sigue hasta que sueltas. Andando va más deprisa que volando (`PAD_SPEED` en `src/controls.ts`).
-- **Deja pulsado** sin mover y salen micromotores de las pezuñas: el robot sube hasta un tope, contado desde donde despegó, y se queda ahí hasta que sueltes o se agote la batería. Con el mismo dedo lo diriges mientras tanto. Si sueltas y vuelves a pulsar enseguida, despega en carrera. Volver a dejar pulsado en el aire da otro empujón.
-- **Toca dos veces** y hace el molinillo: coge impulso, flota y da una vuelta entera con las patas abiertas por la fuerza centrífuga, y cae de pie. No gasta batería, se puede dirigir mientras gira y, si dejas pulsado el segundo toque, encadena con el despegue. Solo sale desde el suelo.
-- **La batería** es el combustible: solo la gastan los motores y vuelve a llenarse al pisar suelo. Se ve encima del robot, que la lleva consigo. Si se agota en el aire, el robot cae; no se pierde la partida.
+- **Deja pulsado** sin mover y salen micromotores de las pezuñas: el robot sube hasta un tope, contado desde donde despegó, y se queda ahí hasta que sueltes o se agote la batería; cuando queda poca, la llama se va apagando. Con el mismo dedo lo diriges mientras tanto. Si sueltas y vuelves a pulsar enseguida, despega en carrera. Volver a dejar pulsado en el aire da otro empujón.
+- **Toca dos veces** y hace el molinillo: coge impulso, flota y da una vuelta entera con las patas abiertas por la fuerza centrífuga, y cae de pie. Se puede dirigir mientras gira y, si dejas pulsado el segundo toque, encadena con el despegue. Solo sale desde el suelo.
+- **La batería** va de 0 a 100 y es una sola carga para todo el nivel. Desde que se desenchufa baja sola, 0,6 por segundo; andando a tope baja 1, con los motores 14, y cada salto o molinillo cuesta 2 más. Son los mismos valores en todos los niveles (`COST` en `src/game.ts`). Es lo único que limita el vuelo: da para unos 7 segundos seguidos. Se ve encima del robot. Si se agota, se pierde, con una recarga de emergencia por intento; en el aire, antes cae: sobre el agua se electrocuta, y junto a la bandera gana.
+- **El panel solar** es el inicio de cada nivel: el robot está enchufado a él por la espalda y se suelta solo en cuanto hace algo. El panel no se puede atravesar.
 - **Las estrellas** se cogen al tocarlas, andando o volando. Son opcionales. Arriba a la izquierda hay tres huecas que se van llenando.
 - **El agua electrocuta** en cuanto el robot la toca. Las plataformas van y vienen, esperan un momento en cada punta y llevan al robot que tengan encima, también si salta en el sitio.
-- **Ganas** al pisar junto a la bandera. Solo se pierde en el agua: las otras dos derrotas (sin batería y quemado), con sus animaciones, sus cajas y la recarga de emergencia, están listas pero ninguna regla las activa. Basta con llamar a `game.lose('lost' | 'dead' | 'shocked')`; en `npm run dev` se ven desde la consola con `casual.game.lose('dead')`.
+- **Ganas** al pisar junto a la bandera. Se pierde en el agua o sin batería. La otra derrota (quemado), con su animación y su caja, está lista pero ninguna regla la activa: `game.lose('dead')`; en `npm run dev` se ve desde la consola con `casual.game.lose('dead')`.
 - **La sombra** del robot cae siempre recta: marca dónde va a caer.
 
 El control también sabe andar por paredes y techos, saltar desde una pared, agarrarse a ella volando y soltarse del techo. En una esfera no hace falta; está listo para niveles que tengan algo encima (`core` y `path` en `src/level.ts`) y lo comprueba `tests/walls.test.ts`.
@@ -53,12 +54,13 @@ Cada subida a `main` se publica en GitHub Pages con `.github/workflows/deploy.ym
 - `src/fish.ts`: los peces, que son solo un adorno.
 - `src/surface.ts` y `src/mesh.ts`: qué es una forma, la esfera y cómo se saca la malla de cualquier forma.
 - `src/controls.ts`: el pad invisible.
-- `src/game.ts` y `src/flight.ts`: las reglas y el movimiento del robot, sin dibujo; el vuelo y la batería.
+- `src/game.ts` y `src/flight.ts`: las reglas, la batería y el movimiento del robot, sin dibujo; el vuelo.
 - `src/spin.ts`: los tiempos, la altura y el giro del molinillo.
 - `src/robot.ts`: el robot, con pasos e IK calculados por código.
 - `src/screen.ts`: la pantalla led de su cara.
 - `src/robot-mesh.ts`: sus piezas ya modeladas. Las genera `npm run robot` (`tools/robot.ts`); solo hace falta tras cambiar su forma.
 - `src/jet.ts`: los micromotores y el humo.
+- `src/charger.ts`: el panel solar, con su cable y su enchufe simulados.
 - `src/shade.ts` y `src/ghost.ts`: la sombra del robot y su contorno cuando algo lo tapa.
 - `src/star.ts` y `src/flag.ts`: las estrellas y la bandera, con su palo flexible.
 - `src/world.ts` y `src/main.ts`: la escena, la cámara y la interfaz.

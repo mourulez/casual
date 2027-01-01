@@ -14,7 +14,7 @@ import type { Surface } from './surface.ts'
 
 // Tamaño general del robot; el resto de medidas están a escala 1. Las exportadas también dan forma a sus piezas,
 // que modela tools/robot.ts: tras cambiarlas hay que ejecutar `npm run robot`.
-const SIZE = 1.35
+export const SIZE = 1.35
 export const BODY_RADIUS = 0.22
 export const BODY_FLATNESS = 0.92
 /** La cara mira un poco hacia arriba para que se vea desde la cámara. */
@@ -29,6 +29,11 @@ export const HIP_DISTANCE = 0.204
 export const hipDirection = ({ x, z }: Vector3) =>
   new Vector3(Math.sign(x) * Math.cos(HIP_YAW), -0.284, Math.sign(z) * Math.sin(HIP_YAW)).normalize()
 const HIP_YAW = MathUtils.degToRad(28)
+/** Ranura USB tumbada en la espalda: lo que mira hacia arriba, medio largo y redondeo. */
+export const PLUG = { lift: 0.5, half: 0.03, radius: 0.021 }
+/** Hacia dónde mira la ranura, en ejes del cuerpo, y lo que queda del centro. */
+export const PLUG_OUT = new Vector3(0, Math.sin(PLUG.lift), -Math.cos(PLUG.lift))
+export const PLUG_REACH = BODY_RADIUS / Math.hypot(PLUG_OUT.y / BODY_FLATNESS, PLUG_OUT.z)
 /** Color y brillo de cada parte. */
 export const PAINT = {
   shell: { color: '#fff6ea', roughness: 0.35 },
@@ -99,6 +104,8 @@ const WHIRL = { open: 1.62, lag: 0.0075, most: 0.6, stiffness: 420, damping: 24,
 const LEG_REACH = (THIGH + SHIN) * 0.985
 /** Sitio que necesita la tobera entre el pie y el suelo. */
 const JET_ROOM = 0.07
+/** La llama se va apagando cuando queda menos batería que esto. */
+const FADING = 0.15
 
 const Y = new Vector3(0, 1, 0)
 
@@ -110,6 +117,13 @@ interface Piece {
   size: Vector3
   velocity: Vector3
   spin: Vector3
+}
+
+/** Dónde se enchufa el cable. */
+export interface Port {
+  at: Vector3
+  out: Vector3
+  wide: Vector3
 }
 
 interface Leg {
@@ -304,6 +318,13 @@ export class Robot {
   /** Lo que era arriba ha cambiado de golpe: se da la vuelta alrededor de su cuerpo. */
   tumble() {
     this.tumbling = true
+  }
+
+  /** La ranura USB de la espalda: dónde está, hacia dónde sale el enchufe y hacia dónde es ancha. */
+  get port(): Port {
+    const { position, quaternion } = this.body
+    const out = PLUG_OUT.clone().applyQuaternion(quaternion)
+    return { at: position.clone().addScaledVector(out, PLUG_REACH * SIZE), out, wide: new Vector3(1, 0, 0).applyQuaternion(quaternion) }
   }
 
   /** Con las patas en el aire, vuele o no. */
@@ -508,7 +529,7 @@ export class Robot {
     this.motion.copy(motion)
     for (const leg of this.legs) {
       // Las toberas se recogen antes de pisar.
-      leg.jet.update(dt, this.thrusting || (this.airborne && this.spin === null && this.falling > 1), this.thrusting ? 1 : 0)
+      leg.jet.update(dt, this.thrusting || (this.airborne && this.spin === null && this.falling > 1), this.thrusting ? MathUtils.lerp(0.35, 1, MathUtils.smoothstep(this.charge, 0, FADING)) : 0)
       if (!this.loose) {
         if (this.lifted < 0.01) {
           leg.hang.copy(this.standing(leg))

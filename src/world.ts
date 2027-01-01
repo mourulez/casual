@@ -1,12 +1,14 @@
 import {
   BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, RingGeometry, Vector3,
 } from 'three'
+import { Charger } from './charger.ts'
 import { Flag } from './flag.ts'
 import { Puffs } from './jet.ts'
 import { Land } from './land.ts'
 import type { Level } from './level.ts'
 import { meshSurface } from './mesh.ts'
 import type { Raft } from './raft.ts'
+import type { Port } from './robot.ts'
 import { Sea } from './sea.ts'
 import { newShade, paintShade } from './shade.ts'
 import { Star } from './star.ts'
@@ -50,8 +52,9 @@ export class World {
   /** Tierra y agua, si el nivel las tiene. */
   private readonly land?: Land
   private readonly sea?: Sea
+  private readonly charger?: Charger
 
-  constructor({ surface, stars, goal, relief, rafts = [] }: Level) {
+  constructor({ surface, stars, goal, relief, charger, rafts = [] }: Level) {
     this.surface = surface
     if (relief) {
       this.land = new Land(relief, rafts.length, this.shade)
@@ -65,6 +68,11 @@ export class World {
       const { geometry, radius } = shapeGeometry(surface)
       this.shape = new Mesh(geometry, material)
       this.radius = radius
+    }
+
+    if (charger) {
+      this.charger = new Charger(surface, charger)
+      this.object.add(this.charger.object)
     }
 
     this.stars = stars.map((at) => {
@@ -92,6 +100,16 @@ export class World {
   float(rafts: Raft[]) {
     this.land?.float(rafts)
     this.sea?.float(rafts)
+  }
+
+  /** Lo que puede tapar al robot. */
+  get solids(): Mesh[] {
+    return [this.shape, ...(this.charger?.solids ?? [])]
+  }
+
+  /** Mueve el cable del panel solar. `port`: dónde está enchufado, o nada si ya se ha soltado. */
+  charge(dt: number, port: Port | null) {
+    this.charger?.update(dt, port)
   }
 
   /** El robot ha caído al agua en `at`. */
