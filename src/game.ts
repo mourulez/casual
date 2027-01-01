@@ -33,8 +33,11 @@ const TOWARD = 1e-3
 
 /** La batería va de 0 a esto, y es una sola carga para todo el nivel. */
 export const FULL = 100
-/** Lo que gasta cada cosa: moverse, por metro; los motores, por segundo; y cada molinillo. Quieto no gasta. */
-const COST = { move: 0.3, thrust: 4, spin: 1 }
+/**
+ * Lo que gasta, igual en todos los niveles. El tiempo, por segundo, aunque no haga nada; andar, además, por metro; cada
+ * vez que salta, volando o con el molinillo; y los motores, además, por segundo.
+ */
+export const COST = { time: 0.8, walk: 0.12, jump: 2, thrust: 2.2 }
 /** Lo que devuelve la recarga de emergencia. */
 const EMERGENCY = 20
 
@@ -51,7 +54,7 @@ export class Game {
   /** Dónde pisa. En el aire, dónde están sus pies. */
   readonly position = new Vector3()
   phase: Phase = 'playing'
-  /** De 0 a `FULL`. La gasta todo lo que hace, y no se recarga sola. */
+  /** De 0 a `FULL`. Baja sola desde que se desenchufa, y más con lo que haga. No se recarga. */
   battery = FULL
   /** Sigue enchufado al panel solar: se suelta en cuanto hace algo. */
   plugged = true
@@ -182,7 +185,7 @@ export class Game {
     flight.whirl()
     if (flight.spin === null) return
     this.plugged = false
-    this.spend(COST.spin)
+    this.spend(COST.jump)
   }
 
   /** Avanza `distance` hacia `heading`, andando o volando. */
@@ -192,7 +195,7 @@ export class Game {
     if (step.lengthSq() < 1e-8) return
     step.setLength(distance)
     this.plugged = false
-    this.spend(distance * COST.move)
+    if (!this.flight.airborne) this.spend(distance * COST.walk)
     if (this.flight.airborne) this.glide(step)
     else this.position.copy(this.track.project(step.add(this.position)).point)
   }
@@ -211,8 +214,13 @@ export class Game {
       this.last.copy(this.position)
       return
     }
+    const { airborne, spin } = this.flight
     this.fly(dt)
-    if (this.flight.airborne && this.flight.thrusting) this.spend(COST.thrust * dt)
+    if (!this.plugged) this.spend(COST.time * dt)
+    if (this.flight.airborne && this.flight.thrusting) {
+      // El molinillo ya ha pagado su salto.
+      this.spend(COST.thrust * dt + (airborne || spin !== null ? 0 : COST.jump))
+    }
     this.avoidCharger(dt)
     this.last.copy(this.position)
     this.touchStars()

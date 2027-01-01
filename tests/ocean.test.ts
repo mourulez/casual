@@ -137,12 +137,11 @@ test('la playa sube sin escalones, y a una plataforma arrimada se sube sin dar u
   }
 })
 
-test('sobre una plataforma viaja con ella sin moverse ni gastar batería', () => {
+test('sobre una plataforma viaja con ella sin moverse', () => {
   for (const index of level.rafts!.keys()) {
     const game = aboard(index)
     run(game, 30, () => assert.ok(gap(game, centerOf(game.rafts[index])) < 1e-3))
     assert.equal(game.phase, 'playing')
-    assert.equal(game.battery, 100)
   }
 })
 
@@ -230,8 +229,8 @@ test('se pueden coger las tres estrellas y llegar a la bandera', () => {
   assert.equal(game.phase, 'won')
   assert.equal(game.stars, 3)
   assert.ok(game.centered)
-  // De sobra: sin fallar se gasta una quinta parte.
-  assert.ok(game.battery > 75 && game.battery < 90, `queda ${game.battery}`)
+  // Un reto: da para las tres sin fallos, con unos segundos de margen.
+  assert.ok(game.battery > 20 && game.battery < 40, `queda ${game.battery}`)
 })
 
 test('los caminos llevan al muelle de cada plataforma, y en medio hay hierba', () => {
