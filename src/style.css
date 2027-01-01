@@ -45,7 +45,6 @@ button:focus-visible { outline: 3px solid #2b3350; outline-offset: 3px; }
   padding: 2px;
   border: 2px solid #2b3350;
   border-radius: 6px;
-  background: #fffc;
   pointer-events: none;
   will-change: transform;
   transition: opacity 0.25s;
