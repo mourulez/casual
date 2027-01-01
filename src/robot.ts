@@ -8,6 +8,7 @@ import type { Level } from './level.ts'
 import { meshes } from './robot-mesh.ts'
 import { Screen } from './screen.ts'
 import type { Face } from './screen.ts'
+import { spinTwist, spread } from './spin.ts'
 import { keepClear, signedDistance } from './surface.ts'
 import type { Surface } from './surface.ts'
 
@@ -87,10 +88,17 @@ const TOUCH = [0.15, 0.07]
 const CUSHION = { stiffness: 230, damping: 17, share: 0.75, least: 0.7 }
 /** Voltereta al soltarse del techo, en radianes por segundo: nunca más lenta que `least`. */
 const FLIP = { least: 4, ease: 5 }
+/**
+ * El molinillo. La fuerza centrífuga levanta las patas hasta `open`, en radianes desde la vertical. Al acelerar se quedan
+ * atrás y al frenar se adelantan: `lag`, lo que se retrasan por cada radián por segundo de cambio en un segundo, y `most`, el máximo.
+ */
+const WHIRL = { open: 1.62, lag: 0.0075, most: 0.6, stiffness: 420, damping: 24, lean: 0.12 }
 /** Lo que alcanza la pata sin quedar recta. */
 const LEG_REACH = (THIGH + SHIN) * 0.985
 /** Sitio que necesita la tobera entre el pie y el suelo. */
 const JET_ROOM = 0.07
+
+const Y = new Vector3(0, 1, 0)
 
 export type Mood = 'normal' | 'asleep' | 'happy' | 'dead' | 'shocked'
 /** Trozo suelto cuando el rayo lo destruye. */
@@ -143,6 +151,8 @@ export class Robot {
   airborne = false
   /** Altura a la que planea hacia el suelo; infinita si está subiendo. */
   falling = Infinity
+  /** Segundos que lleva haciendo el molinillo; nada si no lo hace. */
+  spin: number | null = null
 
   /** Lo que pisa. */
   private readonly surface: Surface
@@ -181,6 +191,12 @@ export class Robot {
   private heave = 0
   /** Se está dando la vuelta en el aire: se ha soltado del techo o de una pared. */
   private tumbling = false
+  /** Lo que lleva girado el cuerpo en el molinillo, a qué velocidad y cuánto se retrasan las patas. */
+  private twist = 0
+  private twistSpeed = 0
+  private lag = 0
+  /** Lo abiertas que están las patas por el giro, de 0 a 1. */
+  private whirl = 0
   /** Segundos desde que empezó a destruirse. */
   private deadTime = 0
   private pieces: Piece[] = []
@@ -249,6 +265,8 @@ export class Robot {
     this.motion.set(0, 0, 0)
     this.heave = 0
     this.tumbling = false
+    this.spin = null
+    this.twist = this.twistSpeed = this.lag = this.whirl = 0
     this.deadTime = 0
     for (const { part, size } of this.pieces) part.scale.copy(size)
     this.pieces = []
@@ -310,6 +328,7 @@ export class Robot {
     if (this.tumbling) this.flip(dt)
     else this.up.lerp(this.uprightAt(ahead), 1 - Math.exp(-10 * dt)).normalize()
     this.turn(dt, look)
+    this.updateSpin(dt)
     this.updateFlight(dt)
     if (!this.loose) this.updateSteps(dt)
     this.poseBody(dt)
@@ -437,6 +456,27 @@ export class Robot {
     }
   }
 
+  private updateSpin(dt: number) {
+    const before = this.twist
+    if (this.spin !== null) this.twist = spinTwist(this.spin)
+    else {
+      // Una vuelta entera es como ninguna. Si algo lo ha cortado a medias, vuelve a su sitio por el lado más corto.
+      this.twist = Math.atan2(Math.sin(this.twist), Math.cos(this.twist)) * Math.exp(-14 * dt)
+      if (Math.abs(this.twist) < 1e-4) this.twist = 0
+    }
+    const speed = this.spin === null ? 0 : (this.twist - before) / dt
+    const lag = MathUtils.clamp(-(speed - this.twistSpeed) / dt * WHIRL.lag, -WHIRL.most, WHIRL.most)
+    this.twistSpeed = speed
+    this.lag += (lag - this.lag) * (1 - Math.exp(-22 * dt))
+    const whirl = this.loose ? spread(speed) : 0
+    this.whirl += (whirl - this.whirl) * (1 - Math.exp(-28 * dt))
+  }
+
+  /** Hacia dónde mira el cuerpo, con lo que lleve girado. Los pies en el suelo no giran con él. */
+  private facing(): Quaternion {
+    return new Quaternion().setFromRotationMatrix(this.frame()).multiply(new Quaternion().setFromAxisAngle(Y, this.twist))
+  }
+
   private frame(): Matrix4 {
     return new Matrix4().makeBasis(this.up.clone().cross(this.heading), this.up, this.heading)
   }
@@ -453,12 +493,13 @@ export class Robot {
     this.thrust += (Number(this.thrusting) - this.thrust) * (1 - Math.exp(-10 * dt))
     const brace = this.airborne ? 1 - MathUtils.smoothstep(this.falling, BRACE.ready, BRACE.from) : 1
     this.brace += (brace - this.brace) * (1 - Math.exp(-30 * dt))
-    const motion = this.velocity.clone().applyQuaternion(new Quaternion().setFromRotationMatrix(this.frame()).invert())
-    const jolt = motion.clone().sub(this.motion)
+    const motion = this.velocity.clone().applyQuaternion(this.facing().invert())
+    // Lo que cambia por girar no es un tirón.
+    const jolt = motion.clone().sub(this.motion).multiplyScalar(this.spin === null ? 1 : 0)
     this.motion.copy(motion)
     for (const leg of this.legs) {
       // Las toberas se recogen antes de pisar.
-      leg.jet.update(dt, this.thrusting || (this.airborne && this.falling > 1), this.thrusting ? 1 : 0)
+      leg.jet.update(dt, this.thrusting || (this.airborne && this.spin === null && this.falling > 1), this.thrusting ? 1 : 0)
       if (!this.loose) {
         if (this.lifted < 0.01) {
           leg.hang.copy(this.standing(leg))
@@ -483,7 +524,7 @@ export class Robot {
   /** `jolt`: lo que ha cambiado la velocidad del cuerpo, en sus ejes. */
   private dangle(leg: Leg, dt: number, jolt: Vector3) {
     const { side, hip, pair, hang, swing } = leg
-    const { brace } = this
+    const { brace, whirl } = this
     // Nunca se quedan quietas: cada una va un poco a su aire.
     const wander = (speed: number, shift: number) => Math.sin(this.time * speed + side.x * 1.7 + side.z * 2.9 + shift)
     const { y } = this.motion
@@ -495,12 +536,20 @@ export class Robot {
     loose.y -= ankle
     loose.add(new Vector3(wander(2.7, 0) * 0.07, wander(3.4, 1) * 0.05, wander(2.2, 2) * 0.07))
       .add(this.drift.clone().multiplyScalar(-LOOSE.drag).clampLength(0, LOOSE.most))
+    if (whirl > 1e-3) {
+      // De colgando a horizontal en arco, no en línea recta: la pata no se encoge por el camino.
+      const angle = MathUtils.lerp(HANG.still, WHIRL.open, whirl)
+      const flung = side.clone().applyAxisAngle(Y, this.lag).multiplyScalar(Math.sin(angle)).setY(-Math.cos(angle))
+      const sole = flung.clone().multiplyScalar(whirl).addScaledVector(Y, whirl - 1).setLength(ankle)
+      loose.lerp(flung.multiplyScalar((THIGH + SHIN) * RELAXED).add(hip).add(sole), Math.min(1, whirl * 4))
+    }
     const landing = this.standing(leg)
     landing.y *= LAND_REACH
     const target = loose.lerp(landing, brace)
     swing.addScaledVector(jolt, -LOOSE.inertia[pair] * (1 - brace))
-    const stiffness = MathUtils.lerp(LOOSE.stiffness[pair], BRACE.stiffness, brace)
-    const damping = MathUtils.lerp(LOOSE.damping, BRACE.damping, brace)
+    const turning = this.spin !== null
+    const stiffness = MathUtils.lerp(turning ? WHIRL.stiffness : LOOSE.stiffness[pair], BRACE.stiffness, brace)
+    const damping = MathUtils.lerp(turning ? WHIRL.damping : LOOSE.damping, BRACE.damping, brace)
     swing.addScaledVector(target.sub(hang), stiffness * dt).multiplyScalar(Math.exp(-damping * dt))
     hang.addScaledVector(swing, dt)
   }
@@ -536,7 +585,7 @@ export class Robot {
   }
 
   private poseBody(dt: number) {
-    const crouch = this.thrusting && !this.airborne
+    const crouch = (this.thrusting || this.spin !== null) && !this.airborne
     this.level += ((this.airborne ? 0 : this.midLevel * 0.7) - this.level) * (1 - Math.exp(-10 * dt))
     const target = this.mood === 'asleep' ? SLEEP_HEIGHT : BODY_HEIGHT
     if (crouch) {
@@ -560,13 +609,16 @@ export class Robot {
     const drift = this.drift.copy(this.velocity).projectOnPlane(this.up).applyQuaternion(new Quaternion().setFromRotationMatrix(this.frame()).invert())
     const tilt = Math.min(drift.length(), 3) * 0.13 * this.lifted
     if (tilt > 1e-4) lean.multiply(new Quaternion().setFromAxisAngle(new Vector3(drift.z, 0, -drift.x).normalize(), tilt))
+    // En el molinillo se ladea un poco, como una peonza.
+    if (this.whirl > 1e-3) lean.multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), this.whirl * WHIRL.lean))
+    lean.multiply(new Quaternion().setFromAxisAngle(Y, this.twist))
     this.body.quaternion.setFromRotationMatrix(this.frame()).multiply(lean).multiply(new Quaternion().setFromEuler(this.sway))
   }
 
   private poseFace(dt: number) {
     this.nextBlink -= dt
     if (this.nextBlink < (this.shown === 'eyes' ? -0.12 : -0.17)) this.nextBlink = 1.5 + Math.random() * 3
-    const open = this.mood === 'happy' ? 0.45 : this.nextBlink < 0 ? 0.1 : 1
+    const open = this.mood === 'happy' || this.spin !== null ? 0.45 : this.nextBlink < 0 ? 0.1 : 1
     this.squint += (open - this.squint) * (1 - Math.exp(-30 * dt))
     this.lids = MathUtils.clamp(this.lids + (this.nextBlink < 0 ? -dt : dt) / LID_TIME, 0, 1)
     this.showFace()
@@ -591,7 +643,7 @@ export class Robot {
     const hip = this.body.position.clone().add(leg.hip.clone().applyQuaternion(this.body.quaternion))
     const ankle = leg.foot.position.clone().addScaledVector(sole, FOOT_RADIUS * SIZE * 0.8)
     // Colgando, la rodilla deja de tirar hacia arriba y cae hacia fuera.
-    const bend = out.addScaledVector(this.up, 1 - 0.8 * this.lifted * (1 - this.brace)).normalize()
+    const bend = out.addScaledVector(this.up, 1 - 0.8 * this.lifted * (1 - this.brace) * (1 - this.whirl)).normalize()
     const knee = solveKnee(hip, ankle, bend.clone())
     keepClear(this.surface, knee, KNEE_CLEARANCE)
     leg.knee.position.copy(knee)
@@ -603,10 +655,16 @@ export class Robot {
 
   /** En el aire los pies cuelgan del cuerpo, pero no se inclinan con él: tiran hacia abajo. */
   private hangFoot({ foot, side, hang, hip, pair }: Leg) {
-    const turn = new Quaternion().setFromRotationMatrix(this.frame())
+    const { whirl } = this
+    const turn = this.facing()
     const shake = Math.sin(this.time * 83 + side.x * 2 + side.z) * 0.004 * this.thrust
     const from = this.body.position.clone().add(hip.clone().applyQuaternion(this.body.quaternion))
     const ankle = this.up.clone().multiplyScalar(FOOT_RADIUS * SIZE * 0.8)
+    // Con la pata abierta por el giro, el tobillo queda hacia dentro y no encima del pie.
+    if (whirl > 1e-3) {
+      const inward = hip.clone().sub(hang).applyQuaternion(turn).setLength(ankle.length())
+      ankle.lerp(inward, whirl).setLength(inward.length())
+    }
     const at = hang.clone().applyQuaternion(turn).add(this.body.position).addScaledVector(this.up, shake)
     at.add(ankle).sub(from).clampLength((THIGH + SHIN) * SLACK * (1 - this.brace), LEG_REACH).add(from).sub(ankle)
     // Ni atraviesa la pared de al lado.
@@ -614,11 +672,11 @@ export class Robot {
     // Junto al suelo aún no hay sitio para estirarse: la pata se despliega según sube.
     keepClear(this.surface, at, JET_ROOM * (1 - this.brace))
     // La pezuña acompaña a la pata, y la llama con ella.
-    const up = from.sub(at).normalize().multiplyScalar(0.8 * (1 - this.brace)).add(this.up).normalize()
+    const up = from.sub(at).normalize().multiplyScalar(0.8 * (1 - this.brace)).addScaledVector(this.up, 1 - 0.95 * whirl).normalize()
     // Al bajar, cada pie se clava en su sitio antes de que llegue el cuerpo.
     const contact = 1 - MathUtils.smoothstep(this.falling, TOUCH[pair], TOUCH[pair] + 0.16)
     foot.position.lerp(at, this.lifted * (1 - contact))
-    foot.quaternion.slerp(basis(up, side.clone().applyQuaternion(turn)), this.lifted * (1 - contact))
+    foot.quaternion.slerp(basis(up, side.clone().applyQuaternion(turn).addScaledVector(this.up, whirl)), this.lifted * (1 - contact))
   }
 }
 

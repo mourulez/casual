@@ -17,12 +17,17 @@ const PAD = 60
 const PAD_REST = 8
 /** Si se vuelve a pulsar antes de estos milisegundos, despega con la carrera que llevaba al soltar. */
 const RUN_UP = 350
+/** Doble toque: lo que dura como mucho el primero, lo que puede tardar el segundo y lo que puede apartarse, en píxeles. */
+const TAP = { time: 170, gap: 300, distance: 45 }
+/** Si el segundo toque se queda pulsado, los motores esperan esto: así no salen sin querer. */
+const AFTER_TAP = 400
 /** Al agarrarse a una pared se queda quieto esto antes de seguir al dedo: da tiempo a soltar y saltar desde ahí. */
 const GRAB_TIME = 400
 
 /**
  * El control del robot, con un solo dedo. Es un pad invisible: donde se apoya es el centro, y el robot va hacia donde se
- * aparta, tanto más deprisa cuanto más lejos, hasta que se suelta. Dejar pulsado sin mover avisa para despegar.
+ * aparta, tanto más deprisa cuanto más lejos, hasta que se suelta. Dejar pulsado sin mover avisa para despegar,
+ * y dos toques seguidos, para hacer el molinillo.
  */
 export class Controls {
   /** Velocidad que lleva el robot, hacia la derecha y hacia abajo de la pantalla. */
@@ -33,11 +38,17 @@ export class Controls {
   airborne = false
 
   private readonly onHold: (on: boolean) => void
+  private readonly onDoubleTap: () => void
   private pointer: number | null = null
   private dragging = false
   private holding = false
   /** Desde cuándo está quieto el dedo. */
   private pressed = 0
+  /** Cuándo se apoyó, y cuándo acabó el último toque corto. */
+  private touched = 0
+  private tapped = -Infinity
+  /** El dedo que está puesto es el segundo de un doble toque. */
+  private second = false
   /** Dónde se apoyó el dedo y dónde se paró por última vez. */
   private readonly start = new Vector2()
   private readonly still = new Vector2()
@@ -50,30 +61,39 @@ export class Controls {
   /** Gesto con el que se agarró a una pared, y hasta cuándo no se le hace caso. */
   private grabbed = { touch: -1, until: 0 }
 
-  /** `onHold`: el dedo se ha quedado pulsado, o se ha soltado después. */
-  constructor(element: HTMLElement, onHold: (on: boolean) => void) {
+  /** `onHold`: el dedo se ha quedado pulsado, o se ha soltado después. `onDoubleTap`: dos toques seguidos. */
+  constructor(element: HTMLElement, onHold: (on: boolean) => void, onDoubleTap: () => void) {
     this.onHold = onHold
+    this.onDoubleTap = onDoubleTap
     element.addEventListener('pointerdown', (e) => {
       if (this.pointer !== null) return
       element.setPointerCapture(e.pointerId)
       this.pointer = e.pointerId
       this.touches++
       this.dragging = false
-      this.pressed = performance.now()
+      this.pressed = this.touched = performance.now()
       if (this.pressed - this.released > RUN_UP) this.run.copy(this.flow)
       this.push.set(0, 0)
+      // `start` aún guarda dónde fue el toque anterior.
+      const near = this.start.distanceTo(new Vector2(e.clientX, e.clientY)) < TAP.distance
+      this.second = near && this.pressed - this.tapped < TAP.gap
       for (const point of [this.start, this.still, this.center]) point.set(e.clientX, e.clientY)
+      // Ya al apoyar el segundo: la respuesta es inmediata.
+      if (this.second) this.onDoubleTap()
     })
     element.addEventListener('pointermove', (e) => {
       if (e.pointerId === this.pointer) this.drag(new Vector2(e.clientX, e.clientY))
     })
     const release = (e: PointerEvent) => {
       if (e.pointerId !== this.pointer) return
+      const now = performance.now()
+      const tap = e.type === 'pointerup' && !this.dragging && !this.holding && !this.second && now - this.touched < TAP.time
+      this.tapped = tap ? now : -Infinity
       this.pointer = null
       this.push.set(0, 0)
       if (this.dragging) {
         this.run.copy(this.flow)
-        this.released = performance.now()
+        this.released = now
       }
       this.letGo()
     }
@@ -100,7 +120,7 @@ export class Controls {
     const now = performance.now()
     const mode = this.airborne ? 'airborne' : 'walking'
     const touching = this.pointer !== null
-    if (touching && !this.dragging && !this.holding && now - this.pressed > HOLD_TIME[mode]) {
+    if (touching && !this.dragging && !this.holding && now - this.pressed > (this.second ? AFTER_TAP : HOLD_TIME[mode])) {
       this.holding = true
       this.onHold(true)
     }
@@ -122,6 +142,7 @@ export class Controls {
   stop() {
     for (const speed of [this.flow, this.push, this.run]) speed.set(0, 0)
     this.airborne = false
+    this.tapped = -Infinity
     this.letGo()
   }
 

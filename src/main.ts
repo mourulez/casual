@@ -50,6 +50,8 @@ let { game, world, robot, ghost, silhouette } = build()
 
 const controls = new Controls(renderer.domElement, (on) => {
   if (!on || !paused) game.thrust(on)
+}, () => {
+  if (!paused) game.spin()
 })
 
 /** Ya ha empezado el final, bueno o malo. */
@@ -285,7 +287,7 @@ function update(dt: number) {
 
   const { ground } = game
   if (!airborne && flight.airborne) {
-    if (flight.thrusting) world.puff(ground, 2.2)
+    world.puff(ground, flight.thrusting ? 2.2 : 1.3)
     $('#hint').classList.add('off')
   }
   if (airborne && !flight.airborne) {
@@ -305,7 +307,8 @@ function update(dt: number) {
   robot.charge = flight.battery
   robot.airborne = flight.airborne
   robot.thrusting = flight.thrusting
-  robot.falling = flight.airborne && !flight.thrusting && flight.speed <= 0 ? flight.height : Infinity
+  robot.falling = flight.falling
+  robot.spin = flight.spin
   robot.update(dt, look)
   updateBattery()
 }

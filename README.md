@@ -6,6 +6,7 @@ Ahora mismo es un lienzo limpio: el control del robot, los menús y el progreso 
 
 - **Desliza el dedo** y el robot anda hacia ese lado; el planeta gira bajo él para que no se mueva del sitio. Es un pad invisible: donde apoyas es el centro, cuanto más te apartas más corre, y sigue hasta que sueltas.
 - **Deja pulsado** sin mover y salen micromotores de las pezuñas: el robot sube hasta un tope, contado desde donde despegó, y se queda ahí hasta que sueltes o se agote la batería. Con el mismo dedo lo diriges mientras tanto. Si sueltas y vuelves a pulsar enseguida, despega en carrera. Volver a dejar pulsado en el aire da otro empujón.
+- **Toca dos veces** y hace el molinillo: coge impulso, flota y da una vuelta entera con las patas abiertas por la fuerza centrífuga, y cae de pie. No gasta batería, se puede dirigir mientras gira y, si dejas pulsado el segundo toque, encadena con el despegue. Solo sale desde el suelo.
 - **La batería** es el combustible: solo la gastan los motores y vuelve a llenarse al pisar suelo. Si se agota en el aire, el robot cae; no se pierde la partida.
 - **Las estrellas** se cogen al tocarlas, andando o volando. Son opcionales, y durante la partida el juego no dice cuántas faltan.
 - **Ganas** al pisar junto a la bandera. De momento no se puede perder: las tres derrotas (sin batería, quemado y electrocutado), con sus animaciones, sus cajas y la recarga de emergencia, están listas pero ninguna regla las activa. Basta con llamar a `game.lose('lost' | 'dead' | 'shocked')`; en `npm run dev` se ven desde la consola con `casual.game.lose('dead')`.
@@ -48,6 +49,7 @@ Cada subida a `main` se publica en GitHub Pages con `.github/workflows/deploy.ym
 - `src/surface.ts` y `src/mesh.ts`: qué es una forma, la esfera y cómo se saca la malla de cualquier forma.
 - `src/controls.ts`: el pad invisible.
 - `src/game.ts` y `src/flight.ts`: las reglas y el movimiento del robot, sin dibujo; el vuelo y la batería.
+- `src/spin.ts`: los tiempos, la altura y el giro del molinillo.
 - `src/robot.ts`: el robot, con pasos e IK calculados por código.
 - `src/screen.ts`: la pantalla led de su cara.
 - `src/robot-mesh.ts`: sus piezas ya modeladas. Las genera `npm run robot` (`tools/robot.ts`); solo hace falta tras cambiar su forma.
