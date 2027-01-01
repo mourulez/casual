@@ -58,6 +58,7 @@ function stroll(level: Level): number {
       if (beat === 0) heading = anywhere()
       if (beat % 80 === 40) heading.applyAxisAngle(game.up, (random() - 0.5) * 2)
       if (beat === 180 && random() < 0.5) game.thrust(true)
+      if (beat === 60) game.spin()
       if (beat === 215) game.thrust(false)
       const { airborne, speed } = flight
       const before = game.position.clone()
@@ -68,7 +69,8 @@ function stroll(level: Level): number {
       if (airborne && !flight.airborne) robot.land(Math.abs(speed))
       robot.airborne = flight.airborne
       robot.thrusting = flight.thrusting
-      robot.falling = flight.airborne && !flight.thrusting && flight.speed <= 0 ? flight.height : Infinity
+      robot.falling = flight.falling
+      robot.spin = flight.spin
       const moved = game.position.clone().sub(before).sub(game.carried)
       robot.carry(game.carried)
       if (game.tumbled) robot.tumble()

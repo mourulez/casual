@@ -1,4 +1,5 @@
 import type { Vector3 } from 'three'
+import { SPIN, spinHeight } from './spin.ts'
 import { signedDistance } from './surface.ts'
 import type { Surface, SurfacePoint } from './surface.ts'
 
@@ -53,6 +54,8 @@ export class Flight {
   height = 0
   /** De 0 a 1. Solo la gastan los motores. */
   battery = 1
+  /** Segundos que lleva haciendo el molinillo; nada si no lo hace. */
+  spin: number | null = null
   /** Hasta dónde puede subir en este vuelo, medido desde el planeta. */
   private limit = CEILING
   /** Segundos con los motores a tope; negativo mientras salen y nada si están apagados. */
@@ -64,6 +67,17 @@ export class Flight {
     return this.burning !== null
   }
 
+  /** Lo que le falta para pisar si ya está cayendo; infinito si no. */
+  get falling(): number {
+    if (!this.airborne || this.thrusting || this.speed > 0) return Infinity
+    return this.spin !== null && this.spin < SPIN.fall ? Infinity : this.height
+  }
+
+  /** Hace el molinillo: flota un momento sin motores y baja. Solo sale del suelo. */
+  whirl() {
+    if (!this.airborne && !this.thrusting && this.spin === null) this.spin = 0
+  }
+
   reset() {
     this.airborne = false
     this.speed = 0
@@ -71,6 +85,7 @@ export class Flight {
     this.battery = 1
     this.burning = null
     this.held = false
+    this.spin = null
   }
 
   /** Se suelta de donde estaba agarrado: cae sin motores hasta que se vuelva a pulsar. */
@@ -78,6 +93,7 @@ export class Flight {
     this.airborne = true
     this.speed = 0
     this.burning = null
+    this.spin = null
   }
 
   /** Se queda donde está: apaga los motores aunque siga pulsado. */
@@ -85,6 +101,7 @@ export class Flight {
     this.airborne = false
     this.speed = 0
     this.burning = null
+    this.spin = null
   }
 
   /** Apaga los motores: si está en el aire, cae. */
@@ -123,6 +140,11 @@ export class Flight {
         if (this.battery === 0 || (!this.held && this.burning > MIN_BURN)) this.burning = null
       }
     }
+    if (this.spin !== null) {
+      this.spin += dt
+      if (this.spin >= SPIN.leave) this.airborne = true
+      if (this.spin >= SPIN.land) this.spin = null
+    }
     if (!this.airborne) {
       this.battery = Math.min(1, this.battery + REFILL * dt)
       return
@@ -132,6 +154,9 @@ export class Flight {
     if (this.thrusting) {
       const top = Math.max(-SINK, RISE * Math.min(1, (this.limit - altitude) * EASE))
       this.speed = Math.min(top, this.speed + THRUST * dt)
+    } else if (this.spin !== null) {
+      // Lo lleva el giro. Si cambia el suelo de debajo, no da tirones.
+      this.speed = Math.max(-FALL, Math.min(RISE, (spinHeight(this.spin) - height) / dt))
     } else {
       // Ni con el impulso que lleva pasa del tope.
       const coast = Math.sqrt(2 * BRAKE * Math.max(0, this.limit - altitude))
@@ -141,7 +166,7 @@ export class Flight {
     // También toca suelo si es una loma la que viene hacia él.
     if (this.height <= 0) {
       this.height = 0
-      if (!this.thrusting) {
+      if (!this.thrusting && this.spin === null) {
         this.airborne = false
         this.speed = 0
       }

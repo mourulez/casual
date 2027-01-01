@@ -139,6 +139,11 @@ export class Game {
     else this.flight.hold(on)
   }
 
+  /** Da una vuelta sobre sí mismo, flotando. Solo desde el suelo: en una pared o un techo no hace nada. */
+  spin() {
+    if (this.phase === 'playing' && this.up.dot(this.gravity) > WALL.floor) this.flight.whirl()
+  }
+
   /** Avanza `distance` hacia `heading`, andando o volando. */
   move(heading: Vector3, distance: number) {
     if (this.phase !== 'playing' || distance < 1e-6) return
@@ -233,6 +238,8 @@ export class Game {
 
   /** Si en el aire va contra una pared y la toca, se agarra a ella como quien cae al suelo. */
   private cling(): boolean {
+    // Girando no puede agarrarse: antes tiene que recoger las patas.
+    if (this.flight.spin !== null) return false
     const { track, gravity } = this
     const body = this.position.clone().addScaledVector(gravity, BODY_HEIGHT)
     const { point, normal } = track.project(body)
