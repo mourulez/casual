@@ -8,7 +8,7 @@ import { groundGeometry } from '../src/land.ts'
 import { levels } from '../src/level.ts'
 import { Raft, RAFT_HALF } from '../src/raft.ts'
 import { Robot } from '../src/robot.ts'
-import { DT, run } from './play.ts'
+import { DT, paceOf, run } from './play.ts'
 
 const [level] = levels
 const relief = level.relief!
@@ -22,7 +22,7 @@ const toward = (down: number, heading: number) =>
 /** Un paso hacia `to`, sin pasarse. */
 function step(game: Game, to: Vector3) {
   const way = to.clone().sub(game.position).projectOnPlane(game.up)
-  game.move(way, Math.min(way.length(), PAD_SPEED * DT))
+  game.move(way, Math.min(way.length(), paceOf(game) * DT))
   game.update(DT)
 }
 
@@ -196,12 +196,13 @@ test('se pueden coger las tres estrellas y llegar a la bandera', () => {
   until(game, resting(far, 'from'))
   fly(game, () => beach)
   // La que pasea por debajo de la tercera.
-  const cape = relief.dry(toward(71, 325))
+  until(game, resting(cruise, 'from'))
+  const cape = bank(cruise)
   walk(game, cape)
-  until(game, resting(cruise, 'to'))
+  until(game, resting(cruise, 'from'))
   fly(game, over(cruise))
   until(game, () => game.taken[2])
-  until(game, resting(cruise, 'to'))
+  until(game, resting(cruise, 'from'))
   fly(game, () => cape)
   // Las dos que llevan a la isla.
   until(game, resting(out, 'from'))
@@ -218,11 +219,23 @@ test('se pueden coger las tres estrellas y llegar a la bandera', () => {
   assert.ok(game.centered)
 })
 
-test('se sube a una plataforma arrimada andando, sin volar', () => {
+test('los caminos llevan al muelle de cada plataforma, y en medio hay hierba', () => {
+  for (const { from } of [0, 2, 3].map((i) => level.rafts![i])) {
+    const inland = Y.clone().cross(from).normalize()
+    const beside = from.clone().applyAxisAngle(inland, -(RAFT_HALF + 0.4) / sea)
+    assert.ok(shoreAt(beside) > 0 && relief.grass(beside) < 0, 'no hay muelle')
+  }
+  assert.ok(relief.grass(level.start.clone().normalize()) < 0)
+  for (const heading of [60, 110, 220, 350]) assert.ok(relief.grass(toward(55, heading).normalize()) > 0.2)
+})
+
+for (const index of [0, 2, 3]) test(`se sube andando, sin volar, a la plataforma ${index + 1} cuando está arrimada`, () => {
   const game = new Game(level)
-  const [out] = game.rafts
-  walk(game, toward(70, 12))
-  until(game, () => centerOf(out).angleTo(level.rafts![0].from) < 1e-6)
+  const out = game.rafts[index]
+  const { from } = level.rafts![index]
+  walk(game, from.clone().applyAxisAngle(Y.clone().cross(from).normalize(), -(RAFT_HALF + 0.4) / sea))
+  until(game, () => centerOf(out).angleTo(from) > 0.1)
+  until(game, () => centerOf(out).angleTo(from) < 1e-6)
   walk(game, centerOf(out), 0.1)
   assert.equal(game.phase, 'playing')
   run(game, 3)
@@ -256,7 +269,7 @@ test('andando por la orilla o en una plataforma, el robot no mete los pies en el
   follow(game, robot, () => {
     const ahead = Y.clone().cross(game.position).normalize()
     const inland = (0.05 - shoreAt(game.position)) * 6
-    game.move(ahead.addScaledVector(Y.clone().projectOnPlane(game.up).normalize(), inland), PAD_SPEED * 0.6 * DT)
+    game.move(ahead.addScaledVector(Y.clone().projectOnPlane(game.up).normalize(), inland), PAD_SPEED.walking * 0.6 * DT)
   }, 900)
   const rider = aboard(3)
   follow(rider, new Robot({ ...level, surface: rider.surface }), () => {}, 900)

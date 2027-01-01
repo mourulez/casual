@@ -18,7 +18,7 @@ for (const tilt of [-30, -20, -8, 0, 8, 20, 28]) test(`con la pared a ${tilt} gr
   assert.ok(flight.airborne)
   let speed = 0
   for (let i = 0; i < 180 && flight.airborne; i++) {
-    game.move(toWall, PAD_SPEED * DT)
+    game.move(toWall, PAD_SPEED.airborne * DT)
     game.update(DT)
     speed = i
   }
@@ -72,7 +72,7 @@ test('con el dedo hacia la pared se vuelve a ella después de saltar', () => {
   game.thrust(true)
   run(game, 0.6)
   assert.ok(game.flight.airborne)
-  run(game, 1.5, () => game.flight.airborne && game.move(toWall, PAD_SPEED * DT))
+  run(game, 1.5, () => game.flight.airborne && game.move(toWall, PAD_SPEED.airborne * DT))
   assert.ok(!game.flight.airborne && Math.abs(game.up.y) < 0.05)
 })
 
@@ -161,7 +161,7 @@ test('volando contra cualquier pared nunca acaba dentro ni dando tumbos', () => 
     let turns = 0
     run(game, 3, () => {
       const { up } = game
-      if (flight.airborne) game.move(heading, PAD_SPEED * DT)
+      if (flight.airborne) game.move(heading, PAD_SPEED.airborne * DT)
       heading.applyQuaternion(new Quaternion().setFromUnitVectors(up, game.up))
       turns += Number(game.tumbled)
       assert.ok(signedDistance(level.surface, game.position) > -0.2)
@@ -180,7 +180,7 @@ test('contra el canto de un techo, al salir volando de debajo, no se agarra', ()
     game.thrust(true)
     run(game, 0.6)
     run(game, 1.2, () => {
-      game.move(side, PAD_SPEED * DT)
+      game.move(side, PAD_SPEED.airborne * DT)
       assert.equal(game.tumbled, false)
     })
   }

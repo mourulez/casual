@@ -60,7 +60,7 @@ test('la batería solo la gastan los motores y se recarga al pisar suelo', () =>
   assert.equal(flight.battery, 1)
 })
 
-test('va igual de deprisa andando que volando, bajo o alto', () => {
+test('vuela igual de deprisa bajo o alto, y andando va más rápido', () => {
   for (const altitude of [0, 0.6, 1.8, 4]) {
     const game = new Game(free)
     let heading = new Vector3(1, 0, 0.35)
@@ -72,7 +72,7 @@ test('va igual de deprisa andando que volando, bajo o alto', () => {
       const before = game.position.clone()
       heading = march(game, heading)
       const speed = game.position.distanceTo(before) / DT
-      assert.ok(Math.abs(speed / PAD_SPEED - 1) < 0.02, `a ${altitude} va a ${speed}`)
+      assert.ok(Math.abs(speed / PAD_SPEED[altitude ? 'airborne' : 'walking'] - 1) < 0.02, `a ${altitude} va a ${speed}`)
     }
   }
 })

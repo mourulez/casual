@@ -49,7 +49,9 @@ const THIGH = BONE * SIZE
 const SHIN = BONE * SIZE
 /** Segundos de camino que se anticipan; compensan el suavizado del giro. */
 const LOOK_AHEAD = 0.07
+/** Lo que dura un paso, y la velocidad desde la que los da más deprisa. */
 const STEP_TIME = 0.15
+const BRISK = 2.4
 const STEP_TRIGGER = 0.12
 const STEP_LIFT = 0.13
 
@@ -574,9 +576,10 @@ export class Robot {
   }
 
   private updateSteps(dt: number) {
+    const pace = Math.max(1, this.velocity.length() / BRISK) / STEP_TIME
     for (const leg of this.legs) {
       if (leg.step >= 1) continue
-      leg.step = Math.min(1, leg.step + dt / STEP_TIME)
+      leg.step = Math.min(1, leg.step + dt * pace)
       leg.toe.lerp(leg.side.clone().applyMatrix4(this.frame()), 1 - Math.exp(-17 * dt))
     }
     // Solo una diagonal en el aire cada vez; empieza la que más lejos está de su sitio.

@@ -46,12 +46,19 @@ const GAP = 0.06
 
 /**
  * Nivel 1: arriba, una tierra grande; debajo, un océano que electrocuta, y la bandera en una isla en la otra punta. Se
- * cruza en plataformas: una baja desde la costa y otra llega a la isla. Las otras dos pasean por mar abierto, cerca de las
- * estrellas que flotan allí. Los motores dan para saltar entre ellas, no para cruzar volando.
+ * cruza en plataformas: una baja desde la costa y otra llega a la isla. Otras dos van a mar abierto, cerca de las estrellas
+ * que flotan allí. Los caminos de tierra llevan al muelle de cada una. Los motores dan para saltar entre ellas, no para cruzar volando.
  */
 function ocean(): Level {
   const toward = (down: number, heading: number) => at(down, heading, 1)
-  const relief = new Relief({ sea: SEA, coast: MathUtils.degToRad(77), islands: [{ center: toward(180, 0), radius: 0.66 }] })
+  const island = toward(180, 0)
+  /** Rumbos de los tres muelles de la tierra, y del de la isla. */
+  const [front, back, side, last] = [12, 165, 322, 62]
+  const paths = [
+    ...[front, back, side].map((heading) => ({ from: toward(0, 0), to: toward(100, heading) })),
+    { from: island, to: toward(165, last) },
+  ]
+  const relief = new Relief({ sea: SEA, coast: MathUtils.degToRad(77), islands: [{ center: island, radius: 0.66 }], paths })
   const on = (down: number, heading: number) => relief.project(toward(down, heading)).point
   /** Lo más cerca de tierra que cabe una plataforma viniendo de mar abierto por ese rumbo. */
   const dock = (heading: number, from: number, to: number, gap = GAP) => {
@@ -68,14 +75,14 @@ function ocean(): Level {
     core: new Sphere(SEA),
     relief,
     rafts: [
-      { from: dock(12, 120, 60), to: toward(124, 12) },
-      { from: toward(126, 47), to: dock(62, 130, 180, 0.11), ahead: 4 },
-      { from: dock(165, 120, 60), to: toward(124, 176), ahead: 2 },
-      { from: toward(112, 250), to: toward(112, 325), ahead: 3 },
+      { from: dock(front, 120, 60), to: toward(124, front) },
+      { from: toward(126, 47), to: dock(last, 130, 180, 0.11), ahead: 4 },
+      { from: dock(back, 120, 60), to: toward(124, 176), ahead: 2 },
+      { from: dock(side, 120, 60, 0.18), to: toward(122, 272), ahead: 3 },
     ],
     start: on(0, 0),
     goal: on(180, 0),
-    stars: [on(52, 190), on(126, 195), on(114, 288)],
+    stars: [on(52, 215), on(126, 195), on(113, 288)],
     fuel: 1.25,
   }
 }

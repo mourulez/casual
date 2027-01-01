@@ -10,6 +10,10 @@ const OVERHANG = 0.12
 /** Los pies no pisan más cerca del borde que esto, y lo que se apartan como mucho para encontrarlo. */
 const TOEHOLD = 0.12
 const STRETCH = 0.6
+/** Mitad del ancho de los caminos, lo que se ensanchan en el muelle y lo que serpentean. */
+const PATH = 0.17
+const APRON = 0.24
+const WANDER = 0.3
 /** Separación con la que se miden las pendientes. */
 const PROBE = 0.02
 
@@ -26,6 +30,14 @@ export interface Planet {
   /** Lo que baja la tierra desde lo más alto, en radianes. Su costa es ondulada. */
   coast: number
   islands: Island[]
+  /** Caminos de tierra entre la hierba: cada uno lleva a un muelle, donde atraca una plataforma. */
+  paths: Path[]
+}
+
+export interface Path {
+  from: Vector3
+  /** Dirección unitaria, pasada la orilla: el camino llega hasta el borde. */
+  to: Vector3
 }
 
 /**
@@ -63,10 +75,29 @@ export class Relief implements Surface {
     return BANK + HILLS * inland * hills
   }
 
+  /** Lo que hay hasta el camino más cercano, medido por el suelo; negativo dentro. */
+  private trail(d: Vector3, shore: number): number {
+    const { sea, paths } = this.planet
+    // Serpentean un poco, y se ensanchan en el muelle.
+    const wander = Math.sin(4.2 * d.x + 2.1 * d.y) * Math.cos(3.6 * d.z - 1.3 * d.y + 0.7)
+    const width = PATH * (1 + 0.14 * Math.sin(9 * d.x + 7 * d.z)) + APRON * (1 - MathUtils.smoothstep(shore, 0.15, 0.75))
+    let least = Infinity
+    for (const { from, to } of paths) {
+      const angle = from.angleTo(to)
+      const side = from.clone().cross(to).normalize()
+      const along = Math.atan2(side.clone().cross(from).dot(d), from.dot(d))
+      const t = MathUtils.clamp(along / angle, 0, 1)
+      const bend = WANDER * wander * Math.sin(t * Math.PI)
+      const nearest = from.clone().applyAxisAngle(side, t * angle)
+      const off = sea * nearest.angleTo(d)
+      least = Math.min(least, t > 0 && t < 1 ? Math.abs(sea * Math.asin(side.dot(d)) - bend) : off)
+    }
+    return least - width
+  }
+
   /** Dónde crece la hierba (positivo) y dónde está la tierra desnuda. */
   grass(d: Vector3, shore = this.shore(d)): number {
-    const spots = 0.24 + 0.4 * Math.sin(4.3 * d.x + 1.9 * Math.sin(2.7 * d.z + 0.5)) * Math.cos(4.9 * d.z - 1.1) + 0.22 * Math.sin(6.7 * d.x - 5.2 * d.y + 2.1)
-    return Math.min(spots, (shore - 0.17) * 2)
+    return 2 * Math.min(this.trail(d, shore), shore - 0.17)
   }
 
   /** Ahí solo hay agua. */

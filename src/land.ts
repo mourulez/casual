@@ -1,5 +1,5 @@
 import {
-  BoxGeometry, BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Quaternion, Vector3,
+  BoxGeometry, BufferGeometry, Color, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Quaternion, SphereGeometry, Vector3,
 } from 'three'
 import type { WebGLProgramParametersWithUniforms } from 'three'
 import { RAFT_HALF, reachOf } from './raft.ts'
@@ -21,9 +21,8 @@ const ROUND = 0.15
 const DRAFT = 0.16
 const RAFT_RINGS = [0.3, 0.55, 0.72, 0.82, 0.89, 0.94, 0.975, 0.995, 1]
 const RAFT_SIDES = 56
-const TUFTS = 620
-const FLOWERS = 46
-const PETALS = ['#fff6ea', '#ffd166', '#ff9eb0']
+const CLUMPS = 34
+const LEAVES = ['#5fae4a', '#79c257', '#4f9d4b']
 
 /** La tierra, las plataformas, que están hechas de lo mismo, y lo que crece encima. */
 export class Land {
@@ -31,7 +30,7 @@ export class Land {
   readonly ground: Mesh<BufferGeometry, MeshStandardMaterial>
   private readonly rafts: InstancedMesh<BufferGeometry, MeshStandardMaterial>
   private readonly sea: number
-  private readonly wind = { time: { value: 0 }, feet: { value: new Vector3(0, 99, 0) } }
+  private readonly feet = { value: new Vector3(0, 99, 0) }
 
   /** `clear`: sitios donde no crece nada. */
   constructor(relief: Relief, rafts: number, shade: Shade, clear: Vector3[]) {
@@ -40,11 +39,11 @@ export class Land {
     this.ground = new Mesh(groundGeometry(relief), material)
     this.rafts = new InstancedMesh(raftGeometry(this.sea), material, rafts)
     this.rafts.frustumCulled = false
-    this.object.add(this.ground, this.rafts, ...this.plant(relief, shade, clear))
+    this.object.add(this.ground, this.rafts, this.plant(relief, shade, clear))
   }
 
   float(rafts: Raft[], feet: Vector3) {
-    this.wind.feet.value.copy(feet)
+    this.feet.value.copy(feet)
     rafts.forEach((raft, i) => {
       const lift = Y.clone().applyQuaternion(raft.place).multiplyScalar(raft.top - BANK)
       this.rafts.setMatrixAt(i, new Matrix4().makeRotationFromQuaternion(raft.place).setPosition(lift))
@@ -52,53 +51,42 @@ export class Land {
     this.rafts.instanceMatrix.needsUpdate = true
   }
 
-  update(dt: number) {
-    this.wind.time.value += dt
-  }
-
-  /** Matas de hierba y alguna flor, repartidas siempre igual. */
+  /** Matas redondas en la hierba, siempre las mismas. Se aplastan cuando pasa el robot. */
   private plant(relief: Relief, shade: Shade, clear: Vector3[]) {
-    const blades = new MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: DoubleSide })
-    blades.onBeforeCompile = (shader) => {
+    const leaves = new MeshStandardMaterial({ roughness: 0.85 })
+    leaves.onBeforeCompile = (shader) => {
       paintShade(shader, shade)
-      Object.assign(shader.uniforms, { time: this.wind.time, feet: this.wind.feet })
+      shader.uniforms.feet = this.feet
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nuniform float time;\nuniform vec3 feet;')
+        .replace('#include <common>', '#include <common>\nuniform vec3 feet;')
         .replace('#include <begin_vertex>', `#include <begin_vertex>
-          // La mece el viento, y se aparta del robot.
-          vec3 root = instanceMatrix[3].xyz;
-          float high = position.y * 7.0;
-          transformed.xz += high * high * 0.016 * vec2(sin(time * 2.1 + root.x * 3.0 + root.y * 2.0), cos(time * 1.7 + root.z * 3.0));
-          vec3 away = root - feet;
-          float near = 1.0 - smoothstep(0.15, 0.55, length(away));
-          transformed.xz += (normalize(away + 1e-4) * mat3(instanceMatrix)).xz * high * near * 0.07;
-          transformed.y *= 1.0 - 0.5 * near;`)
+          transformed.y *= 1.0 - 0.75 * (1.0 - smoothstep(0.25, 0.6, distance(instanceMatrix[3].xyz, feet)));`)
     }
-    const tufts = new InstancedMesh(tuftGeometry(), blades, TUFTS)
-    const flowers = new InstancedMesh(flowerGeometry(), blades, FLOWERS)
+    const bushes = new InstancedMesh(new SphereGeometry(1, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2), leaves, CLUMPS * 3)
     let seed = 11
     const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
-    const scatter = (mesh: InstancedMesh, least: number, size: number) => {
-      let count = 0
-      for (let tries = 0; tries < 9000 && count < mesh.count; tries++) {
-        const d = new Vector3(random() * 2 - 1, random() * 2 - 1, random() * 2 - 1)
-        if (d.lengthSq() > 1) continue
-        d.normalize()
-        // Más tupida hacia el centro de cada mancha.
-        if (relief.grass(d) < least + random() * 0.25) continue
-        const { point, normal } = relief.project(d)
-        if (clear.some((at) => at.distanceTo(point) < 0.45)) continue
-        const turn = new Quaternion().setFromUnitVectors(Y, normal).multiply(new Quaternion().setFromAxisAngle(Y, random() * 6.28))
-        mesh.setMatrixAt(count, new Matrix4().compose(point, turn, new Vector3().setScalar(size * (0.7 + random() * 0.6))))
-        if (mesh === flowers) mesh.setColorAt(count, new Color(PETALS[count % PETALS.length]))
-        count++
+    const places: Vector3[] = []
+    let count = 0
+    for (let tries = 0; tries < 4000 && places.length < CLUMPS; tries++) {
+      const d = new Vector3(random() * 2 - 1, random() * 2 - 1, random() * 2 - 1)
+      if (d.lengthSq() > 1 || relief.grass(d.normalize()) < 0.5) continue
+      const { point, normal } = relief.project(d)
+      if ([...clear, ...places].some((at) => at.distanceTo(point) < 0.6)) continue
+      places.push(point)
+      const turn = new Quaternion().setFromUnitVectors(Y, normal)
+      const first = random() * 6.28
+      const size = 0.085 + random() * 0.035
+      for (let i = 0; i < 3; i++) {
+        const radius = size * [1, 0.76, 0.6][i]
+        const aside = new Vector3(Math.cos(first + i * 2.3), 0, Math.sin(first + i * 2.3)).multiplyScalar(i ? size * 1.05 : 0).applyQuaternion(turn)
+        const root = relief.project(point.clone().add(aside)).point
+        bushes.setMatrixAt(count, new Matrix4().compose(root, turn, new Vector3(radius, radius * 0.95, radius)))
+        bushes.setColorAt(count++, new Color(LEAVES[(places.length + i) % LEAVES.length]))
       }
-      mesh.count = count
-      mesh.frustumCulled = false
     }
-    scatter(tufts, 0.05, 1)
-    scatter(flowers, 0.1, 1)
-    return [tufts, flowers]
+    bushes.count = count
+    bushes.frustumCulled = false
+    return bushes
   }
 }
 
@@ -189,7 +177,8 @@ function raftGeometry(sea: number): BufferGeometry {
     const up = Math.sqrt(sea * sea - x * x - z * z)
     points.push(...new Vector3(x, up, z).multiplyScalar((sea + high) / sea).toArray())
     const reach = reachOf(x, z)
-    grass.push(Math.min(0.3 + 0.16 * Math.sin(x * 7 + 1) * Math.cos(z * 8), (reach - 0.14) * 2))
+    // Una franja de tierra de lado a lado sigue el camino del muelle.
+    grass.push(2 * Math.min(Math.abs(x + 0.03 * Math.sin(z * 9)) - 0.17, reach - 0.14))
   }
   const ring = (scale: number, high: number) => {
     for (let i = 0; i < RAFT_SIDES; i++) {
@@ -214,33 +203,6 @@ function raftGeometry(sea: number): BufferGeometry {
   const geometry = build(points, points, index, { grass })
   geometry.computeVertexNormals()
   return geometry
-}
-
-/** Unas hojas en punta que nacen juntas; abajo son del color del suelo de hierba. */
-function tuftGeometry(): BufferGeometry {
-  const points: number[] = []
-  const colors: number[] = []
-  const [low, tip] = [new Color('#62ad46'), new Color('#b5dd6c')]
-  for (let i = 0; i < 5; i++) {
-    const angle = i * 2.4
-    const out = new Vector3(Math.cos(angle), 0, Math.sin(angle))
-    const side = new Vector3(-out.z, 0, out.x).multiplyScalar(0.014)
-    const root = out.clone().multiplyScalar(0.012)
-    const high = 0.1 + 0.035 * (i % 3)
-    points.push(...root.clone().add(side).toArray(), ...root.clone().sub(side).toArray(), ...out.multiplyScalar(0.045).setY(high).toArray())
-    colors.push(...low.toArray(), ...low.toArray(), ...tip.toArray())
-  }
-  return build(points, points.map((_, i) => (i % 3 === 1 ? 1 : 0)), undefined, { color: colors })
-}
-
-/** Una flor redonda sobre un tallo corto. El color de los pétalos es el de cada ejemplar. */
-function flowerGeometry(): BufferGeometry {
-  const points: number[] = []
-  const HIGH = 0.13
-  const corner = (i: number) => new Vector3(Math.cos((i / 10) * Math.PI * 2), 0, Math.sin((i / 10) * Math.PI * 2)).multiplyScalar(i % 2 ? 0.026 : 0.05).setY(HIGH + 0.012)
-  for (let i = 0; i < 10; i++) points.push(0, HIGH, 0, ...corner(i + 1).toArray(), ...corner(i).toArray())
-  points.push(-0.007, 0, 0, 0.007, 0, 0, 0, HIGH, 0)
-  return build(points, points.map((_, i) => (i % 3 === 1 ? 1 : 0)), undefined, { color: points.map(() => 1) })
 }
 
 function build(points: number[], normals: number[], index?: number[], more: Record<string, number[]> = {}): BufferGeometry {

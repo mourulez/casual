@@ -2,9 +2,9 @@
 
 Juego 3D de una sola pantalla para móvil. Un robot de cuatro patas anda y vuela sobre un planeta.
 
-El nivel 1 es un planeta con una tierra grande y un océano que hay que cruzar en plataformas flotantes. Los otros 24 son aún un lienzo limpio: la misma esfera con tres estrellas y una bandera a cuadros.
+El nivel 1 es un planeta con una tierra grande y un océano que hay que cruzar en plataformas flotantes. Los caminos de tierra llevan al muelle de cada una. Los otros 24 son aún un lienzo limpio: la misma esfera con tres estrellas y una bandera a cuadros.
 
-- **Desliza el dedo** y el robot anda hacia ese lado; el planeta gira bajo él para que no se mueva del sitio. Es un pad invisible: donde apoyas es el centro, cuanto más te apartas más corre, y sigue hasta que sueltas.
+- **Desliza el dedo** y el robot anda hacia ese lado; el planeta gira bajo él para que no se mueva del sitio. Es un pad invisible: donde apoyas es el centro, cuanto más te apartas más corre, y sigue hasta que sueltas. Andando va más deprisa que volando (`PAD_SPEED` en `src/controls.ts`).
 - **Deja pulsado** sin mover y salen micromotores de las pezuñas: el robot sube hasta un tope, contado desde donde despegó, y se queda ahí hasta que sueltes o se agote la batería. Con el mismo dedo lo diriges mientras tanto. Si sueltas y vuelves a pulsar enseguida, despega en carrera. Volver a dejar pulsado en el aire da otro empujón.
 - **Toca dos veces** y hace el molinillo: coge impulso, flota y da una vuelta entera con las patas abiertas por la fuerza centrífuga, y cae de pie. No gasta batería, se puede dirigir mientras gira y, si dejas pulsado el segundo toque, encadena con el despegue. Solo sale desde el suelo.
 - **La batería** es el combustible: solo la gastan los motores y vuelve a llenarse al pisar suelo. Si se agota en el aire, el robot cae; no se pierde la partida.
