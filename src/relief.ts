@@ -15,7 +15,9 @@ const STRETCH = 0.6
 /** Mitad del ancho de los caminos, que es el del robot con las patas puestas, lo que serpentean y lo que se funden donde se juntan. */
 const PATH = 0.53
 const WANDER = 0.26
-const JUNCTION = 0.35
+const JUNCTION = 0.5
+/** Lo mismo donde un camino sale a la playa: la hierba acaba ahí en una esquina redonda. */
+const CORNER = 0.8
 /** Lo que la hierba queda por encima de los caminos, y lo que ocupa el bordillo. */
 const TURF = 0.075
 const KERB = 0.15
@@ -102,8 +104,8 @@ export class Relief implements Surface {
   /** Lo que hay hasta el camino más cercano, medido por el suelo; negativo dentro. */
   private trail(d: Vector3): number {
     const { sea } = this.planet
-    // El borde no va recto: entra y sale un poco.
-    const rough = 0.045 * Math.sin(17 * d.x + 9 * d.z) + 0.035 * Math.sin(23 * d.z - 14 * d.y + 8 * d.x)
+    // El borde no va recto: entra y sale un poco, en curvas largas.
+    const rough = 0.04 * Math.sin(7 * d.x + 4 * d.z) + 0.025 * Math.sin(9 * d.z - 6 * d.y + 3 * d.x)
     let least = Infinity
     for (let i = 0; i < this.trails.length; i++) {
       const { from, side, ahead, angle } = this.trails[i]
@@ -114,15 +116,14 @@ export class Relief implements Surface {
       const on = this.spot.copy(from).multiplyScalar(Math.cos(t * angle)).addScaledVector(ahead, Math.sin(t * angle)).addScaledVector(side, bend / sea)
       const off = sea * on.normalize().distanceTo(d) - PATH * (1 + 0.1 * Math.sin(gone * 2.6 + i * 1.3))
       // Donde se juntan, el rincón se redondea.
-      const mix = Math.max(0, 1 - Math.abs(off - least) / JUNCTION)
-      least = Math.min(off, least) - (mix * mix * JUNCTION) / 4
+      least = blend(off, least, JUNCTION)
     }
     return least + rough
   }
 
   /** Dónde crece la hierba (positivo) y dónde está la tierra desnuda. */
   grass(d: Vector3, shore = this.shore(d)): number {
-    return Math.min(this.trail(d), shore - this.beach(d))
+    return blend(this.trail(d), shore - this.beach(d), CORNER)
   }
 
   /** Ahí solo hay agua. */
@@ -175,6 +176,12 @@ export class Relief implements Surface {
     }
     return sum
   }
+}
+
+/** El menor de dos valores, sin esquina allí donde se cruzan: `round` es lo que abarca la curva. */
+function blend(a: number, b: number, round: number): number {
+  const mix = Math.max(0, 1 - Math.abs(a - b) / round)
+  return Math.min(a, b) - (mix * mix * round) / 4
 }
 
 /** El mismo planeta con sus plataformas, allí donde estén en cada momento. */

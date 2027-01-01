@@ -84,21 +84,21 @@ function soilMaterial(shade: Shade, sea: number, time: { value: number }): MeshS
         float high = length(vPlace) - ${sea.toFixed(3)};
         float broad = noise(vOwn * 2.3);
         float fine = noise(vOwn * 9.0);
-        float field = vGrass + (fine - 0.5) * 0.05;
+        float field = vGrass + (broad - 0.5) * 0.03;
 
         vec3 soil = mix(vec3(0.5, 0.245, 0.115), vec3(0.7, 0.4, 0.2), 0.25 + 0.5 * broad + 0.25 * fine);
         // El centro del camino está más pisado.
         soil = mix(soil, vec3(0.76, 0.48, 0.27), 0.55 * smoothstep(-0.12, -0.4, field));
-        // El corte de tierra bajo la hierba, y la sombra que deja al pie.
-        float cut = smoothstep(-0.13, -0.03, field);
+        // Al pie de la hierba la tierra se oscurece poco a poco.
+        float cut = smoothstep(-0.22, -0.02, field);
         vec3 sand = mix(vec3(0.83, 0.62, 0.36), vec3(0.93, 0.75, 0.48), 0.3 + 0.4 * broad + 0.3 * fine);
         vec3 green = mix(vec3(0.21, 0.48, 0.14), vec3(0.27, 0.54, 0.155), broad);
-        // El canto, más claro: le da la luz.
-        green = mix(green, vec3(0.42, 0.64, 0.2), 0.7 * (1.0 - smoothstep(0.01, 0.1, field)));
+        // Hacia el canto amarillea, para acercarse al color de la tierra.
+        green = mix(green, vec3(0.43, 0.56, 0.18), 0.75 * (1.0 - smoothstep(0.0, 0.24, field)));
         // El camino se pierde en la arena.
         float beach = 1.0 - smoothstep(0.2, 0.5, vShore + (fine - 0.5) * 0.12);
-        vec3 bare = mix(soil, sand, beach) * mix(vec3(1.0), vec3(0.62, 0.55, 0.52), cut);
-        vec3 land = mix(bare, green, smoothstep(-0.012, 0.012, field));
+        vec3 bare = mix(soil, sand, beach) * mix(vec3(1.0), vec3(0.8, 0.76, 0.66), cut);
+        vec3 land = mix(bare, green, smoothstep(-0.075, 0.065, field));
 
         // La última ola sube por la arena y la deja mojada.
         float lap = 0.055 + 0.045 * sin(time * 0.9 + broad * 7.0) + (fine - 0.5) * 0.03;

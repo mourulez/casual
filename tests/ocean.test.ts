@@ -245,19 +245,33 @@ test('los caminos llevan al muelle de cada plataforma, y en medio hay hierba', (
 })
 
 test('por los caminos cabe el robot, y la hierba queda un poco más alta', () => {
+  let edges = 0
   for (const { from, to } of relief.planet.paths.slice(0, 3)) {
     const side = from.clone().cross(to).normalize()
     for (let t = 0.3; t < 0.7; t += 0.1) {
       const d = from.clone().lerp(to, t).normalize()
       const across = Array.from({ length: 161 }, (_, i) => d.clone().addScaledVector(side, (i - 80) * 0.02 / sea).normalize())
-      const bare = across.filter((at) => relief.grass(at) < 0).length * 0.02
-      assert.ok(bare > 0.85 && (t < 0.5 || bare < 1.9), `mide ${bare} a ${t}`)
-      // De un lado a otro del bordillo, al pie y arriba.
-      const edge = across.findIndex((at, i) => i > 0 && relief.grass(at) * relief.grass(across[i - 1]) < 0)
-      const [a, b] = [across[Math.max(0, edge - 8)], across[edge + 8]].map((at) => relief.top(at))
-      assert.ok(Math.abs(a - b) > 0.04 && Math.abs(a - b) < 0.12, `sube ${Math.abs(a - b)}`)
+      // El trozo sin hierba que pasa por el eje; el otro lado de un pico de hierba es otro camino.
+      const ends = [-1, 1].map((way) => {
+        let i = 80
+        while (across[i + way] && relief.grass(across[i]) < 0) i += way
+        return i
+      })
+      // Junto a la costa el camino se abre en la playa: ahí no cuenta el ancho.
+      const inland = across.slice(...ends).filter((at) => shoreAt(at) > relief.beach(at) + 0.3)
+      const bare = (ends[1] - ends[0]) * 0.02
+      assert.ok(bare > 0.85 && (t < 0.5 || inland.length * 0.02 < 1.9), `mide ${bare} a ${t}`)
+      // De un lado a otro del bordillo, al pie y arriba, donde la hierba no es solo un pico.
+      for (const [end, way] of [[ends[0], -1], [ends[1], 1]]) {
+        const grown = across[end + way * 8]
+        if (!grown || relief.grass(grown) < 0.1) continue
+        const rise = relief.top(grown) - relief.top(across[end - way * 8])
+        assert.ok(rise > 0.04 && rise < 0.12, `sube ${rise}`)
+        edges++
+      }
     }
   }
+  assert.ok(edges > 12, `solo ${edges} bordes`)
 })
 
 test('los peces nadan siempre dentro del agua, sin acercarse a la orilla', () => {
