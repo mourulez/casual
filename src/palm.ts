@@ -15,8 +15,8 @@ const LIP = 0.022
 const SIDES = 28
 /** Más apartada que esto del tronco, la curva del pie ya es suelo. */
 export const SKIRT = 0.1
-/** Una hoja: largo, medio ancho, hojillas por lado, lo que se dobla al final y por dónde sale del tronco. */
-const LEAF = { length: 1.2, half: 0.3, blades: 9, droop: 1.75, from: 0.985 }
+/** Una hoja: largo, medio ancho, ondas por lado y lo hondas que son, lo que se dobla al final y por dónde sale del tronco. */
+const LEAF = { length: 1.2, half: 0.25, lobes: 3, notch: 0.32, droop: 1.75, from: 0.985 }
 /** Cada hoja: rumbo, en vueltas; lo que sale hacia arriba, en radianes; y tamaño. Sin orden exacto, como las de verdad. */
 const LEAVES = [
   [0.02, 0.5, 1], [0.15, 0.3, 0.92], [0.27, 0.55, 1.04], [0.4, 0.25, 0.95],
@@ -130,55 +130,44 @@ function trunkGeometry(relief: Relief, trunk: Trunk): BufferGeometry {
   return geometryOf(points, colors, index)
 }
 
-/** Una hoja que sale hacia +z y se dobla hacia abajo: un nervio con hojillas anchas a los lados, unidas junto a él. */
+/** Una hoja que sale hacia +z y se dobla hacia abajo: una sola pieza lisa, abombada, con unas pocas ondas en el borde. */
 function leafGeometry(): BufferGeometry {
   const points: number[] = []
   const colors: number[] = []
   const index: number[] = []
-  const [deep, fresh, rib] = [new Color('#2f7a33'), new Color('#86c94e'), new Color('#b9d76a')]
-  const { length, half, blades, droop } = LEAF
-  // El nervio, a pasos cortos: cada vez más inclinado.
-  const STEPS = 60
-  const spine = [new Vector3()]
-  for (let i = 0; i < STEPS; i++) {
-    const bend = droop * (i / STEPS) ** 1.3
-    spine.push(spine[i].clone().add(new Vector3(0, -Math.sin(bend), Math.cos(bend)).multiplyScalar(length / STEPS)))
+  const [deep, fresh, rib] = [new Color('#3c8a3a'), new Color('#86c94e'), new Color('#b9d76a')]
+  const { length, half, lobes, notch, droop } = LEAF
+  const ROWS = 42
+  /** De un borde al otro; en el centro, el nervio. */
+  const ACROSS = [-1, -0.66, -0.33, -0.07, 0, 0.07, 0.33, 0.66, 1]
+  const spot = new Vector3()
+  for (let row = 0; row <= ROWS; row++) {
+    const t = row / ROWS
+    const bend = droop * t ** 1.3
+    const down = new Vector3(0, -Math.cos(bend), -Math.sin(bend))
+    const ahead = new Vector3(0, -Math.sin(bend), Math.cos(bend))
+    // Estrecha al salir, ancha en medio y acabada en punta redonda.
+    const wide = half * (0.16 + 0.84 * MathUtils.smoothstep(t, 0, 0.4)) * Math.sqrt(1 - MathUtils.clamp((t - 0.45) / 0.55, 0, 1) ** 2)
+    // Cada onda sale despacio y se recoge deprisa: apunta hacia el final de la hoja.
+    const wave = (t * lobes + 0.35) % 1
+    const edge = 1 - notch * MathUtils.smoothstep(t, 0.12, 0.3) * (1 - MathUtils.smoothstep(t, 0.78, 0.92)) * (1 - MathUtils.smoothstep(wave, 0, 0.7) * (1 - MathUtils.smoothstep(wave, 0.72, 1)))
+    for (const x of ACROSS) {
+      const out = Math.abs(x)
+      const point = spot.clone().addScaledVector(down, out ** 2 * wide * 0.45)
+      point.x = x * wide * (out > 0.5 ? MathUtils.lerp(1, edge, (out - 0.5) * 2) : 1)
+      // Las puntas de las ondas miran hacia delante.
+      point.addScaledVector(ahead, out ** 2 * wide * 0.35)
+      points.push(...point.toArray())
+      const tone = deep.clone().lerp(fresh, 0.25 + 0.6 * out)
+      colors.push(...(out < 0.1 ? tone.lerp(rib, out === 0 ? 0.85 : 0.5) : tone).toArray())
+    }
+    spot.addScaledVector(ahead, length / ROWS)
   }
-  const at = (t: number) => {
-    const i = MathUtils.clamp(t, 0, 1) * STEPS
-    const low = Math.min(STEPS - 1, Math.floor(i))
-    const ahead = spine[low + 1].clone().sub(spine[low])
-    return { point: spine[low].clone().addScaledVector(ahead, i - low), ahead: ahead.normalize() }
-  }
-  const ROWS = 5
-  for (const way of [-1, 1]) {
-    for (let i = 0; i < blades; i++) {
-      const [from, to] = [0.06 + (0.9 * i) / blades, 0.06 + (0.9 * (i + 1.12)) / blades]
-      const middle = (from + to) / 2
-      const reach = half * (0.35 + 0.65 * Math.sin(Math.PI * Math.min(1, 0.16 + middle * 0.95)) ** 0.8)
-      const first = points.length / 3
-      for (let row = 0; row <= ROWS; row++) {
-        const out = row / ROWS
-        // Ancha casi hasta el final, y con la punta redonda.
-        const wide = Math.sqrt(1 - out ** 3)
-        for (const edge of [-1, 0, 1]) {
-          const { point, ahead } = at(middle + (edge * (to - from) * wide) / 2)
-          const down = ahead.clone().cross(new Vector3(1, 0, 0)).normalize()
-          // Cada hojilla va hacia fuera, hacia la punta y algo hacia abajo, abombada por el centro.
-          point.x += way * out * reach
-          point.addScaledVector(ahead, out * reach * 0.55).addScaledVector(down, out * out * reach * 0.5 + (edge ? 0.012 : 0))
-          points.push(...point.toArray())
-          const tone = deep.clone().lerp(fresh, 0.15 + 0.65 * out + (edge ? 0 : 0.2))
-          colors.push(...(row === 0 ? tone.lerp(rib, 0.8) : tone).toArray())
-        }
-      }
-      for (let row = 0; row < ROWS; row++) {
-        for (const k of [0, 1]) {
-          const a = first + row * 3 + k
-          if (way > 0) index.push(a, a + 1, a + 4, a, a + 4, a + 3)
-          else index.push(a, a + 4, a + 1, a, a + 3, a + 4)
-        }
-      }
+  const wide = ACROSS.length
+  for (let row = 0; row < ROWS; row++) {
+    for (let k = 0; k < wide - 1; k++) {
+      const a = row * wide + k
+      index.push(a, a + wide + 1, a + 1, a, a + wide, a + wide + 1)
     }
   }
   return geometryOf(points, colors, index)
