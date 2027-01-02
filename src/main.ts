@@ -338,6 +338,7 @@ function update(dt: number) {
   robot.spin = flight.spin
   robot.update(dt, look)
   world.charge(dt, game.plugged ? robot.port : null)
+  world.rustle(dt, game.position.clone().addScaledVector(game.up, BODY_HEIGHT))
   updateBattery()
   updateCount()
 }

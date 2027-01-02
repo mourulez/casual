@@ -7,6 +7,7 @@ import { Puffs } from './jet.ts'
 import { Land } from './land.ts'
 import type { Level } from './level.ts'
 import { meshSurface } from './mesh.ts'
+import { PalmTree } from './palm.ts'
 import type { Raft } from './raft.ts'
 import type { Port } from './robot.ts'
 import { Sea } from './sea.ts'
@@ -48,6 +49,7 @@ export class World {
   private readonly puffs = new Puffs()
   /** Humo de los motores que falta por soltar. */
   private smoke = 0
+  private readonly palm?: PalmTree
   private celebrating = false
   /** Tierra y agua, si el nivel las tiene. */
   private readonly land?: Land
@@ -62,6 +64,10 @@ export class World {
       this.shape = this.land.ground
       this.radius = relief.half.y
       this.object.add(this.land.object, this.sea.object)
+      if (relief.trunk) {
+        this.palm = new PalmTree(relief, this.shade)
+        this.object.add(this.palm.object)
+      }
     } else {
       const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.75, emissive: '#ffdf9e', emissiveIntensity: 0 })
       material.onBeforeCompile = (shader) => paintShade(shader, this.shade)
@@ -104,7 +110,7 @@ export class World {
 
   /** Lo que puede tapar al robot. */
   get solids(): Mesh[] {
-    return [this.shape, ...(this.charger?.solids ?? [])]
+    return [this.shape, ...(this.charger?.solids ?? []), ...(this.palm?.solids ?? [])]
   }
 
   /** Mueve el cable del panel solar. `port`: dónde está enchufado, o nada si ya se ha soltado. */
@@ -115,6 +121,11 @@ export class World {
   /** El robot ha caído al agua en `at`. */
   electrify(at: Vector3) {
     this.sea?.electrify(at)
+  }
+
+  /** Mece las hojas de la palmera, que se apartan del robot. `body`: el centro de su cuerpo. */
+  rustle(dt: number, body: Vector3) {
+    this.palm?.update(dt, body)
   }
 
   /** Humo a ras de suelo, al despegar o al aterrizar. */

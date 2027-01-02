@@ -4,6 +4,7 @@ import {
 import type { Texture, WebGLProgramParametersWithUniforms } from 'three'
 import { RAFT_HALF, reachOf } from './raft.ts'
 import type { Raft } from './raft.ts'
+import { SKIRT } from './palm.ts'
 import { DECK } from './relief.ts'
 import type { Relief } from './relief.ts'
 import { paintShade } from './shade.ts'
@@ -191,7 +192,7 @@ const WRAPPED = /* glsl */ `
 /** Altura sobre el agua de lo que se ve: bajo ella, la playa sigue bajando poco a poco hasta el fondo. */
 function drawnHeight(relief: Relief, d: Vector3): number {
   const shore = relief.shore(d)
-  return shore >= 0 ? relief.top(d, shore) : -DEPTH * (1 - Math.exp(0.4 * shore - 1.5 * shore * shore))
+  return shore >= 0 ? relief.top(d, shore) + relief.mound(d, SKIRT) : -DEPTH * (1 - Math.exp(0.4 * shore - 1.5 * shore * shore))
 }
 
 /** Una esfera hecha con un cubo hinchado: triángulos parecidos en todas partes, sin polos. Solo direcciones e índices. */

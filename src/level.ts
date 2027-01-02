@@ -47,11 +47,14 @@ const sphere: Level = {
 /** Radio del agua del nivel 1, y el hueco que dejan las plataformas al arrimarse a tierra. */
 const SEA = 3.05
 const GAP = 0.06
+/** Dónde está la palmera, en la hierba, y hacia qué rumbo se inclina. */
+const PALM: [number, number] = [50, 250]
+const PALM_LEAN = 200
 
 /**
  * Nivel 1: arriba, una tierra grande; debajo, un océano que electrocuta, y la bandera en una isla en la otra punta. Se
  * cruza en plataformas: una baja desde la costa y otra llega a la isla. Otras dos van a mar abierto, cerca de las estrellas
- * que flotan allí. Los caminos de tierra llevan al muelle de cada una. También se puede cruzar volando, pero gasta mucha más batería.
+ * que flotan allí; la tercera está en lo alto de una palmera. Los caminos de tierra llevan al muelle de cada una. También se puede cruzar volando, pero gasta mucha más batería.
  */
 function ocean(): Level {
   const toward = (down: number, heading: number) => at(down, heading, 1)
@@ -62,7 +65,7 @@ function ocean(): Level {
     ...[front, back, side].map((heading) => ({ from: toward(0, 0), to: toward(100, heading) })),
     { from: island, to: toward(165, last) },
   ]
-  const relief = new Relief({ sea: SEA, coast: MathUtils.degToRad(77), islands: [{ center: island, radius: 0.66 }], paths })
+  const relief = new Relief({ sea: SEA, coast: MathUtils.degToRad(77), islands: [{ center: island, radius: 0.66 }], paths, palm: { at: toward(...PALM), toward: toward(90, PALM_LEAN), height: 1.75 } })
   const on = (down: number, heading: number) => relief.project(toward(down, heading)).point
   /** Lo más cerca de tierra que cabe una plataforma viniendo de mar abierto por ese rumbo. */
   const dock = (heading: number, from: number, to: number, gap = GAP) => {
@@ -87,7 +90,7 @@ function ocean(): Level {
     start: on(0, 0),
     charger: on(18.5, CHARGER),
     goal: on(180, 0),
-    stars: [on(52, 215), on(126, 195), on(113, 288)],
+    stars: [relief.summit, on(126, 195), on(113, 288)],
   }
 }
 
