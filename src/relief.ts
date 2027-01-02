@@ -8,8 +8,12 @@ const BANK = 0.17
 /** Altura de las plataformas: poco más que la playa, para subir de un paso. */
 export const DECK = 0.11
 const HILLS = 0.13
+/** Lo más hondo del mar. */
+const DEPTH = 0.5
 /** Lo que se puede pasar el robot del borde antes de caer al agua: las patas de atrás aún lo sostienen. */
 const OVERHANG = 0.12
+/** Lo mismo desde la orilla: ahí hace pie, y puede mojarse las patas sin electrocutarse. */
+export const WADE = 0.45
 /** Los pies no pisan más cerca del borde que esto, y lo que se apartan como mucho para encontrarlo. */
 const TOEHOLD = 0.12
 const STRETCH = 0.6
@@ -89,9 +93,9 @@ export class Relief implements Surface {
     return shore
   }
 
-  /** Lo mismo, contando también lo que flota. */
+  /** Lo que hay hasta donde ya no se hace pie, contando también lo que flota. */
   footing(d: Vector3): number {
-    return this.shore(d)
+    return this.shore(d) + WADE - OVERHANG
   }
 
   /** Altura de la tierra sobre el agua, con la hierba algo más alta que los caminos y la playa. */
@@ -99,10 +103,10 @@ export class Relief implements Surface {
     return this.soil(d, shore) + TURF * MathUtils.smoothstep(this.grass(d, shore), -KERB / 2, KERB / 2)
   }
 
-  /** La misma altura sin contar la hierba: la playa sube despacio desde la orilla. Pasada la orilla sigue a ras de agua. */
+  /** La misma altura sin contar la hierba: la playa sube despacio desde la orilla. Pasada la orilla se queda a ras de agua. */
   private soil(d: Vector3, shore = this.shore(d)): number {
     const dry = Math.max(0, shore)
-    const beach = BANK * (1 - Math.exp(-(1.2 * dry + 5 * dry * dry)))
+    const beach = BANK * (1 - Math.exp(-(0.9 * dry + 2 * dry * dry)))
     const inland = MathUtils.smoothstep(shore, 0.4, 1.4)
     if (inland === 0) return beach
     const hills = 0.5 + 0.28 * Math.sin(4.1 * d.x + 1.2) * Math.cos(3.7 * d.z + 0.4) + 0.22 * Math.sin(5.3 * d.z - 2.9 * d.x)
@@ -111,7 +115,13 @@ export class Relief implements Surface {
 
   /** Ancho de la playa, que cambia a lo largo de la costa. */
   beach(d: Vector3): number {
-    return 0.34 + 0.12 * Math.sin(5.1 * d.x - 3.7 * d.z + 1) + 0.07 * Math.sin(11 * d.z + 6 * d.x)
+    return 0.8 + 0.16 * Math.sin(5.1 * d.x - 3.7 * d.z + 1) + 0.07 * Math.sin(11 * d.z + 6 * d.x)
+  }
+
+  /** Hondura del fondo del mar, que se aleja de la orilla bajando poco a poco. */
+  depth(d: Vector3, shore = this.shore(d)): number {
+    const out = Math.max(0, -shore)
+    return DEPTH * (1 - Math.exp(-(0.22 * out + 0.55 * out * out)))
   }
 
   /** Lo que hay hasta el camino más cercano, medido por el suelo; negativo dentro. */
@@ -144,7 +154,7 @@ export class Relief implements Surface {
     return this.footing(p.clone().normalize()) < -OVERHANG
   }
 
-  /** El sitio seco más cercano, para no meter un pie en el agua. Lejos de la orilla no hay ninguno. */
+  /** El sitio más cercano donde se hace pie, para no pisar en lo hondo. Lejos de la orilla no hay ninguno. */
   dry(p: Vector3): Vector3 {
     const length = p.length()
     const d = p.clone().divideScalar(length || 1)
@@ -163,7 +173,7 @@ export class Relief implements Surface {
     const radius = this.radiusAt(d)
     const point = d.clone().multiplyScalar(radius)
     if (this.trunk?.near(p) && Math.min(this.trunk.distance(point), this.trunk.distance(p) - Math.max(0, p.length() - radius)) < ROOT) return this.climbTrunk(p)
-    if (radius <= this.planet.sea) return { point, normal: d }
+    if (this.shore(d) <= 0) return { point, normal: d }
     // Ni la orilla ni el bordillo de la hierba lo inclinan: la pendiente es solo la de las lomas.
     return { point, normal: d.clone().sub(this.slope(d, (at) => this.soil(at))).normalize() }
   }
@@ -215,8 +225,14 @@ export class Relief implements Surface {
   }
 
   protected radiusAt(d: Vector3): number {
+    return this.planet.sea + this.ground(d)
+  }
+
+  /** Altura de lo que se pisa. En la orilla es el fondo; más adentro, el agua, donde se cae. */
+  protected ground(d: Vector3): number {
     const shore = this.shore(d)
-    return this.planet.sea + (shore > -OVERHANG ? this.top(d, shore) : 0)
+    if (shore >= 0) return this.top(d, shore)
+    return -this.depth(d, shore) * MathUtils.smoothstep(shore, -WADE - 0.2, -WADE)
   }
 
   /** Hacia dónde crece un valor sobre el suelo, y cuánto por unidad de distancia. */
@@ -249,7 +265,7 @@ export class Afloat extends Relief {
   }
 
   override footing(d: Vector3): number {
-    return this.rafts.reduce((most, raft) => Math.max(most, raft.reach(d)), this.shore(d))
+    return this.rafts.reduce((most, raft) => Math.max(most, raft.reach(d)), super.footing(d))
   }
 
   /** La plataforma cuyo borde llega a un punto, aunque también haya tierra. */
@@ -278,6 +294,6 @@ export class Afloat extends Relief {
   private climb(d: Vector3, raft: Raft): number {
     const near = MathUtils.smoothstep(this.shore(d), -0.6, -0.3)
     const on = MathUtils.smoothstep(raft.reach(d), -OVERHANG, 0.08)
-    return MathUtils.lerp(raft.top, this.top(d), near * (1 - on))
+    return MathUtils.lerp(raft.top, this.ground(d), near * (1 - on))
   }
 }

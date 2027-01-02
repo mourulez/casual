@@ -4,7 +4,7 @@ import type { Relief } from './relief.ts'
 const COUNT = 22
 const COLORS = ['#ff8a3d', '#ffc93d', '#ff7d92', '#fff1dc']
 /** Lo cerca que se ponen de la orilla, y lo que miran por delante para no llegar a ella. */
-const SHALLOWS = 0.65
+const SHALLOWS = 1
 const AHEAD = 0.35
 /** Hondura a la que nadan: siempre sobre el fondo. */
 const DEEP = { least: 0.1, most: 0.2 }

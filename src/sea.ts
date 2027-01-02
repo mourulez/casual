@@ -2,7 +2,7 @@ import {
   BufferGeometry, Float32BufferAttribute, Group, InstancedMesh, Matrix3, Matrix4, Mesh, MeshBasicMaterial, ShaderMaterial, SphereGeometry, Vector3,
 } from 'three'
 import { School } from './fish.ts'
-import { ball, DEPTH } from './land.ts'
+import { ball } from './land.ts'
 import { RAFT_HALF } from './raft.ts'
 import type { Raft } from './raft.ts'
 import type { Relief } from './relief.ts'
@@ -81,8 +81,8 @@ export class Sea {
     for (let tries = 0; tries < 3000 && count < BUBBLES; tries++) {
       const d = new Vector3(random() * 2 - 1, random() * 2 - 1, random() * 2 - 1)
       const size = 0.01 + random() ** 3 * 0.03
-      if (d.lengthSq() > 1 || relief.shore(d.normalize()) > -0.35) continue
-      const at = d.multiplyScalar(relief.planet.sea - 0.07 - random() * (DEPTH - 0.14))
+      if (d.lengthSq() > 1 || relief.shore(d.normalize()) > -0.8) continue
+      const at = d.multiplyScalar(relief.planet.sea - 0.07 - random() * (relief.depth(d) - 0.14))
       this.bubbles.setMatrixAt(count++, new Matrix4().makeScale(size, size, size).setPosition(at))
     }
     this.bubbles.count = count
@@ -162,7 +162,7 @@ const FRAGMENT = /* glsl */ `
     float facing = max(0.0, dot(n, eye));
     float fresnel = pow(1.0 - facing, 3.0);
     // Más clara junto a la tierra, donde hay poco fondo.
-    float shallow = exp(-max(0.0, land) * 3.2);
+    float shallow = exp(-max(0.0, land) * 1.7);
     float body = mix(0.34, 0.12, shallow) + 0.55 * fresnel;
     vec3 color = mix(vec3(0.1, 0.56, 0.68), vec3(0.34, 0.86, 0.88), clamp(0.15 + fresnel + shallow * 0.45, 0.0, 1.0));
 
@@ -178,10 +178,12 @@ const FRAGMENT = /* glsl */ `
     float shine = smoothstep(0.978, 0.986, dot(shown, halfway)) * 0.42;
     // Olas que llegan a la playa, rotas a trozos, y una línea fina alrededor de las plataformas.
     float crooked = 0.05 * sin(dot(vPlace, vec3(5.0, 3.0, 6.0))) + 0.02 * sin(dot(vPlace, vec3(-13.0, 9.0, 11.0)));
-    float roll = fract((land + crooked) * 2.6 + time * 0.16);
-    float broken = smoothstep(-0.35, 0.5, sin(dot(vPlace, vec3(7.0, -5.0, 8.0)) + floor((land + crooked) * 2.6 + time * 0.16) * 2.4));
-    float foam = smoothstep(0.86, 0.95, roll) * smoothstep(1.0, 0.97, roll) * broken * smoothstep(0.75, 0.1, land) * 0.75;
-    foam = max(foam, 0.8 * (1.0 - smoothstep(0.0, 0.03, land)));
+    float way = (land + crooked) * 2.6 + time * 0.16;
+    float roll = fract(way);
+    // Cada una es una línea seguida a lo largo de la costa, que engorda al acercarse.
+    float thick = 0.15 * smoothstep(0.95, 0.15, land) * (0.72 + 0.28 * sin(dot(vPlace, vec3(4.0, -3.0, 4.6)) + floor(way) * 2.4));
+    float edge = max(fwidth(way), 0.01);
+    float foam = thick > 0.01 ? smoothstep(0.5 * thick + edge, 0.5 * thick, abs(roll - 0.8)) * 0.9 * smoothstep(0.01, 0.04, thick) : 0.0;
     foam = max(foam, 0.7 * (1.0 - smoothstep(0.012, 0.035, rafts)));
     float light = max(shine, foam);
     color = mix(color, vec3(0.93, 1.0, 1.0), light);
