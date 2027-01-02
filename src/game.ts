@@ -37,7 +37,7 @@ export const FULL = 100
  * Lo que gasta, igual en todos los niveles. El tiempo, por segundo, aunque no haga nada; andar, además, por metro; cada
  * vez que salta, volando o con el molinillo; y los motores, además, por segundo. Es lo único que limita el vuelo.
  */
-export const COST = { time: 0.6, walk: 0.12, jump: 2, thrust: 13.4 }
+export const COST = { time: 0.65, walk: 0.14, jump: 2, thrust: 15.35 }
 /** Lo que devuelve la recarga de emergencia. */
 const EMERGENCY = 20
 
