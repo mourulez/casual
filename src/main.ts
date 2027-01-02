@@ -276,7 +276,7 @@ function updateCount() {
 function pinBattery() {
   const body = pivot.localToWorld(game.position.clone().addScaledVector(game.up, BODY_HEIGHT))
   const { x, y } = body.add(new Vector3(0, BATTERY_LIFT, 0)).project(camera)
-  $('#battery').style.transform = `translate(${((1 + x) / 2) * innerWidth}px, ${((1 - y) / 2) * innerHeight}px)`
+  $('#battery').style.translate = `${((1 + x) / 2) * innerWidth}px ${((1 - y) / 2) * innerHeight}px`
 }
 
 function updateBattery() {
@@ -294,6 +294,8 @@ function update(dt: number) {
   controls.airborne = airborne
   controls.update(dt)
   const before = game.position.clone()
+  const whole = game.cacti.filter(({ broken }) => broken === null)
+  const { hurt, battery } = game
   if (game.phase === 'playing') game.move(headingOf(controls.flow), controls.flow.length() * dt)
   const upright = game.up
   game.update(dt)
@@ -320,11 +322,17 @@ function update(dt: number) {
     robot.land(Math.abs(speed))
     world.puff(ground, 0.9)
   }
+  for (const cactus of whole) if (cactus.broken !== null) world.shatter(cactus)
+  if (hurt === null && game.hurt !== null) {
+    world.puff(ground, 1)
+    replay($('#battery'), 'hit')
+  } else if (game.battery > battery) replay($('#battery'), 'fed')
   if (flight.airborne && flight.thrusting) world.exhaust(dt, game.position, ground.normal)
   world.float(game.rafts)
   world.castShade(game.shadow)
   game.taken.forEach((taken, i) => taken && world.take(i))
   world.update(dt, ground)
+  world.tend(dt, game.cacti, game.bolts, game.position, game.up)
 
   // Mira hacia donde va; quieto, se queda como estaba.
   const moved = game.position.clone().sub(before).sub(game.carried).projectOnPlane(ground.normal)
@@ -336,6 +344,8 @@ function update(dt: number) {
   robot.thrusting = flight.thrusting
   robot.falling = flight.falling
   robot.spin = flight.spin
+  robot.hurt = game.hurt
+  robot.blow.copy(game.blow)
   robot.update(dt, look)
   world.charge(dt, game.plugged ? robot.port : null)
   updateBattery()

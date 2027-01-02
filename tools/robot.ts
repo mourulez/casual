@@ -647,6 +647,8 @@ const shapes: Record<string, BufferGeometry> = {
   shin: onlySeen(paintOf(thin(shin(), bones), 'shell')),
   foot: simplify(visible(fuse(foot())), 0.00075),
 }
+// Las de los otros robots: hay muchos y se ven de lejos.
+for (const [name, error] of [['thigh', 0.0015], ['shin', 0.0015], ['foot', 0.0025]] as const) shapes[`${name}Light`] = simplify(shapes[name], error)
 const packed = Object.fromEntries(Object.entries(shapes).map(([name, shape]) => [name, pack(shape)]))
 const file = new URL('../src/robot-mesh.ts', import.meta.url)
 writeFileSync(file, `// Generado por tools/robot.ts con \`npm run robot\`: no se edita a mano.\nexport const meshes = ${JSON.stringify(packed, null, 2)}\n`)

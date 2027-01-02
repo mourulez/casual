@@ -1,8 +1,10 @@
 import {
   BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, Mesh, MeshBasicMaterial, MeshStandardMaterial, Quaternion, RingGeometry, Vector3,
 } from 'three'
+import type { Bolt, Cactus } from './cactus.ts'
 import { Charger } from './charger.ts'
 import { Flag } from './flag.ts'
+import { Garden } from './garden.ts'
 import { Puffs } from './jet.ts'
 import { Land } from './land.ts'
 import type { Level } from './level.ts'
@@ -53,8 +55,9 @@ export class World {
   private readonly land?: Land
   private readonly sea?: Sea
   private readonly charger?: Charger
+  private readonly garden?: Garden
 
-  constructor({ surface, stars, goal, relief, charger, rafts = [] }: Level) {
+  constructor({ surface, stars, goal, relief, charger, rafts = [], cacti = [] }: Level) {
     this.surface = surface
     if (relief) {
       this.land = new Land(relief, rafts.length, this.shade)
@@ -73,6 +76,11 @@ export class World {
     if (charger) {
       this.charger = new Charger(surface, charger)
       this.object.add(this.charger.object)
+    }
+
+    if (cacti.length) {
+      this.garden = new Garden(surface, cacti.length)
+      this.object.add(this.garden.object)
     }
 
     this.stars = stars.map((at) => {
@@ -110,6 +118,16 @@ export class World {
   /** Mueve el cable del panel solar. `port`: dónde está enchufado, o nada si ya se ha soltado. */
   charge(dt: number, port: Port | null) {
     this.charger?.update(dt, port)
+  }
+
+  /** Mueve los cactus y la energía que sueltan, que vuela hacia el robot al cogerla. */
+  tend(dt: number, cacti: Cactus[], bolts: Bolt[], robot: Vector3, up: Vector3) {
+    this.garden?.update(dt, cacti, bolts, robot, up)
+  }
+
+  /** Un cactus ha saltado en pedazos. */
+  shatter({ position, up }: Cactus) {
+    this.puffs.ring(position, up, 14, 2)
   }
 
   /** El robot ha caído al agua en `at`. */

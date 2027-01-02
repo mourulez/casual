@@ -1,10 +1,14 @@
 import { Quaternion, Vector3 } from 'three'
+import { Cactus } from './cactus.ts'
+import type { Bolt } from './cactus.ts'
 import { below, CEILING, Flight } from './flight.ts'
+import { HURT, hurtSlide } from './hurt.ts'
 import type { Level } from './level.ts'
 import { Raft } from './raft.ts'
 import { Afloat } from './relief.ts'
 import { BODY_HEIGHT } from './robot.ts'
 import { HEIGHT as STAR_HEIGHT, STAR_RADIUS } from './star.ts'
+import { SPIN } from './spin.ts'
 import { signedDistance } from './surface.ts'
 import type { Surface, SurfacePoint } from './surface.ts'
 
@@ -41,6 +45,13 @@ export const COST = { time: 0.65, walk: 0.14, jump: 2, thrust: 15.35 }
 /** Lo que devuelve la recarga de emergencia. */
 const EMERGENCY = 20
 
+/** El cuerpo del robot, a la hora de tocar un cactus, y hasta dónde barren sus patas abiertas en el molinillo, desde su centro. */
+const TOUCH = 0.3
+const SWEEP = 0.95
+/** Lo que quita tocar un cactus, y lo que devuelve cada rayo de los que suelta un cactus destruido. */
+export const STING = 12
+export const BOLT = { energy: 3, count: 3, scatter: 0.42, height: 0.28, reach: 0.62, ready: 0.35 }
+
 /** El panel solar no se atraviesa: lo cerca que puede pasar el robot, hasta qué altura, y lo deprisa que lo aparta. */
 const CHARGER = { gap: 0.62, height: 0.6, push: 6 }
 
@@ -62,6 +73,13 @@ export class Game {
   recharged = false
   /** Estrellas ya recogidas. */
   taken: boolean[] = []
+  readonly cacti: Cactus[]
+  /** La energía que han soltado los cactus destruidos. */
+  bolts: Bolt[] = []
+  /** Segundos desde que lo golpeó un cactus; nada si ya se le ha pasado. Al principio está aturdido y luego es invulnerable. */
+  hurt: number | null = null
+  /** Hacia dónde lo ha lanzado el golpe. */
+  readonly blow = new Vector3()
   /** Acaba de soltarse de una pared o del techo, o de agarrarse a una pared: tiene que darse la vuelta. */
   tumbled = false
   /** Lo que han cambiado de sitio sus pies al darse la vuelta, sin que el cuerpo se moviera. */
@@ -84,7 +102,13 @@ export class Game {
     this.rafts = relief ? rafts.map((route) => new Raft(route, relief.planet.sea)) : []
     if (relief) this.sea = new Afloat(relief, this.rafts)
     this.surface = this.sea ?? level.surface
+    this.cacti = (level.cacti ?? []).map((patrol) => new Cactus(patrol, level.surface))
     this.reset()
+  }
+
+  /** Está tumbado por un golpe: no responde al dedo. */
+  get stunned(): boolean {
+    return this.hurt !== null && this.hurt < HURT.end
   }
 
   get stars(): number {
@@ -142,6 +166,9 @@ export class Game {
     this.carried.set(0, 0, 0)
     this.ridden.identity()
     for (const raft of this.rafts) raft.reset()
+    for (const cactus of this.cacti) cactus.reset()
+    this.bolts = []
+    this.hurt = null
     this.flight.reset()
     this.tumbled = this.letGo = false
     this.leaping = null
@@ -170,7 +197,7 @@ export class Game {
 
   /** El dedo sigue puesto, o se ha levantado: enciende o apaga los micromotores. */
   thrust(on: boolean) {
-    if (on && (this.phase !== 'playing' || this.battery === 0)) return
+    if (on && (this.phase !== 'playing' || this.battery === 0 || this.stunned)) return
     if (on) this.plugged = false
     // Del techo no despega: se suelta.
     if (on && !this.flight.airborne && this.up.dot(this.gravity) <= WALL.hung) this.letGo = true
@@ -180,7 +207,7 @@ export class Game {
   /** Da una vuelta sobre sí mismo, flotando. Solo desde el suelo: en una pared o un techo no hace nada. */
   spin() {
     const { flight } = this
-    if (this.phase !== 'playing' || flight.spin !== null || this.up.dot(this.gravity) <= WALL.floor) return
+    if (this.phase !== 'playing' || this.stunned || flight.spin !== null || this.up.dot(this.gravity) <= WALL.floor) return
     flight.whirl()
     if (flight.spin === null) return
     this.plugged = false
@@ -189,7 +216,7 @@ export class Game {
 
   /** Avanza `distance` hacia `heading`, andando o volando. */
   move(heading: Vector3, distance: number) {
-    if (this.phase !== 'playing' || distance < 1e-6) return
+    if (this.phase !== 'playing' || this.stunned || distance < 1e-6) return
     const step = heading.clone().projectOnPlane(this.up)
     if (step.lengthSq() < 1e-8) return
     step.setLength(distance)
@@ -203,6 +230,11 @@ export class Game {
     this.carried.set(0, 0, 0)
     this.tumbled = false
     this.ride(dt)
+    for (const cactus of this.cacti) cactus.update(dt)
+    for (const bolt of this.bolts) {
+      bolt.age += dt
+      if (bolt.taken !== null) bolt.taken += dt
+    }
     if (this.phase === 'won') {
       this.settleOnGoal(dt)
       return
@@ -220,17 +252,82 @@ export class Game {
       // El molinillo ya ha pagado su salto.
       this.spend(COST.thrust * dt + (airborne || spin !== null ? 0 : COST.jump))
     }
+    this.recoil(dt)
+    this.touchCacti()
     this.avoidCharger(dt)
     this.last.copy(this.position)
     this.touchStars()
+    this.touchBolts()
     if (!this.flight.airborne && this.sea?.wet(this.position)) {
       this.lose('shocked')
       return
     }
+    // Hasta que no se levanta del golpe, ni gana ni se apaga.
+    if (this.stunned) return
     if (!this.flight.airborne && this.nearGoal) {
       this.phase = 'won'
       this.flight.land()
     } else if (this.battery === 0 && !this.flight.airborne && this.flight.spin === null) this.lose('lost')
+  }
+
+  /** El golpe lo lleva hacia atrás, pero nunca hasta el agua: bastante tiene con el golpe. */
+  private recoil(dt: number) {
+    if (this.hurt === null) return
+    const before = hurtSlide(this.hurt)
+    this.hurt += dt
+    const step = hurtSlide(this.hurt) - before
+    if (this.hurt >= HURT.safe) this.hurt = null
+    if (step < 1e-6) return
+    const from = this.position.clone()
+    const way = this.blow.projectOnPlane(this.up).normalize().clone().multiplyScalar(step)
+    if (this.flight.airborne) this.glide(way)
+    else this.position.copy(this.track.project(way.add(from)).point)
+    if (this.sea && this.sea.footing(this.position.clone().normalize()) < 0.1) this.position.copy(from)
+  }
+
+  /** Un cactus hace daño con solo tocarlo, también dormido. El molinillo destruye los que tenga cerca. */
+  private touchCacti() {
+    const { spin } = this.flight
+    const body = this.position.clone().addScaledVector(this.up, BODY_HEIGHT)
+    for (const cactus of this.cacti) {
+      if (cactus.broken !== null) continue
+      if (spin !== null) {
+        // Cuenta lo cerca que está por el suelo: lo que flota al girar no lo aleja.
+        const low = this.ground.point.addScaledVector(this.up, BODY_HEIGHT)
+        if (spin >= SPIN.leave && cactus.gap(low) < SWEEP) this.shatter(cactus)
+      } else if (this.hurt === null && cactus.gap(body) < TOUCH) this.strike(cactus)
+    }
+  }
+
+  private strike(cactus: Cactus) {
+    this.hurt = 0
+    this.plugged = false
+    this.blow.copy(this.position).sub(cactus.position).projectOnPlane(this.up)
+    // Si le cae justo encima, sale por delante del cactus.
+    if (this.blow.lengthSq() < 1e-4) this.blow.copy(cactus.heading).projectOnPlane(this.up)
+    this.blow.normalize()
+    this.flight.cut()
+    this.spend(STING)
+  }
+
+  private shatter(cactus: Cactus) {
+    cactus.broken = 0
+    for (let i = 0; i < BOLT.count; i++) {
+      const way = cactus.heading.clone().applyAxisAngle(cactus.up, ((i + 0.5) / BOLT.count) * Math.PI * 2)
+      const spot = way.multiplyScalar(BOLT.scatter).add(cactus.position)
+      const { point, normal } = this.level.surface.project(this.level.surface.dry?.(spot) ?? spot)
+      this.bolts.push({ from: cactus.position.clone(), at: point, up: normal, age: 0, taken: null })
+    }
+  }
+
+  private touchBolts() {
+    const body = this.position.clone().addScaledVector(this.up, BODY_HEIGHT)
+    for (const bolt of this.bolts) {
+      if (bolt.taken !== null || bolt.age < BOLT.ready || this.stunned) continue
+      if (body.distanceTo(bolt.at.clone().addScaledVector(bolt.up, BOLT.height)) > BOLT.reach) continue
+      bolt.taken = 0
+      this.battery = Math.min(FULL, this.battery + BOLT.energy)
+    }
   }
 
   /** Rodea el panel solar y, si le cae encima, resbala hacia un lado. */
