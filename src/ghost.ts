@@ -46,7 +46,7 @@ export class Ghost {
       if (child instanceof Mesh && child.castShadow) parts.push(child)
     })
     this.parts = new Copies(parts, new ShaderMaterial({ side: DoubleSide, uniforms, vertexShader: PART_VERTEX, fragmentShader: PART }))
-    this.solids = new Copies(solids, new MeshBasicMaterial())
+    this.solids = new Copies(solids, new MeshBasicMaterial({ side: DoubleSide }))
     const line = new Mesh(new PlaneGeometry(2, 2), new ShaderMaterial({
       uniforms, vertexShader: AREA_VERTEX, fragmentShader: LINE, transparent: true, depthTest: false, depthWrite: false,
     }))

@@ -81,6 +81,10 @@ function stroll(level: Level): number {
   return bad
 }
 
-for (const [name, level] of Object.entries({ 'una esfera': levels[1], 'un planeta con construcciones': planetoid })) {
+/** El nivel 1 sin agua que electrocute, empezando siempre al pie o en lo alto de la palmera. */
+const { surface, core, stars: [summit] } = levels[0]
+const palm: Level = { surface, core, start: surface.project(summit.clone().setLength(3.3).applyAxisAngle(new Vector3(0, 1, 0), 0.5)).point, goal: summit, stars: [summit] }
+
+for (const [name, level] of Object.entries({ 'una esfera': levels[1], 'un planeta con construcciones': planetoid, 'la palmera': palm })) {
   test(`en ${name} ninguna pata atraviesa una pared`, () => assert.equal(stroll(level), 0))
 }

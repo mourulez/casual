@@ -348,6 +348,7 @@ function update(dt: number) {
   robot.blow.copy(game.blow)
   robot.update(dt, look)
   world.charge(dt, game.plugged ? robot.port : null)
+  world.rustle(dt, game.position.clone().addScaledVector(game.up, BODY_HEIGHT))
   updateBattery()
   updateCount()
 }

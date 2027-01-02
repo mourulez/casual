@@ -39,6 +39,15 @@ function walk(game: Game, to: Vector3, near = 0.02) {
   assert.ok(gap(game, to) <= near || game.phase === 'won', `no llega: ${game.phase}`)
 }
 
+/** Anda en línea recta hacia algo que está en alto. */
+function climb(game: Game, to: Vector3, done: () => boolean) {
+  for (let i = 0; i < 600 && !done(); i++) {
+    game.move(to.clone().sub(game.position), paceOf(game) * DT)
+    game.update(DT)
+  }
+  assert.ok(done(), 'no sube')
+}
+
 /** Vuela hasta algo que puede moverse y aterriza en ello. */
 function fly(game: Game, to: () => Vector3) {
   game.thrust(true)
@@ -198,8 +207,6 @@ function tour(options: Level): Game {
   /** Sitio en tierra junto a la punta de una plataforma. */
   const bank = (raft: Raft) => relief.dry(centerOf(raft).applyAxisAngle(centerOf(raft).cross(Y).normalize(), (RAFT_HALF + 0.35) / sea))
 
-  walk(game, level.stars[0], 0.3)
-  assert.ok(game.taken[0])
   // La de detrás: lleva cerca de la segunda estrella, y se vuelve en ella.
   until(game, resting(far, 'from'))
   const beach = bank(far)
@@ -223,6 +230,8 @@ function tour(options: Level): Game {
   assert.equal(game.phase, 'playing')
   until(game, resting(far, 'from'))
   fly(game, () => beach)
+  // La de la palmera pilla de paso.
+  climb(game, level.stars[0], () => game.taken[0])
   // La que pasea por debajo de la tercera.
   until(game, resting(cruise, 'from'))
   const cape = bank(cruise)

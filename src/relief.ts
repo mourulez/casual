@@ -1,6 +1,7 @@
 import { MathUtils, Vector3 } from 'three'
 import type { Raft } from './raft.ts'
 import type { Surface, SurfacePoint } from './surface.ts'
+import { ROOT, Trunk } from './trunk.ts'
 
 /** Altura de la tierra sobre el agua al acabar la playa; más adentro hay lomas suaves. */
 const BANK = 0.17
@@ -39,6 +40,15 @@ export interface Planet {
   islands: Island[]
   /** Caminos de tierra entre la hierba: cada uno lleva a un muelle, donde atraca una plataforma. */
   paths: Path[]
+  /** Una palmera a la que se sube por el tronco. */
+  palm?: Palm
+}
+
+/** Dónde está y hacia dónde se inclina, como direcciones desde el centro, y lo que mide. */
+export interface Palm {
+  at: Vector3
+  toward: Vector3
+  height: number
 }
 
 export interface Path {
@@ -49,7 +59,7 @@ export interface Path {
 
 /**
  * Lo que se pisa de un planeta con agua. Todo es una altura por cada dirección desde el centro, así que se proyecta en
- * línea recta. El agua también cuenta como suelo: se cae en ella, y las reglas deciden qué pasa.
+ * línea recta, salvo junto al tronco de la palmera. El agua también cuenta como suelo: se cae en ella, y las reglas deciden qué pasa.
  */
 export class Relief implements Surface {
   readonly half: Vector3
@@ -57,6 +67,7 @@ export class Relief implements Surface {
   /** Los caminos, con sus ejes ya calculados: `ahead`, hacia dónde va, y `side`, a un lado. */
   private readonly trails: { from: Vector3; side: Vector3; ahead: Vector3; angle: number }[]
   private readonly spot = new Vector3()
+  readonly trunk?: Trunk
 
   constructor(planet: Planet) {
     this.planet = planet
@@ -65,6 +76,8 @@ export class Relief implements Surface {
       const side = from.clone().cross(to).normalize()
       return { from, side, ahead: side.clone().cross(from), angle: from.angleTo(to) }
     })
+    const { palm } = planet
+    if (palm) this.trunk = new Trunk(palm.at.clone().multiplyScalar(planet.sea + this.top(palm.at)), palm.toward, palm.height)
   }
 
   /** Lo que hay hasta la orilla, medido por el suelo: positivo en tierra y negativo en el agua. `d`: dirección unitaria. */
@@ -149,6 +162,7 @@ export class Relief implements Surface {
     const d = p.lengthSq() < 1e-12 ? new Vector3(0, 1, 0) : p.clone().normalize()
     const radius = this.radiusAt(d)
     const point = d.clone().multiplyScalar(radius)
+    if (this.trunk?.near(p) && Math.min(this.trunk.distance(point), this.trunk.distance(p) - Math.max(0, p.length() - radius)) < ROOT) return this.climbTrunk(p)
     if (radius <= this.planet.sea) return { point, normal: d }
     // Ni la orilla ni el bordillo de la hierba lo inclinan: la pendiente es solo la de las lomas.
     return { point, normal: d.clone().sub(this.slope(d, (at) => this.soil(at))).normalize() }
@@ -156,7 +170,48 @@ export class Relief implements Surface {
 
   distance(p: Vector3): number {
     const length = p.length()
-    return length < 1e-6 ? -this.planet.sea : length - this.radiusAt(p.clone().divideScalar(length))
+    if (length < 1e-6) return -this.planet.sea
+    const ground = length - this.radiusAt(p.clone().divideScalar(length))
+    return this.trunk?.near(p) ? blend(ground, this.trunk.distance(p), ROOT) : ground
+  }
+
+  /** Lo más cercano del tronco, del suelo o de la curva que los une: baja por la pendiente de la distancia hasta llegar. */
+  private climbTrunk(p: Vector3): SurfacePoint {
+    const point = p.clone()
+    const normal = new Vector3()
+    const other = new Vector3()
+    for (let i = 0; i < 30; i++) {
+      const length = point.length()
+      const d = point.clone().divideScalar(length)
+      const ground = length - this.radiusAt(d)
+      const wood = this.trunk!.distance(point, other)
+      const gap = blend(ground, wood, ROOT)
+      // El suelo pesa del todo lejos del tronco, y nada en lo alto.
+      const mix = Math.max(0, 1 - Math.abs(ground - wood) / ROOT) / 2
+      normal.copy(d).sub(this.slope(d, (at) => this.soil(at))).lerp(other, ground < wood ? mix : 1 - mix)
+      if (Math.abs(gap) < 1e-7) break
+      point.addScaledVector(normal, MathUtils.clamp(-gap / Math.max(0.2, normal.lengthSq()), -0.5, 0.5))
+    }
+    return { point, normal: normal.normalize() }
+  }
+
+  /** Lo más alto de la palmera. */
+  get summit(): Vector3 {
+    const top = this.trunk!.axis(1)
+    return this.project(top.addScaledVector(top.clone().normalize(), 1)).point
+  }
+
+  /** Lo que sube el suelo en línea recta al pie del tronco. */
+  mound(d: Vector3, most: number): number {
+    const ground = this.radiusAt(d)
+    if (!this.trunk?.near(d.clone().multiplyScalar(ground))) return 0
+    let high = 0
+    for (let i = 0; i < 40 && high < most; i++) {
+      const gap = this.distance(d.clone().multiplyScalar(ground + high))
+      if (gap > -1e-4) break
+      high -= gap
+    }
+    return Math.min(high, most)
   }
 
   protected radiusAt(d: Vector3): number {
