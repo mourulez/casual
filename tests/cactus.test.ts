@@ -21,7 +21,7 @@ function beside(distance: number, index = 0) {
   return { game, cactus }
 }
 
-/** Anda contra él hasta pincharse. */
+/** Anda contra él hasta golpearse. */
 function bump(game: Game) {
   for (let i = 0; i < 120 && game.hurt === null; i++) {
     game.move(game.cacti[0].position.clone().sub(game.position), 3.3 * DT)
@@ -89,7 +89,7 @@ test('tocarlo quita batería, tira al robot hacia atrás y lo deja un momento si
   assert.equal(game.hurt, null)
 })
 
-test('caerle encima también pincha, y volar por lo alto no', () => {
+test('caerle encima también hace daño, y volar por lo alto no', () => {
   for (const [height, hurts] of [[0.8, true], [2, false]] as const) {
     const { game, cactus } = beside(1.1)
     game.position.copy(cactus.position).addScaledVector(cactus.up, height)
@@ -149,7 +149,7 @@ test('lejos, el molinillo no le hace nada; y la batería no pasa de llena', () =
   run(game, 1.5, () => assert.ok(game.battery <= FULL))
 })
 
-test('si el pinchazo lo deja sin batería, se levanta y entonces se apaga', () => {
+test('si el golpe lo deja sin batería, se levanta y entonces se apaga', () => {
   const { game } = beside(1.1)
   game.battery = 5
   bump(game)

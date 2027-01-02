@@ -16,10 +16,10 @@ const SIT = 0.45
 /** Velocidad media al andar. */
 const PACE = 0.75
 /** Tamaño general; las medidas de sus piezas, en src/garden.ts, están a escala 1. */
-export const CACTUS = 1.25
-/** Lo que pincha: del suelo a la punta y a los lados. */
-const TALL = 0.66 * CACTUS
-const WIDE = 0.17 * CACTUS
+export const CACTUS = 1.1
+/** Lo que hace daño al tocarlo: del suelo a la punta y a los lados. */
+const TALL = 0.73 * CACTUS
+const WIDE = 0.2 * CACTUS
 
 /** Energía que suelta un cactus destruido: un rayo que se recoge al tocarlo. */
 export interface Bolt {
@@ -80,7 +80,7 @@ export class Cactus {
     this.pose()
   }
 
-  /** Lo que hay desde el centro del cuerpo de alguien hasta sus púas: negativo si se pincha. */
+  /** Lo que hay desde el centro del cuerpo de alguien hasta el cactus: negativo si lo toca. */
   gap(body: Vector3): number {
     const away = body.clone().sub(this.position)
     away.addScaledVector(this.up, -MathUtils.clamp(away.dot(this.up), 0, TALL))

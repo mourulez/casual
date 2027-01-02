@@ -45,10 +45,10 @@ export const COST = { time: 0.65, walk: 0.14, jump: 2, thrust: 15.35 }
 /** Lo que devuelve la recarga de emergencia. */
 const EMERGENCY = 20
 
-/** El cuerpo del robot, a la hora de pincharse, y hasta dónde barren sus patas abiertas en el molinillo, desde su centro. */
-const PRICKED = 0.3
+/** El cuerpo del robot, a la hora de tocar un cactus, y hasta dónde barren sus patas abiertas en el molinillo, desde su centro. */
+const TOUCH = 0.3
 const SWEEP = 0.95
-/** Lo que quita pincharse, y lo que devuelve cada rayo de los que suelta un cactus destruido. */
+/** Lo que quita tocar un cactus, y lo que devuelve cada rayo de los que suelta un cactus destruido. */
 export const STING = 12
 export const BOLT = { energy: 3, count: 3, scatter: 0.42, height: 0.28, reach: 0.62, ready: 0.35 }
 
@@ -76,7 +76,7 @@ export class Game {
   readonly cacti: Cactus[]
   /** La energía que han soltado los cactus destruidos. */
   bolts: Bolt[] = []
-  /** Segundos desde que se pinchó; nada si ya se le ha pasado. Al principio está aturdido y luego es invulnerable. */
+  /** Segundos desde que lo golpeó un cactus; nada si ya se le ha pasado. Al principio está aturdido y luego es invulnerable. */
   hurt: number | null = null
   /** Hacia dónde lo ha lanzado el golpe. */
   readonly blow = new Vector3()
@@ -270,7 +270,7 @@ export class Game {
     } else if (this.battery === 0 && !this.flight.airborne && this.flight.spin === null) this.lose('lost')
   }
 
-  /** El golpe lo lleva hacia atrás, pero nunca hasta el agua: bastante tiene con pincharse. */
+  /** El golpe lo lleva hacia atrás, pero nunca hasta el agua: bastante tiene con el golpe. */
   private recoil(dt: number) {
     if (this.hurt === null) return
     const before = hurtSlide(this.hurt)
@@ -285,7 +285,7 @@ export class Game {
     if (this.sea && this.sea.footing(this.position.clone().normalize()) < 0.1) this.position.copy(from)
   }
 
-  /** Un cactus pincha con solo tocarlo, también dormido. El molinillo destruye los que tenga cerca. */
+  /** Un cactus hace daño con solo tocarlo, también dormido. El molinillo destruye los que tenga cerca. */
   private touchCacti() {
     const { spin } = this.flight
     const body = this.position.clone().addScaledVector(this.up, BODY_HEIGHT)
@@ -295,11 +295,11 @@ export class Game {
         // Cuenta lo cerca que está por el suelo: lo que flota al girar no lo aleja.
         const low = this.ground.point.addScaledVector(this.up, BODY_HEIGHT)
         if (spin >= SPIN.leave && cactus.gap(low) < SWEEP) this.shatter(cactus)
-      } else if (this.hurt === null && cactus.gap(body) < PRICKED) this.prick(cactus)
+      } else if (this.hurt === null && cactus.gap(body) < TOUCH) this.strike(cactus)
     }
   }
 
-  private prick(cactus: Cactus) {
+  private strike(cactus: Cactus) {
     this.hurt = 0
     this.plugged = false
     this.blow.copy(this.position).sub(cactus.position).projectOnPlane(this.up)

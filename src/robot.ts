@@ -110,7 +110,7 @@ const FADING = 0.15
 
 /** Tumbado de espaldas, lo que queda el centro del cuerpo por debajo de donde está de pie. */
 const LYING_DROP = 0.07
-/** Color con el que se ilumina al darle el rayo y al pincharse. */
+/** Color con el que se ilumina al darle el rayo y al golpearse. */
 const GLARE = { shock: '#8a6bff', hurt: '#ff3b30' }
 
 const Y = new Vector3(0, 1, 0)
@@ -175,7 +175,7 @@ export class Robot {
   falling = Infinity
   /** Segundos que lleva haciendo el molinillo; nada si no lo hace. */
   spin: number | null = null
-  /** Segundos desde que se pinchó, nada si ya se le ha pasado, y hacia dónde lo lanzó el golpe. */
+  /** Segundos desde que se golpeó, nada si ya se le ha pasado, y hacia dónde lo lanzó el golpe. */
   hurt: number | null = null
   readonly blow = new Vector3()
 
@@ -809,37 +809,46 @@ export function paintMaterial(): MeshStandardMaterial {
 }
 
 /** Las comparten todos los robots. */
-let shapes: Record<keyof typeof meshes, BufferGeometry>
+let shapes: ReturnType<typeof loadShapes>
 
 /** Deshace lo que guarda tools/robot.ts. */
-function loadShapes(): typeof shapes {
+function unpack(name: keyof typeof meshes, scale: [number, number, number]): BufferGeometry {
   const paints = Object.values(PAINT).map(({ color, roughness }) => ({ color: new Color(color), roughness }))
-  const load = (name: keyof typeof meshes, scale: [number, number, number]) => {
-    const { vertices, indices, reach, data } = meshes[name]
-    const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0)).buffer
-    const shape = new BufferGeometry()
-    const position = Float32Array.from(new Int16Array(bytes, 0, vertices * 3), (value) => (value / 32767) * reach)
-    shape.setAttribute('position', new BufferAttribute(position, 3))
-    shape.setAttribute('normal', new BufferAttribute(new Int16Array(bytes, vertices * 6, vertices * 3), 3, true))
-    shape.setIndex(new BufferAttribute(new Uint16Array(bytes, vertices * 12, indices), 1))
-    const rest = vertices * 12 + indices * 2
-    if (name === 'glass') {
-      shape.setAttribute('screen', new BufferAttribute(Float32Array.from(new Int16Array(bytes, rest, vertices * 2), (value) => (value / 32767) * 2), 2))
-      shape.setAttribute('rim', new BufferAttribute(new Int16Array(bytes, rest + vertices * 4, vertices), 1, true))
-    } else {
-      const paint = [...new Uint8Array(bytes, rest, vertices)].map((i) => paints[i])
-      shape.setAttribute('color', new BufferAttribute(Float32Array.from(paint.flatMap(({ color }) => color.toArray())), 3))
-      shape.setAttribute('gloss', new BufferAttribute(Float32Array.from(paint, ({ roughness }) => roughness), 1))
-    }
-    return shape.scale(...scale)
+  const { vertices, indices, reach, data } = meshes[name]
+  const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0)).buffer
+  const shape = new BufferGeometry()
+  const position = Float32Array.from(new Int16Array(bytes, 0, vertices * 3), (value) => (value / 32767) * reach)
+  shape.setAttribute('position', new BufferAttribute(position, 3))
+  shape.setAttribute('normal', new BufferAttribute(new Int16Array(bytes, vertices * 6, vertices * 3), 3, true))
+  shape.setIndex(new BufferAttribute(new Uint16Array(bytes, vertices * 12, indices), 1))
+  const rest = vertices * 12 + indices * 2
+  if (name === 'glass') {
+    shape.setAttribute('screen', new BufferAttribute(Float32Array.from(new Int16Array(bytes, rest, vertices * 2), (value) => (value / 32767) * 2), 2))
+    shape.setAttribute('rim', new BufferAttribute(new Int16Array(bytes, rest + vertices * 4, vertices), 1, true))
+  } else {
+    const paint = [...new Uint8Array(bytes, rest, vertices)].map((i) => paints[i])
+    shape.setAttribute('color', new BufferAttribute(Float32Array.from(paint.flatMap(({ color }) => color.toArray())), 3))
+    shape.setAttribute('gloss', new BufferAttribute(Float32Array.from(paint, ({ roughness }) => roughness), 1))
   }
+  return shape.scale(...scale)
+}
+
+function loadShapes() {
   // El cuerpo se escala entero y los huesos miden 1 de largo.
   return {
-    body: load('body', [1, 1, 1]),
-    glass: load('glass', [1, 1, 1]),
-    thigh: load('thigh', [SIZE, 1, SIZE]),
-    shin: load('shin', [SIZE, 1, SIZE]),
-    knee: load('knee', [SIZE, SIZE, SIZE]),
-    foot: load('foot', [SIZE, SIZE, SIZE]),
+    body: unpack('body', [1, 1, 1]),
+    glass: unpack('glass', [1, 1, 1]),
+    thigh: unpack('thigh', [SIZE, 1, SIZE]),
+    shin: unpack('shin', [SIZE, 1, SIZE]),
+    knee: unpack('knee', [SIZE, SIZE, SIZE]),
+    foot: unpack('foot', [SIZE, SIZE, SIZE]),
   }
 }
+
+/** Cristal y patas para los otros robots de la familia, con las patas más ligeras. */
+export const spareShapes = () => ({
+  glass: unpack('glass', [1, 1, 1]),
+  thigh: unpack('thighLight', [SIZE, 1, SIZE]),
+  shin: unpack('shinLight', [SIZE, 1, SIZE]),
+  foot: unpack('footLight', [SIZE, SIZE, SIZE]),
+})

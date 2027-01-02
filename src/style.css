@@ -174,7 +174,7 @@ body.dark::after { opacity: 0.5; }
 #buy .gold { width: 30px; fill: #fff3b8; stroke: #2b3350; }
 
 #confetti { z-index: 2; pointer-events: none; }
-/* Al pincharse da una sacudida, y al recoger energía, un latido. `scale` y `rotate` no pisan el `translate` que la coloca. */
+/* Al recibir un golpe da una sacudida, y al recoger energía, un latido. `scale` y `rotate` no pisan el `translate` que la coloca. */
 #battery.hit { animation: battery-hit 0.5s; }
 #battery.fed { animation: battery-fed 0.35s; }
 @keyframes battery-hit {

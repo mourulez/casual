@@ -1,35 +1,36 @@
 import {
-  BufferGeometry, CapsuleGeometry, CircleGeometry, Color, ConeGeometry, ExtrudeGeometry, Float32BufferAttribute, Group, InstancedMesh, LatheGeometry,
-  MathUtils, Matrix4, MeshBasicMaterial, MeshStandardMaterial, Object3D, Quaternion, Shape, SphereGeometry, TorusGeometry, Vector2, Vector3,
+  BufferGeometry, CapsuleGeometry, CircleGeometry, Color, CurvePath, DataTexture, DataUtils, EquirectangularReflectionMapping, ExtrudeGeometry, Float32BufferAttribute,
+  Group, HalfFloatType, InstancedMesh, LatheGeometry, LinearFilter, LineCurve3, MathUtils, Matrix4, MeshBasicMaterial, MeshStandardMaterial, Object3D,
+  QuadraticBezierCurve3, Quaternion, RGBAFormat, Shape, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3,
 } from 'three'
-import type { Material } from 'three'
+import type { Curve, Material } from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { CACTUS } from './cactus.ts'
 import type { Bolt, Cactus } from './cactus.ts'
 import { BOLT } from './game.ts'
-import { basis, FOOT_RADIUS, KNEE_RADIUS, paintMaterial, SIZE, solveKnee, stretch } from './robot.ts'
+import { basis, BODY_RADIUS, FOOT_RADIUS, KNEE_RADIUS, paintMaterial, SIZE, solveKnee, spareShapes, stretch } from './robot.ts'
 import { signedDistance } from './surface.ts'
 import type { Surface } from './surface.ts'
 
 const Y = new Vector3(0, 1, 0)
-/** Los mismos acabados que el robot, más el verde, la maceta y la flor. */
+/** Los mismos acabados que el robot, más el metal verde. */
 const PAINT = {
-  green: { color: '#2fb583', roughness: 0.42 },
-  deep: { color: '#1c8463', roughness: 0.5 },
-  spine: { color: '#fff6ea', roughness: 0.35 },
-  pot: { color: '#fff6ea', roughness: 0.35 },
-  coral: { color: '#ff8f70', roughness: 0.4 },
+  green: { color: '#2fae80', roughness: 0.24 },
+  pot: { color: '#fff6ea', roughness: 0.3 },
+  coral: { color: '#ff8f70', roughness: 0.35 },
   dark: { color: '#2b3350', roughness: 0.25 },
-  glass: { color: '#0c1013', roughness: 0.18 },
-  petal: { color: '#ff5f8a', roughness: 0.45 },
-  heart: { color: '#ffd35c', roughness: 0.45 },
+  glass: { color: '#0c1013', roughness: 0.15 },
 }
 const EYES = '#ffb02e'
 
-const POT = { height: 0.2, top: 0.185, bottom: 0.135 }
-const TRUNK = { height: 0.43, radius: 0.135, ribs: 10 }
-/** Las patas se mueven como las del robot, más pequeñas y con piezas más sencillas: hay muchas y se ven de lejos. Lo que levantan la maceta, y dónde quedan la cadera y el pie, desde el eje. */
-const LEGS = { scale: 0.6, lift: 0.12, hip: 0.115, foot: 0.27 }
+const POT = { height: 0.17, top: 0.2, bottom: 0.15 }
+/** El tronco: una columna lisa que acaba en media esfera. `dome` es la altura de su centro. */
+const TRUNK = { radius: 0.15, dome: 0.38 }
+/** Los brazos: de qué lado, altura a la que nacen y lo que suben. */
+const ARMS = { left: { side: -1, at: 0.24, rise: 0.09 }, right: { side: 1, at: 0.13, rise: 0.17 } }
+const ARM = { radius: 0.047, joint: TRUNK.radius * 0.95 }
+/** Las patas se mueven como las del robot, más pequeñas. Lo que levantan la maceta, y dónde quedan la cadera y el pie, desde el eje. */
+const LEGS = { scale: 0.72, lift: 0.17, hip: 0.13, foot: 0.32 }
 /** Lo que avanza con cada ciclo de pasos y lo que levanta el pie. */
 const STRIDE = { length: 0.44, lift: 0.06 }
 const SIDES = [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([x, z]) => new Vector3(x, 0, z).normalize())
@@ -41,7 +42,7 @@ const GATHER = 0.3
 /** Altura sobre los pies del robot a la que acaba. */
 const CHEST = 0.5
 
-type Kind = 'pot' | 'trunk' | 'arm' | 'flower' | 'eye' | 'foot' | 'knee' | 'thigh' | 'shin' | 'shade'
+type Kind = 'pot' | 'trunk' | 'glass' | 'left' | 'right' | 'eye' | 'foot' | 'knee' | 'thigh' | 'shin' | 'shade'
 
 /** Los cactus robot y la energía que sueltan. Cada tipo de pieza se dibuja de una vez, por muchos cactus que haya. */
 export class Garden {
@@ -63,16 +64,21 @@ export class Garden {
       this.object.add(mesh)
       return mesh
     }
+    // Lo metálico refleja un estudio dibujado a mano: no hace falta ninguna foto.
+    const metal = paintMaterial()
+    Object.assign(metal, { metalness: 0.75, envMap: (reflection ??= studio()), envMapIntensity: 0.9 })
+    const { glass, thigh, shin, foot } = spareShapes()
     this.parts = {
       pot: many(potShape(), paint),
-      trunk: many(trunkShape(), paint),
-      arm: many(armShape(), paint, 2),
-      flower: many(flowerShape(), paint),
-      eye: many(new CapsuleGeometry(0.017, 0.03, 4, 10).scale(1, 1, 0.45), new MeshBasicMaterial({ color: EYES }), 2),
-      foot: many(footShape(), paint, 4),
-      knee: many(painted(new SphereGeometry(KNEE_RADIUS * SIZE, 14, 10), 'dark'), paint, 4),
-      thigh: many(boneShape(0.034, 0.066), paint, 4),
-      shin: many(boneShape(0.064, 0.05), paint, 4),
+      trunk: many(trunkShape(), metal),
+      glass: many(glassShape(glass), metal),
+      left: many(armShape(ARMS.left), metal),
+      right: many(armShape(ARMS.right), metal),
+      eye: many(new CapsuleGeometry(0.0145, 0.023, 4, 10).scale(1, 1, 0.3), new MeshBasicMaterial({ color: EYES }), 2),
+      foot: many(foot, paint, 4),
+      knee: many(painted(new SphereGeometry(KNEE_RADIUS * SIZE, 16, 12), 'dark'), paint, 4),
+      thigh: many(thigh, paint, 4),
+      shin: many(shin, paint, 4),
       shade: many(shadeShape(), new MeshBasicMaterial({
         vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -400,
       })),
@@ -100,7 +106,7 @@ export class Garden {
     if (broken !== null && broken > BREAK.time) return
     const moving = Math.min(1, speed * 2)
     const phase = (walked / CACTUS / STRIDE.length) * Math.PI * 2
-    // El tronco es algo blando: se queda atrás al arrancar y se mece con cada paso.
+    // El tronco cabecea en la maceta: se queda atrás al arrancar y se mece con cada paso.
     const bend = this.bend[index]
     const push = (speed * 0.1 - bend.lean) * 90
     bend.speed = (bend.speed + push * dt) * Math.exp(-7 * dt)
@@ -112,41 +118,37 @@ export class Garden {
     const sway = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), Math.sin(phase) * 0.07 * moving + Math.sin(this.time * 60) * 0.05 * stir)
     const lift = LEGS.lift * out + Math.abs(Math.sin(phase)) * 0.02 * moving
     const body = ground.clone().multiply(new Matrix4().compose(new Vector3(0, lift, 0), sway, new Vector3(1, 1, 1)))
-    // Dormido respira; al despertarse se estira.
-    const breath = Math.sin(this.time * 1.8 + index * 2) * 0.012 * (1 - awake) + 0.07 * stir
+    // Al despertarse se asoma de la maceta.
     const trunk = body.clone().multiply(new Matrix4().compose(
-      new Vector3(0, POT.height - 0.015, 0),
+      new Vector3(0, POT.height - 0.005 + 0.03 * stir, 0),
       new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -bend.lean),
-      new Vector3(1 - breath * 0.5, 1 + breath, 1 - breath * 0.5),
+      new Vector3(1, 1, 1),
     ))
+    const face = trunk.clone().multiply(FACE)
 
-    const pieces: [Kind, Matrix4][] = [['pot', body], ['trunk', trunk]]
-    for (const side of [1, -1]) {
+    const pieces: [Kind, Matrix4][] = [['pot', body], ['trunk', trunk], ['glass', face]]
+    for (const [kind, { side, at }] of Object.entries(ARMS) as ['left' | 'right', { side: number; at: number }][]) {
       // Los brazos caen un poco al dormir, y al andar suben y bajan como si remara.
-      const swing = -0.22 * (1 - awake) + Math.sin(phase + (side > 0 ? 0 : Math.PI)) * 0.2 * moving
-      pieces.push(['arm', trunk.clone().multiply(new Matrix4().compose(
-        new Vector3(side * (TRUNK.radius - 0.02), side > 0 ? 0.15 : 0.2, 0),
-        new Quaternion().setFromAxisAngle(Y, side > 0 ? 0 : Math.PI).multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), swing)),
-        new Vector3().setScalar(side > 0 ? 1 : 0.85),
+      const swing = -0.16 * (1 - awake) + Math.sin(phase + (side > 0 ? 0 : Math.PI)) * 0.2 * moving
+      pieces.push([kind, trunk.clone().multiply(new Matrix4().compose(
+        new Vector3(side * ARM.joint, at, 0), new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), side * swing), new Vector3(1, 1, 1),
       ))])
     }
-    pieces.push(['flower', trunk.clone().multiply(new Matrix4().compose(
-      new Vector3(0, TRUNK.height - 0.006, 0),
-      new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), 0.25 - bend.lean * 2.5),
-      new Vector3().setScalar(0.85 + 0.15 * awake),
-    ))])
     // Los ojos solo se encienden despierto.
     if (awake > 0.02 && broken === null) {
       for (const side of [1, -1]) {
-        this.put('eye', trunk.clone().multiply(VISOR).multiply(new Matrix4().compose(
-          new Vector3(side * 0.045, 0, 0.043),
-          new Quaternion().setFromAxisAngle(Y, side * 0.3).multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), side * 0.28)),
-          new Vector3(1, awake * this.blink(index), 1),
-        )))
+        const out = new Vector3(side * 0.34, -0.03, 0.94).normalize()
+        const turn = new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), out)
+          .multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), side * 0.32))
+        this.put('eye', face.clone().multiply(new Matrix4().compose(out.multiplyScalar(TRUNK.radius * 1.085), turn, new Vector3(1, awake * this.blink(index), 1))))
       }
     }
     if (out > 0.01) pieces.push(...this.legs(cactus, ground, lift, phase, moving))
-    for (const [i, [kind, matrix]] of pieces.entries()) this.put(kind, broken === null ? matrix : this.fling(matrix, cactus, broken, i))
+    for (const [i, [kind, matrix]] of pieces.entries()) {
+      // El cristal no se suelta del tronco.
+      const flung = () => (kind === 'glass' ? this.fling(trunk, cactus, broken!, 1).multiply(FACE) : this.fling(matrix, cactus, broken!, i))
+      this.put(kind, broken === null ? matrix : flung())
+    }
 
     const fade = broken === null ? 1 : Math.max(0, 1 - broken * 4)
     if (fade > 0) this.put('shade', ground.clone().multiply(new Matrix4().makeScale(fade + 0.25 * out, 1, fade + 0.25 * out)))
@@ -242,114 +244,76 @@ const lathe = (profile: [number, number][]) => new LatheGeometry(profile.map(([x
 function potShape(): BufferGeometry {
   const { height, top, bottom } = POT
   return mergeGeometries([
-    painted(lathe([[0, 0.004], [bottom - 0.03, 0.004], [bottom - 0.008, 0.01], [bottom, 0.03], [top - 0.018, height - 0.05]]), 'pot'),
-    painted(new TorusGeometry(top - 0.02, 0.026, 10, 32).rotateX(Math.PI / 2).translate(0, height - 0.03, 0), 'coral'),
-    painted(lathe([[top - 0.02, height - 0.012], [0, height - 0.008]]), 'dark'),
+    painted(lathe([[0, 0], [bottom - 0.02, 0], [bottom, 0.008], [bottom + 0.012, 0.03], [top, height - 0.02]]), 'pot'),
+    painted(new TorusGeometry(top, 0.03, 12, 40).rotateX(Math.PI / 2).translate(0, height - 0.005, 0), 'coral'),
+    painted(lathe([[top, height], [0, height + 0.002]]), 'dark'),
   ])
 }
 
-/** Radio del tronco a cada altura: un barril de punta redonda, algo más gordo por el medio. */
-function trunkRadius(y: number): number {
-  const t = y / TRUNK.height
-  const dome = Math.sqrt(Math.max(0, 1 - MathUtils.clamp((t - 0.66) / 0.34, 0, 1) ** 2.4))
-  return TRUNK.radius * (0.84 + 0.16 * Math.sin(Math.min(1, t * 1.35) * Math.PI * 0.62)) * dome
-}
+/** Dónde va la cara en el tronco. Mira un poco hacia arriba, para que se vea desde la cámara. */
+const FACE = new Matrix4().makeRotationX(-0.45).setPosition(0, TRUNK.dome, 0)
 
-/** Dónde va el cristal de los ojos. Mira un poco hacia arriba, para que se vea desde la cámara. */
-const VISOR = new Matrix4().compose(new Vector3(0, 0.3, 0.115), new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), -0.5), new Vector3(1, 1, 1))
-const VISOR_Y = 0.3
-
+/** Tronco de una sola pieza, algo más estrecho por abajo. */
 function trunkShape(): BufferGeometry {
-  const [ROWS, COLUMNS] = [18, TRUNK.ribs * 6]
-  const points: number[] = []
-  const colors: number[] = []
-  const index: number[] = []
-  const [green, deep] = [new Color(PAINT.green.color), new Color(PAINT.deep.color)]
-  const rib = (turn: number) => Math.abs(Math.cos((turn * TRUNK.ribs) / 2)) ** 0.8
-  for (let j = 0; j <= ROWS; j++) {
-    const y = TRUNK.height * Math.sin((j / ROWS) * Math.PI * 0.5)
-    for (let i = 0; i < COLUMNS; i++) {
-      const turn = (i / COLUMNS) * Math.PI * 2
-      const r = trunkRadius(y) * (0.87 + 0.13 * rib(turn))
-      points.push(Math.sin(turn) * r, y, Math.cos(turn) * r)
-      colors.push(...deep.clone().lerp(green, MathUtils.smoothstep(rib(turn), 0.1, 0.7)).toArray())
-      if (j === ROWS) continue
-      const [a, b] = [j * COLUMNS + i, j * COLUMNS + ((i + 1) % COLUMNS)]
-      index.push(a, b, a + COLUMNS, b, b + COLUMNS, a + COLUMNS)
+  const { radius, dome } = TRUNK
+  const profile: [number, number][] = [[0, -0.03], [radius * 0.86, -0.03], [radius * 0.86, 0]]
+  for (let i = 1; i <= 8; i++) profile.push([radius * (0.86 + 0.14 * Math.sin(((i / 8) * Math.PI) / 2)), (dome * i) / 8])
+  for (let i = 1; i <= 12; i++) profile.push([radius * Math.cos(((i / 12) * Math.PI) / 2), dome + radius * Math.sin(((i / 12) * Math.PI) / 2)])
+  return painted(lathe(profile), 'green')
+}
+
+/** El mismo cristal que el protagonista, a la medida del tronco. */
+function glassShape(glass: BufferGeometry): BufferGeometry {
+  for (const name of ['screen', 'rim']) glass.deleteAttribute(name)
+  return painted(glass.scale(...new Vector3().setScalar((TRUNK.radius / BODY_RADIUS) * 1.012).toArray()), 'glass')
+}
+
+/** Brazo en codo, liso y de una pieza, con la rótula oscura en el origen. */
+function armShape({ side, rise }: { side: number; rise: number }): BufferGeometry {
+  const { radius, joint } = ARM
+  const elbow = TRUNK.radius + radius * 1.5 - joint
+  const bend = radius * 1.35
+  const path = new CurvePath<Vector3>()
+  path.add(new LineCurve3(new Vector3(side * 0.03, 0, 0), new Vector3(side * elbow, 0, 0)))
+  path.add(new QuadraticBezierCurve3(new Vector3(side * elbow, 0, 0), new Vector3(side * (elbow + bend), 0, 0), new Vector3(side * (elbow + bend), bend, 0)))
+  path.add(new LineCurve3(new Vector3(side * (elbow + bend), bend, 0), new Vector3(side * (elbow + bend), bend + rise, 0)))
+  // TubeGeometry solo usa lo que tiene cualquier curva.
+  const tube = new TubeGeometry(path as unknown as Curve<Vector3>, 22, radius, 20)
+  const ball = () => new SphereGeometry(radius, 20, 14)
+  return mergeGeometries([
+    painted(ball(), 'dark'),
+    painted(tube, 'green'),
+    painted(ball().scale(0.55, 1, 1).translate(side * 0.03, 0, 0), 'green'),
+    painted(ball().translate(side * (elbow + bend), bend + rise, 0), 'green'),
+  ])
+}
+
+/** Se dibuja una sola vez, al entrar en el primer nivel con cactus. */
+let reflection: DataTexture | undefined
+
+/** Lo que brillan los focos, respecto al blanco. */
+const LAMP = 4
+
+/** Lo que refleja el metal: cielo claro, suelo cálido y unos focos alargados, que son los que dibujan los brillos. */
+function studio(): DataTexture {
+  const [width, height] = [128, 64]
+  const data = new Uint16Array(width * height * 4)
+  const low = new Color('#8a7f8c')
+  const high = new Color('#dfeaf2')
+  for (let j = 0; j < height; j++) {
+    for (let i = 0; i < width; i++) {
+      const [x, y] = [(i + 0.5) / width, (j + 0.5) / height]
+      const color = low.clone().lerp(high, MathUtils.smoothstep(y, 0.35, 0.8)).multiplyScalar(0.62)
+      for (const [at, wide] of [[0.12, 0.03], [0.37, 0.018], [0.62, 0.035], [0.86, 0.018]]) {
+        const lamp = (1 - MathUtils.smoothstep(Math.abs(x - at), wide * 0.7, wide)) * MathUtils.smoothstep(y, 0.5, 0.55) * (1 - MathUtils.smoothstep(y, 0.82, 0.87))
+        color.lerp(new Color(LAMP, LAMP, LAMP), lamp)
+      }
+      data.set([...color.toArray(), 1].map(DataUtils.toHalfFloat), (j * width + i) * 4)
     }
   }
-  const trunk = new BufferGeometry()
-  trunk.setAttribute('position', new Float32BufferAttribute(points, 3))
-  trunk.setIndex(index)
-  trunk.computeVertexNormals()
-  painted(trunk, 'green').setAttribute('color', new Float32BufferAttribute(colors, 3))
-
-  const spines: BufferGeometry[] = []
-  for (let i = 0; i < TRUNK.ribs; i++) {
-    const turn = (i / TRUNK.ribs) * Math.PI * 2
-    for (let k = 0; k < 4; k++) {
-      const y = 0.07 + k * 0.09 + (i % 2) * 0.045
-      // Delante va el cristal.
-      if (Math.cos(turn) > 0.7 && Math.abs(y - VISOR_Y) < 0.09) continue
-      const out = new Vector3(Math.sin(turn), 0.25, Math.cos(turn)).normalize()
-      spines.push(spine(new Vector3(Math.sin(turn), 0, Math.cos(turn)).multiplyScalar(trunkRadius(y)).setY(y), out))
-    }
-  }
-  const visor = new SphereGeometry(1, 24, 12).scale(0.1, 0.064, 0.05).applyMatrix4(VISOR)
-  const frame = new SphereGeometry(1, 24, 12).scale(0.111, 0.075, 0.042).translate(0, 0, -0.004).applyMatrix4(VISOR)
-  return mergeGeometries([
-    trunk, painted(frame, 'spine'), painted(visor, 'glass'), ...spines,
-    // La base, que se ve al arrancarlo de la maceta.
-    painted(new CircleGeometry(TRUNK.radius * 0.84, 40).rotateX(Math.PI / 2), 'dark'),
-  ])
-}
-
-/** Púa corta, de punta redonda: pincha, pero no da miedo. */
-function spine(at: Vector3, out: Vector3): BufferGeometry {
-  const shape = mergeGeometries([new ConeGeometry(0.012, 0.042, 7).translate(0, 0.016, 0), new SphereGeometry(0.003, 5, 3).translate(0, 0.0335, 0)])
-  return painted(shape.applyQuaternion(new Quaternion().setFromUnitVectors(Y, out)).translate(at.x, at.y, at.z), 'spine')
-}
-
-/** Brazo en codo hacia +x, que nace de una junta como las del robot. */
-function armShape(): BufferGeometry {
-  const radius = 0.046
-  const green = (shape: BufferGeometry) => painted(shape, 'green')
-  return mergeGeometries([
-    painted(new SphereGeometry(0.04, 12, 8).translate(0.012, 0, 0), 'dark'),
-    green(new CapsuleGeometry(radius, 0.05, 5, 14).rotateZ(Math.PI / 2).translate(0.067, 0, 0)),
-    green(new CapsuleGeometry(radius, 0.1, 5, 14).translate(0.092, 0.05, 0)),
-    ...[[0.137, 0.02, 1, 0], [0.137, 0.085, 1, 0], [0.092, 0.05, 0, 1], [0.092, 0.05, 0, -1], [0.092, 0.145, 0, 0]].map(([x, y, side, front]) =>
-      spine(new Vector3(x, y, front * radius), new Vector3(side, side || front ? 0.25 : 1, front).normalize())),
-  ])
-}
-
-/** Hueso de largo 1, centrado, como los del robot: `stretch` lo estira. Radios arriba y abajo. */
-function boneShape(from: number, to: number): BufferGeometry {
-  const shape = new LatheGeometry([[0, -0.5], [from * 0.8, -0.49], [from, -0.42], [to, 0.36], [to * 0.8, 0.46], [0, 0.48]].map(([x, y]) => new Vector2(x, y)), 14)
-  return painted(shape, 'pot')
-}
-
-/** Pezuña de media esfera con la suela de color, y la bola del tobillo. */
-function footShape(): BufferGeometry {
-  const radius = FOOT_RADIUS * SIZE
-  const half = [1, 0.96, 0.82, 0.6, 0.35].map((x, i): [number, number] => [radius * x, radius * (0.26 + [0, 0.24, 0.48, 0.66, 0.76][i])])
-  const turned = (profile: [number, number][]) => new LatheGeometry(profile.map(([x, y]) => new Vector2(x, y)), 20)
-  return mergeGeometries([
-    painted(turned([[0, 0], [radius * 0.94, 0], [radius, radius * 0.06], [radius, radius * 0.24]]), 'coral'),
-    painted(turned(half), 'pot'),
-    painted(new SphereGeometry(0.046, 14, 10).translate(0, radius * 0.85, 0), 'dark'),
-  ])
-}
-
-/** La flor de la cabeza, que hace de antena. */
-function flowerShape(): BufferGeometry {
-  const petals = Array.from({ length: 5 }, (_, i) =>
-    painted(new SphereGeometry(1, 10, 6).scale(0.03, 0.013, 0.036).rotateX(-0.35).translate(0, 0.045, 0.036).rotateY((i / 5) * Math.PI * 2), 'petal'))
-  return mergeGeometries([
-    painted(new CapsuleGeometry(0.011, 0.03, 3, 8).translate(0, 0.018, 0), 'dark'),
-    ...petals,
-    painted(new SphereGeometry(0.021, 10, 7).translate(0, 0.05, 0), 'heart'),
-  ])
+  const texture = new DataTexture(data, width, height, RGBAFormat, HalfFloatType)
+  Object.assign(texture, { mapping: EquirectangularReflectionMapping, magFilter: LinearFilter, minFilter: LinearFilter, needsUpdate: true })
+  return texture
 }
 
 /** El rayo de la batería, en bulto. Va casi tumbado: así, desde arriba, se ve siempre qué es aunque gire. */
