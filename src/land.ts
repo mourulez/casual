@@ -121,18 +121,22 @@ function soilMaterial(shade: Shade, sea: number, time: { value: number }): MeshS
         vec3 green = mix(vec3(0.17, 0.42, 0.1), vec3(0.3, 0.58, 0.16), clamp(0.5 * broad + 0.5 * leaf.y, 0.0, 1.0));
         // Entre las hojas hay sombra, y a las de arriba les da la luz.
         green *= 0.62 + 0.62 * leaf.x;
-        // El camino se pierde en la arena.
-        float beach = 1.0 - smoothstep(0.62, 0.86, vShore + (fine - 0.4) * 0.3 + (broad - 0.5) * 0.2);
-        vec3 bare = mix(soil, sand, beach);
+        // La arena entra en el camino en lenguas, y su borde son granos sueltos: primero unos pocos, luego todo.
+        float tongue = vShore + 0.13 * sin(dot(vOwn, vec3(2.9, -2.3, 3.4))) + 0.06 * sin(dot(vOwn, vec3(-6.1, 5.3, 4.7))) + (broad - 0.5) * 0.25;
+        float drift = tongue + (fine - 0.4) * 0.5;
+        float soft = max(fwidth(drift), 0.012);
+        float beach = smoothstep(0.78 + soft, 0.78 - soft, drift);
+        // La tierra se aclara al acercarse y la arena se tuesta un poco: los tonos se encuentran a mitad.
+        float near = smoothstep(0.5, 0.0, abs(tongue - 0.74));
+        vec3 bare = mix(mix(soil, sand, 0.42 * near), mix(sand, soil, 0.22 * near), beach);
         // La sombra estrecha que dejan las hojas en la tierra.
         float under = smoothstep(-0.05, -0.005, field) * smoothstep(-0.075, -0.035, vGrass);
         bare *= mix(vec3(1.0), vec3(0.5, 0.42, 0.4), under);
         vec3 land = mix(bare, green, grassy);
 
-        // La última ola sube por la arena y la deja mojada.
+        // La última ola sube por la arena.
         float curl = 0.022 * sin(dot(vOwn, vec3(8.0, 5.0, -7.0))) + 0.012 * sin(dot(vOwn, vec3(-17.0, 12.0, 15.0)));
         float lap = 0.13 + 0.075 * sin(time * 0.9 + broad * 5.0) + curl;
-        land *= mix(vec3(1.0), vec3(0.76, 0.7, 0.64), 1.0 - smoothstep(0.235, 0.265, vShore - curl + (fine - 0.5) * 0.04));
         land = mix(land, vec3(0.42, 0.84, 0.8), 0.5 * step(vShore, lap));
         // Su espuma: una franja blanca que se ensancha y se estrecha.
         float lace = 0.05 + 0.022 * sin(dot(vOwn, vec3(9.0, -11.0, 10.0)) + time * 0.5) + 0.014 * sin(dot(vOwn, vec3(-16.0, 13.0, 12.0)));

@@ -180,8 +180,8 @@ const FRAGMENT = /* glsl */ `
     float crooked = 0.05 * sin(dot(vPlace, vec3(5.0, 3.0, 6.0))) + 0.02 * sin(dot(vPlace, vec3(-13.0, 9.0, 11.0)));
     float way = (land + crooked) * 2.6 + time * 0.16;
     float roll = fract(way);
-    // Cada una engorda al acercarse, y acaba en punta donde se rompe.
-    float thick = 0.17 * smoothstep(1.0, 0.1, land) * smoothstep(-0.55, 0.5, sin(dot(vPlace, vec3(4.0, -3.0, 4.6)) + floor(way) * 2.4));
+    // Cada una es una línea seguida a lo largo de la costa, que engorda al acercarse.
+    float thick = 0.15 * smoothstep(0.95, 0.15, land) * (0.72 + 0.28 * sin(dot(vPlace, vec3(4.0, -3.0, 4.6)) + floor(way) * 2.4));
     float edge = max(fwidth(way), 0.01);
     float foam = thick > 0.01 ? smoothstep(0.5 * thick + edge, 0.5 * thick, abs(roll - 0.8)) * 0.9 * smoothstep(0.01, 0.04, thick) : 0.0;
     foam = max(foam, 0.7 * (1.0 - smoothstep(0.012, 0.035, rafts)));
