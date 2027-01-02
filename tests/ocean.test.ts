@@ -9,6 +9,7 @@ import { groundGeometry } from '../src/land.ts'
 import { levels } from '../src/level.ts'
 import type { Level } from '../src/level.ts'
 import { Raft, RAFT_HALF } from '../src/raft.ts'
+import { Afloat, WADE } from '../src/relief.ts'
 import { BODY_HEIGHT, Robot } from '../src/robot.ts'
 import { DT, paceOf, run } from './play.ts'
 
@@ -121,7 +122,7 @@ test('tocar el agua electrocuta, andando o cayendo, y al reintentar todo vuelve 
   run(game, 1)
   for (let i = 0; i < 400 && game.phase === 'playing'; i++) step(game, toward(150, 90))
   assert.equal(game.phase, 'shocked')
-  assert.ok(Math.abs(shoreAt(game.position)) < 0.3 && Math.abs(game.position.length() - sea) < 0.01)
+  assert.ok(shoreAt(game.position) < -WADE && shoreAt(game.position) > -WADE - 0.15 && Math.abs(game.position.length() - sea) < 0.12)
   const places = game.rafts.map(({ place }) => place.clone())
   game.reset()
   assert.equal(game.phase, 'playing')
@@ -134,6 +135,31 @@ test('tocar el agua electrocuta, andando o cayendo, y al reintentar todo vuelve 
   assert.equal(game.phase, 'playing')
   run(game, 2)
   assert.equal(game.phase, 'shocked')
+})
+
+test('se puede rozar la orilla por toda la costa sin electrocutarse, con las patas en el fondo', () => {
+  const game = new Game({ ...level, cacti: [], rafts: [] })
+  for (let heading = 0; heading < 360; heading += 5) {
+    // Hasta donde moja, por ese rumbo.
+    let down = 50
+    while (shoreAt(toward(down, heading)) > -WADE + 0.08) down += 0.2
+    game.position.copy(game.surface.project(toward(down, heading)).point)
+    game.battery = 100
+    run(game, 0.2)
+    assert.equal(game.phase, 'playing')
+    const deep = sea - game.position.length()
+    assert.ok(deep > 0.02 && deep < 0.12, `hondura ${deep}`)
+  }
+})
+
+test('la playa es ancha y el fondo baja despacio', () => {
+  for (let heading = 0; heading < 360; heading += 10) {
+    let down = 50
+    while (shoreAt(toward(down, heading)) > 0) down += 0.1
+    const d = toward(down, heading).normalize()
+    assert.ok(relief.beach(d) > 0.5)
+    for (let off = 0; off < 2; off += 0.05) assert.ok(relief.depth(d, -off - 0.05) - relief.depth(d, -off) < 0.02)
+  }
 })
 
 test('la playa sube sin escalones, y a una plataforma arrimada se sube sin dar un salto', () => {
@@ -276,7 +302,7 @@ test('los caminos llevan al muelle de cada plataforma, y en medio hay hierba', (
     assert.ok(shoreAt(beside) > 0 && relief.grass(beside) < 0, 'no hay muelle')
   }
   assert.ok(relief.grass(level.start.clone().normalize()) < 0)
-  for (const heading of [60, 110, 240, 347]) assert.ok(relief.grass(toward(55, heading).normalize()) > 0.2)
+  for (const heading of [60, 110, 240, 347]) assert.ok(relief.grass(toward(50, heading).normalize()) > 0.2)
 })
 
 test('por los caminos cabe el robot, y la hierba queda un poco más alta', () => {
@@ -340,7 +366,7 @@ for (const index of [0, 2, 3]) test(`se sube andando, sin volar, a la plataforma
   assert.ok(gap(game, centerOf(out)) < 0.2)
 })
 
-test('andando por la orilla o en una plataforma, el robot no mete los pies en el agua', () => {
+test('andando por la orilla o en una plataforma, el robot no mete los pies en lo hondo', () => {
   const feet = (robot: Robot) => (robot as unknown as { legs: { foot: Object3D }[] }).legs.map(({ foot }) => foot.position)
   let wet = 0
   let frames = 0
@@ -357,16 +383,16 @@ test('andando por la orilla o en una plataforma, el robot no mete los pies en el
       assert.equal(game.phase, 'playing')
       const { surface } = game
       frames++
-      if (feet(robot).some((at) => at.length() < sea + 0.03 && surface.project(at).point.length() < sea + 0.003)) wet++
+      if (feet(robot).some((at) => at.length() < sea + 0.03 && (surface as Afloat).footing(at.clone().normalize()) < 0.02)) wet++
     }
   }
   const game = new Game(level)
-  game.position.copy(relief.dry(toward(76, 0)))
+  game.position.copy(relief.dry(toward(74, 0)))
   // Da la vuelta entera a la costa, pegado al borde.
   const robot = new Robot({ ...level, surface: game.surface })
   follow(game, robot, () => {
     const ahead = Y.clone().cross(game.position).normalize()
-    const inland = (0.05 - shoreAt(game.position)) * 6
+    const inland = (-0.3 - shoreAt(game.position)) * 6
     game.move(ahead.addScaledVector(Y.clone().projectOnPlane(game.up).normalize(), inland), PAD_SPEED.walking * 0.6 * DT)
   }, 900)
   const rider = aboard(3)

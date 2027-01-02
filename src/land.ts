@@ -14,8 +14,6 @@ import { dirt, leaves, texture, TILE } from './texture.ts'
 const Y = new Vector3(0, 1, 0)
 /** Cuadros por lado de cada una de las seis caras de la malla del planeta. */
 const GROUND_GRID = 66
-/** Hondura del fondo del mar. */
-export const DEPTH = 0.5
 /** Ancho del canto redondo de las plataformas. */
 const ROUND = 0.11
 /** Lo que se hunde una plataforma, y cuadros de su malla: del centro al borde y alrededor. */
@@ -106,7 +104,7 @@ function soilMaterial(shade: Shade, sea: number, time: { value: number }): MeshS
         vec2 stone = vec2(0.35, 0.0);
         vec3 along = dFdx(vOwn);
         vec3 across = dFdy(vOwn);
-        if (high > -0.14) {
+        if (high > -0.24) {
           if (vGrass > -0.12) leaf = wrapped(leaves, along, across, leafSlope);
           if (vGrass < 0.12) stone = wrapped(dirt, along, across, dirtSlope);
         }
@@ -124,7 +122,7 @@ function soilMaterial(shade: Shade, sea: number, time: { value: number }): MeshS
         // Entre las hojas hay sombra, y a las de arriba les da la luz.
         green *= 0.62 + 0.62 * leaf.x;
         // El camino se pierde en la arena.
-        float beach = 1.0 - smoothstep(0.2, 0.5, vShore + (fine - 0.4) * 0.2);
+        float beach = 1.0 - smoothstep(0.62, 0.86, vShore + (fine - 0.4) * 0.3 + (broad - 0.5) * 0.2);
         vec3 bare = mix(soil, sand, beach);
         // La sombra estrecha que dejan las hojas en la tierra.
         float under = smoothstep(-0.05, -0.005, field) * smoothstep(-0.075, -0.035, vGrass);
@@ -132,14 +130,19 @@ function soilMaterial(shade: Shade, sea: number, time: { value: number }): MeshS
         vec3 land = mix(bare, green, grassy);
 
         // La última ola sube por la arena y la deja mojada.
-        float lap = 0.055 + 0.045 * sin(time * 0.9 + broad * 7.0) + (fine - 0.5) * 0.03;
-        land *= mix(vec3(1.0), vec3(0.72, 0.66, 0.6), 1.0 - smoothstep(0.1, 0.19, vShore + (fine - 0.5) * 0.04));
-        land = mix(land, vec3(0.36, 0.78, 0.74), 0.45 * (1.0 - smoothstep(lap - 0.02, lap, vShore)));
-        land = mix(land, vec3(0.95, 1.0, 1.0), 0.85 * (1.0 - smoothstep(0.006, 0.022, abs(vShore - lap))));
+        float curl = 0.022 * sin(dot(vOwn, vec3(8.0, 5.0, -7.0))) + 0.012 * sin(dot(vOwn, vec3(-17.0, 12.0, 15.0)));
+        float lap = 0.13 + 0.075 * sin(time * 0.9 + broad * 5.0) + curl;
+        land *= mix(vec3(1.0), vec3(0.76, 0.7, 0.64), 1.0 - smoothstep(0.235, 0.265, vShore - curl + (fine - 0.5) * 0.04));
+        land = mix(land, vec3(0.42, 0.84, 0.8), 0.5 * step(vShore, lap));
+        // Su espuma: una franja blanca que se ensancha y se estrecha.
+        float lace = 0.05 + 0.022 * sin(dot(vOwn, vec3(9.0, -11.0, 10.0)) + time * 0.5) + 0.014 * sin(dot(vOwn, vec3(-16.0, 13.0, 12.0)));
+        float blur = max(fwidth(vShore), 0.003);
+        float foam = smoothstep(lap + blur, lap - blur, vShore) * smoothstep(-blur, blur, vShore - lap + lace);
+        land = mix(land, vec3(0.97, 1.0, 1.0), foam);
 
         // El fondo empieza siendo arena y se pierde en el azul.
-        vec3 bed = mix(sand * vec3(0.62, 0.86, 0.8), vec3(0.06, 0.4, 0.46), smoothstep(-0.01, -0.13, high));
-        bed = mix(bed, vec3(0.01, 0.13, 0.28), smoothstep(-0.1, -0.42, high));
+        vec3 bed = mix(sand * vec3(0.66, 1.02, 1.08), vec3(0.07, 0.5, 0.55), smoothstep(0.0, -0.24, high));
+        bed = mix(bed, vec3(0.01, 0.13, 0.28), smoothstep(-0.2, -0.46, high));
         float emerged = smoothstep(-0.012, 0.0, high);
         diffuseColor.rgb = mix(bed, land, emerged);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -192,7 +195,7 @@ const WRAPPED = /* glsl */ `
 /** Altura sobre el agua de lo que se ve: bajo ella, la playa sigue bajando poco a poco hasta el fondo. */
 function drawnHeight(relief: Relief, d: Vector3): number {
   const shore = relief.shore(d)
-  return shore >= 0 ? relief.top(d, shore) + relief.mound(d, SKIRT) : -DEPTH * (1 - Math.exp(0.4 * shore - 1.5 * shore * shore))
+  return shore >= 0 ? relief.top(d, shore) + relief.mound(d, SKIRT) : -relief.depth(d, shore)
 }
 
 /** Una esfera hecha con un cubo hinchado: triángulos parecidos en todas partes, sin polos. Solo direcciones e índices. */
