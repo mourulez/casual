@@ -7,8 +7,9 @@ import { School } from '../src/fish.ts'
 import { Game } from '../src/game.ts'
 import { groundGeometry } from '../src/land.ts'
 import { levels } from '../src/level.ts'
+import type { Level } from '../src/level.ts'
 import { Raft, RAFT_HALF } from '../src/raft.ts'
-import { Robot } from '../src/robot.ts'
+import { BODY_HEIGHT, Robot } from '../src/robot.ts'
 import { DT, paceOf, run } from './play.ts'
 
 const [level] = levels
@@ -20,8 +21,10 @@ const centerOf = (raft: Raft) => Y.clone().applyQuaternion(raft.place).multiplyS
 const toward = (down: number, heading: number) =>
   new Vector3().setFromSphericalCoords(sea, (down * Math.PI) / 180, (heading * Math.PI) / 180)
 
-/** Un paso hacia `to`, sin pasarse. */
+/** Un paso hacia `to`, sin pasarse. Si hay un cactus cerca, lo destruye con el molinillo. */
 function step(game: Game, to: Vector3) {
+  const body = game.position.clone().addScaledVector(game.up, BODY_HEIGHT)
+  if (!game.flight.airborne && game.cacti.some((cactus) => cactus.broken === null && cactus.gap(body) < 0.9)) game.spin()
   const way = to.clone().setLength(game.position.length()).sub(game.position).projectOnPlane(game.up)
   game.move(way, Math.min(way.length(), paceOf(game) * DT))
   game.update(DT)
@@ -192,8 +195,9 @@ test('si la batería se acaba sobre el mar, cae y se electrocuta', () => {
   assert.equal(game.phase, 'shocked')
 })
 
-test('se pueden coger las tres estrellas y llegar a la bandera', () => {
-  const game = new Game(level)
+/** Coge las tres estrellas solo con las plataformas y llega a la bandera. */
+function tour(options: Level): Game {
+  const game = new Game(options)
   const [out, last, far, cruise] = game.rafts
   const over = (raft: Raft) => () => centerOf(raft)
   const resting = (raft: Raft, end: 'from' | 'to') => {
@@ -250,8 +254,19 @@ test('se pueden coger las tres estrellas y llegar a la bandera', () => {
   assert.equal(game.phase, 'won')
   assert.equal(game.stars, 3)
   assert.ok(game.centered)
+  return game
+}
+
+test('se pueden coger las tres estrellas y llegar a la bandera', () => {
   // Un reto: da para las tres sin fallos, con muy poco margen.
-  assert.ok(game.battery > 2 && game.battery < 15, `queda ${game.battery}`)
+  const { battery } = tour({ ...level, cacti: [] })
+  assert.ok(battery > 2 && battery < 15, `queda ${battery}`)
+})
+
+test('también con los cactus por medio, destruyendo los que estorban', () => {
+  const game = tour(level)
+  assert.ok(game.cacti.some(({ broken }) => broken !== null))
+  assert.ok(game.battery > 2 && game.battery < 30, `queda ${game.battery}`)
 })
 
 test('los caminos llevan al muelle de cada plataforma, y en medio hay hierba', () => {

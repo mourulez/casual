@@ -3,6 +3,7 @@ import {
 } from 'three'
 import type { Object3D } from 'three'
 import { below } from './flight.ts'
+import { HURT, hurtHop, hurtTilt } from './hurt.ts'
 import { Jet } from './jet.ts'
 import type { Level } from './level.ts'
 import { meshes } from './robot-mesh.ts'
@@ -107,6 +108,11 @@ const JET_ROOM = 0.07
 /** La llama se va apagando cuando queda menos batería que esto. */
 const FADING = 0.15
 
+/** Tumbado de espaldas, lo que queda el centro del cuerpo por debajo de donde está de pie. */
+const LYING_DROP = 0.07
+/** Color con el que se ilumina al darle el rayo y al golpearse. */
+const GLARE = { shock: '#8a6bff', hurt: '#ff3b30' }
+
 const Y = new Vector3(0, 1, 0)
 
 export type Mood = 'normal' | 'asleep' | 'happy' | 'dead' | 'shocked'
@@ -169,6 +175,9 @@ export class Robot {
   falling = Infinity
   /** Segundos que lleva haciendo el molinillo; nada si no lo hace. */
   spin: number | null = null
+  /** Segundos desde que se golpeó, nada si ya se le ha pasado, y hacia dónde lo lanzó el golpe. */
+  hurt: number | null = null
+  readonly blow = new Vector3()
 
   /** Lo que pisa. */
   private readonly surface: Surface
@@ -225,8 +234,8 @@ export class Robot {
     this.path = path
     const paint = paintMaterial()
     this.skin = [paint, this.screen.material]
-    for (const material of this.skin) material.emissive.set('#8a6bff')
     this.shine(0)
+    shapes ??= loadShapes()
     const add = (parent: Object3D, shape: keyof typeof shapes, material = paint) => {
       const mesh = new Mesh(shapes[shape], material)
       mesh.castShadow = true
@@ -234,7 +243,6 @@ export class Robot {
       return mesh
     }
 
-    shapes ??= loadShapes()
     add(this.body, 'body')
     add(this.body, 'glass', this.screen.material).rotation.x = FACE_TILT
     this.body.scale.setScalar(SIZE)
@@ -281,7 +289,8 @@ export class Robot {
     this.motion.set(0, 0, 0)
     this.heave = 0
     this.tumbling = false
-    this.spin = null
+    this.spin = this.hurt = null
+    this.object.visible = true
     this.twist = this.twistSpeed = this.lag = this.whirl = 0
     this.deadTime = 0
     for (const { part, size } of this.pieces) part.scale.copy(size)
@@ -329,7 +338,12 @@ export class Robot {
 
   /** Con las patas en el aire, vuele o no. */
   private get loose(): boolean {
-    return this.airborne || this.tumbling
+    return this.airborne || this.tumbling || this.stunned
+  }
+
+  /** Aún no se ha puesto de pie tras un golpe. */
+  private get stunned(): boolean {
+    return this.hurt !== null && this.hurt < HURT.end - 0.12
   }
 
   /** Toca suelo cayendo a `speed`: lo amortigua con las patas. */
@@ -363,6 +377,26 @@ export class Robot {
     this.poseBody(dt)
     this.poseFace(dt)
     for (const leg of this.legs) this.poseLeg(leg)
+    this.poseHurt()
+  }
+
+  /** Cae de espaldas y se levanta: gira entero, con la postura que tenga, alrededor del centro del cuerpo. */
+  private poseHurt() {
+    const { object, hurt } = this
+    const time = hurt ?? HURT.safe
+    // Mientras no le pueden hacer daño, parpadea.
+    object.visible = time < HURT.end || hurt === null || Math.sin(time * 38) > -0.3
+    this.shine(time < HURT.fall ? 0.75 * (1 - time / HURT.fall) : 0, GLARE.hurt)
+    if (time >= HURT.end) {
+      object.position.set(0, 0, 0)
+      object.quaternion.identity()
+      return
+    }
+    const center = this.body.position
+    const tilt = hurtTilt(time)
+    object.quaternion.setFromAxisAngle(this.up.clone().cross(this.heading), -tilt)
+    object.position.copy(center).addScaledVector(this.up, hurtHop(time) - LYING_DROP * Math.min(1, Math.abs(tilt)))
+      .sub(center.clone().applyQuaternion(object.quaternion))
   }
 
   /** Hacia dónde va a quedar su espalda cuando acabe de darse la vuelta. */
@@ -402,7 +436,7 @@ export class Robot {
 
   /** Lo que toca ver en la pantalla. */
   private get shown(): Face {
-    return this.face ?? (this.mood === 'asleep' ? 'crosses' : this.isDestroyed ? 'skulls' : 'eyes')
+    return this.face ?? (this.mood === 'asleep' || this.stunned ? 'crosses' : this.isDestroyed ? 'skulls' : 'eyes')
   }
 
   private showFace() {
@@ -458,8 +492,11 @@ export class Robot {
     }))
   }
 
-  private shine(intensity: number) {
-    for (const material of this.skin) material.emissiveIntensity = intensity
+  private shine(intensity: number, color = GLARE.shock) {
+    for (const material of this.skin) {
+      material.emissive.set(color)
+      material.emissiveIntensity = intensity
+    }
   }
 
   /** Ha terminado la animación de su final: ya se ha apagado, ha salido despedido o se ha hecho pedazos. */
@@ -475,13 +512,13 @@ export class Robot {
 
   private turn(dt: number, look: Vector3) {
     this.heading.projectOnPlane(this.up).normalize()
-    const target = look.clone().projectOnPlane(this.up)
+    const target = (this.stunned ? this.blow.clone().negate() : look.clone()).projectOnPlane(this.up)
     if (this.mood === 'happy') {
       this.heading.applyAxisAngle(this.up, 5 * dt)
     } else if (this.mood === 'normal' && target.length() > 0.15) {
       target.normalize()
       const angle = Math.atan2(this.heading.clone().cross(target).dot(this.up), this.heading.dot(target))
-      this.heading.applyAxisAngle(this.up, angle * (1 - Math.exp(-7 * dt)))
+      this.heading.applyAxisAngle(this.up, angle * (1 - Math.exp(-(this.stunned ? 22 : 7) * dt)))
     }
   }
 
@@ -521,7 +558,7 @@ export class Robot {
   private updateFlight(dt: number) {
     this.lifted += (Number(this.loose) - this.lifted) * (1 - Math.exp(-(this.loose ? 30 : 18) * dt))
     this.thrust += (Number(this.thrusting) - this.thrust) * (1 - Math.exp(-10 * dt))
-    const brace = this.airborne ? 1 - MathUtils.smoothstep(this.falling, BRACE.ready, BRACE.from) : 1
+    const brace = this.airborne ? 1 - MathUtils.smoothstep(this.falling, BRACE.ready, BRACE.from) : Number(!this.stunned)
     this.brace += (brace - this.brace) * (1 - Math.exp(-30 * dt))
     const motion = this.velocity.clone().applyQuaternion(this.facing().invert())
     // Lo que cambia por girar no es un tirón.
@@ -729,7 +766,7 @@ function reachable(surface: Surface, from: Vector3, to: Vector3): Vector3 {
 }
 
 /** IK de dos huesos: posición de la rodilla, doblada hacia `bend`. */
-function solveKnee(hip: Vector3, ankle: Vector3, bend: Vector3): Vector3 {
+export function solveKnee(hip: Vector3, ankle: Vector3, bend: Vector3): Vector3 {
   const axis = ankle.clone().sub(hip)
   const reach = axis.length()
   axis.normalize()
@@ -743,13 +780,13 @@ function solveKnee(hip: Vector3, ankle: Vector3, bend: Vector3): Vector3 {
 }
 
 /** Giro con el eje y en `up` y el z lo más cerca posible de `front`. */
-function basis(up: Vector3, front: Vector3): Quaternion {
+export function basis(up: Vector3, front: Vector3): Quaternion {
   const z = front.clone().projectOnPlane(up).normalize()
   return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(up.clone().cross(z), up, z))
 }
 
 /** Lleva un hueso de `from` a `to`, abierto hacia `crook`. */
-function stretch(mesh: Mesh, from: Vector3, to: Vector3, crook: Vector3) {
+export function stretch(mesh: Object3D, from: Vector3, to: Vector3, crook: Vector3) {
   const dir = to.clone().sub(from)
   const length = dir.length()
   mesh.position.copy(from).addScaledVector(dir, 0.5)
@@ -758,7 +795,7 @@ function stretch(mesh: Mesh, from: Vector3, to: Vector3, crook: Vector3) {
 }
 
 /** El color y el brillo van en cada vértice: así cada parte del robot es una sola malla. */
-function paintMaterial(): MeshStandardMaterial {
+export function paintMaterial(): MeshStandardMaterial {
   const material = new MeshStandardMaterial({ vertexColors: true })
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
@@ -772,37 +809,46 @@ function paintMaterial(): MeshStandardMaterial {
 }
 
 /** Las comparten todos los robots. */
-let shapes: Record<keyof typeof meshes, BufferGeometry>
+let shapes: ReturnType<typeof loadShapes>
 
 /** Deshace lo que guarda tools/robot.ts. */
-function loadShapes(): typeof shapes {
+function unpack(name: keyof typeof meshes, scale: [number, number, number]): BufferGeometry {
   const paints = Object.values(PAINT).map(({ color, roughness }) => ({ color: new Color(color), roughness }))
-  const load = (name: keyof typeof meshes, scale: [number, number, number]) => {
-    const { vertices, indices, reach, data } = meshes[name]
-    const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0)).buffer
-    const shape = new BufferGeometry()
-    const position = Float32Array.from(new Int16Array(bytes, 0, vertices * 3), (value) => (value / 32767) * reach)
-    shape.setAttribute('position', new BufferAttribute(position, 3))
-    shape.setAttribute('normal', new BufferAttribute(new Int16Array(bytes, vertices * 6, vertices * 3), 3, true))
-    shape.setIndex(new BufferAttribute(new Uint16Array(bytes, vertices * 12, indices), 1))
-    const rest = vertices * 12 + indices * 2
-    if (name === 'glass') {
-      shape.setAttribute('screen', new BufferAttribute(Float32Array.from(new Int16Array(bytes, rest, vertices * 2), (value) => (value / 32767) * 2), 2))
-      shape.setAttribute('rim', new BufferAttribute(new Int16Array(bytes, rest + vertices * 4, vertices), 1, true))
-    } else {
-      const paint = [...new Uint8Array(bytes, rest, vertices)].map((i) => paints[i])
-      shape.setAttribute('color', new BufferAttribute(Float32Array.from(paint.flatMap(({ color }) => color.toArray())), 3))
-      shape.setAttribute('gloss', new BufferAttribute(Float32Array.from(paint, ({ roughness }) => roughness), 1))
-    }
-    return shape.scale(...scale)
+  const { vertices, indices, reach, data } = meshes[name]
+  const bytes = Uint8Array.from(atob(data), (char) => char.charCodeAt(0)).buffer
+  const shape = new BufferGeometry()
+  const position = Float32Array.from(new Int16Array(bytes, 0, vertices * 3), (value) => (value / 32767) * reach)
+  shape.setAttribute('position', new BufferAttribute(position, 3))
+  shape.setAttribute('normal', new BufferAttribute(new Int16Array(bytes, vertices * 6, vertices * 3), 3, true))
+  shape.setIndex(new BufferAttribute(new Uint16Array(bytes, vertices * 12, indices), 1))
+  const rest = vertices * 12 + indices * 2
+  if (name === 'glass') {
+    shape.setAttribute('screen', new BufferAttribute(Float32Array.from(new Int16Array(bytes, rest, vertices * 2), (value) => (value / 32767) * 2), 2))
+    shape.setAttribute('rim', new BufferAttribute(new Int16Array(bytes, rest + vertices * 4, vertices), 1, true))
+  } else {
+    const paint = [...new Uint8Array(bytes, rest, vertices)].map((i) => paints[i])
+    shape.setAttribute('color', new BufferAttribute(Float32Array.from(paint.flatMap(({ color }) => color.toArray())), 3))
+    shape.setAttribute('gloss', new BufferAttribute(Float32Array.from(paint, ({ roughness }) => roughness), 1))
   }
+  return shape.scale(...scale)
+}
+
+function loadShapes() {
   // El cuerpo se escala entero y los huesos miden 1 de largo.
   return {
-    body: load('body', [1, 1, 1]),
-    glass: load('glass', [1, 1, 1]),
-    thigh: load('thigh', [SIZE, 1, SIZE]),
-    shin: load('shin', [SIZE, 1, SIZE]),
-    knee: load('knee', [SIZE, SIZE, SIZE]),
-    foot: load('foot', [SIZE, SIZE, SIZE]),
+    body: unpack('body', [1, 1, 1]),
+    glass: unpack('glass', [1, 1, 1]),
+    thigh: unpack('thigh', [SIZE, 1, SIZE]),
+    shin: unpack('shin', [SIZE, 1, SIZE]),
+    knee: unpack('knee', [SIZE, SIZE, SIZE]),
+    foot: unpack('foot', [SIZE, SIZE, SIZE]),
   }
 }
+
+/** Cristal y patas para los otros robots de la familia, con las patas más ligeras. */
+export const spareShapes = () => ({
+  glass: unpack('glass', [1, 1, 1]),
+  thigh: unpack('thighLight', [SIZE, 1, SIZE]),
+  shin: unpack('shinLight', [SIZE, 1, SIZE]),
+  foot: unpack('footLight', [SIZE, SIZE, SIZE]),
+})

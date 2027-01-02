@@ -1,4 +1,5 @@
 import { MathUtils, Vector3 } from 'three'
+import type { Patrol } from './cactus.ts'
 import { RAFT_HALF } from './raft.ts'
 import type { Route } from './raft.ts'
 import { Relief } from './relief.ts'
@@ -24,6 +25,8 @@ export interface Level {
   relief?: Relief
   /** Plataformas que flotan en ella. */
   rafts?: Route[]
+  /** Cactus robot que van y vienen. */
+  cacti?: Patrol[]
 }
 
 const planet = new Sphere(2.6)
@@ -86,6 +89,12 @@ function ocean(): Level {
       { from: toward(126, 47), to: dock(last, 130, 180, 0.11), ahead: 4 },
       { from: dock(back, 120, 60), to: toward(124, 176), ahead: 2 },
       { from: dock(side, 120, 60, 0.18), to: toward(122, 272), ahead: 3 },
+    ],
+    // Dos cruzan los caminos de las plataformas y otro ronda la estrella de tierra.
+    cacti: [
+      { from: toward(45, 352), to: toward(45, 40) },
+      { from: toward(46, 190), to: toward(50, 226), ahead: 2 },
+      { from: toward(50, 284), to: toward(50, 326), ahead: 4 },
     ],
     start: on(0, 0),
     charger: on(18.5, CHARGER),
