@@ -241,8 +241,8 @@ test('se pueden coger las tres estrellas y llegar a la bandera', () => {
   assert.equal(game.phase, 'won')
   assert.equal(game.stars, 3)
   assert.ok(game.centered)
-  // Un reto: da para las tres sin fallos, con unos segundos de margen.
-  assert.ok(game.battery > 10 && game.battery < 30, `queda ${game.battery}`)
+  // Un reto: da para las tres sin fallos, con muy poco margen.
+  assert.ok(game.battery > 2 && game.battery < 15, `queda ${game.battery}`)
 })
 
 test('los caminos llevan al muelle de cada plataforma, y en medio hay hierba', () => {
